@@ -59,7 +59,7 @@ from app.services.analyst.leagues import league_admitted
 from app.services.analyst.motivation import LAST_ROUNDS, close_games, end_of_season
 from app.services.analyst.table_extras import compute_extras
 from app.services.analyst.weather import weather_for, weather_view
-from app.services.analyst.zones import zones_for
+from app.services.analyst.zones import penalties_for, zones_for
 from app.services.analyst.journal import MARKETS, odds_read_at
 from app.services.analyst.rules import match_type
 
@@ -132,7 +132,7 @@ def _outcome(scored: int | None, conceded: int | None) -> str | None:
     return "V" if scored > conceded else "P" if scored < conceded else "N"
 
 
-def standings(games: list[tuple[int, int, int, int]]) -> tuple[dict[int, int], bool]:
+def standings(games: list[tuple[int, int, int, int]], penalties: dict[int, int] | None = None) -> tuple[dict[int, int], bool]:
     """Classifica dai risultati (casa, ospite, gol casa, gol ospite): {squadra: posizione}, e se e' completa.
 
     Ordine: punti, differenza reti, gol fatti. "Completa" = tutte le squadre con lo stesso numero di gare
@@ -145,6 +145,10 @@ def standings(games: list[tuple[int, int, int, int]]) -> tuple[dict[int, int], b
             row[1] += gf - gs
             row[2] += gf
             row[3] += 1
+    # 03/12/2026 (Giovanni, prompt 4): la classifica usa i punti UFFICIALI (punti del campo + penalita')
+    for team, pen in (penalties or {}).items():
+        if team in pts:
+            pts[team][0] += pen
     order = sorted(pts, key=lambda t: (-pts[t][0], -pts[t][1], -pts[t][2]))
     played = [pts[t][3] for t in order]
     complete = bool(played) and max(played) - min(played) <= 2
@@ -443,8 +447,11 @@ def fixture_data_problems(db: Session, local_fixture_id: int, *, scan_kickoff: d
     return data_check(season, target, teams)
 
 
-def _table(rows: list[tuple[int, int, int, int]], names: dict[int, str], side: str) -> list[dict[str, Any]]:
-    """Una classifica: "total", "home" (solo gare in casa) o "away" (solo gare fuori). Ordine come standings()."""
+def _table(rows: list[tuple[int, int, int, int]], names: dict[int, str], side: str, penalties: dict[int, int] | None = None) -> list[dict[str, Any]]:
+    """Una classifica: "total", "home" (solo gare in casa) o "away" (solo gare fuori). Ordine come standings().
+
+    Dal 03/12/2026 nella classifica totale "points" sono i punti UFFICIALI (campo + penalita'), con "points_field"
+    e "penalty" accanto."""
     acc: dict[int, dict[str, int]] = defaultdict(lambda: {"played": 0, "won": 0, "drawn": 0, "lost": 0, "gf": 0, "ga": 0, "points": 0})
     for h, a, gh, ga in rows:
         for team, gf, gs, is_home in ((h, gh, ga, True), (a, ga, gh, False)):
@@ -462,6 +469,11 @@ def _table(rows: list[tuple[int, int, int, int]], names: dict[int, str], side: s
                 r["points"] += 1
             else:
                 r["lost"] += 1
+    pen = (penalties or {}) if side == "total" else {}
+    for t, r in acc.items():
+        r["points_field"] = r["points"]
+        r["penalty"] = int(pen.get(t, 0))
+        r["points"] = r["points"] + r["penalty"]
     order = sorted(acc, key=lambda t: (-acc[t]["points"], -(acc[t]["gf"] - acc[t]["ga"]), -acc[t]["gf"], names.get(t) or ""))
     return [
         {"rank": i + 1, "team_id": t, "team": names.get(t), **acc[t], "gd": acc[t]["gf"] - acc[t]["ga"]}
@@ -486,7 +498,9 @@ def league_tables(db: Session, today_fixture_id: int) -> dict[str, Any] | None:
     rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in season.table_games_before(target)]
     team_ids = {r[0] for r in rows} | {r[1] for r in rows} | {int(loc.home_team_id), int(loc.away_team_id)}
     names = {int(i): n for i, n in db.execute(select(Team.id, Team.name).where(Team.id.in_(team_ids))).all()}
-    total = _table(rows, names, "total")
+    zones_row = zones_for(db, {pair}).get(pair)
+    penalties = penalties_for(db, zones_row, team_ids)
+    total = _table(rows, names, "total", penalties)
     played = [r["played"] for r in total]
     ranks = {r["team_id"]: r["rank"] for r in total}
     # ultime 5 partite delle due squadre, in totale, in casa e fuori (08/11/2026): al clic sulla squadra la
@@ -512,6 +526,9 @@ def league_tables(db: Session, today_fixture_id: int) -> dict[str, Any] | None:
         "games": len(rows),
         "complete": bool(played) and max(played) - min(played) <= 2,
         "tables": {"total": total, "home": _table(rows, names, "home"), "away": _table(rows, names, "away")},
+        # 03/12/2026: punti ufficiali del fornitore (penalita'); "nd" = classifica del fornitore non disponibile
+        "official_points": "ok" if (zones_row or {}).get("points") else "nd",
+        "penalties": [{"team_id": t, "team": names.get(t), "penalty": p} for t, p in sorted(penalties.items())],
         "recent": recent,
     }
 
@@ -620,7 +637,9 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
         home, away = int(loc.home_team_id), int(loc.away_team_id)
         target = targets[int(f.id)]
         # classifica alla data della gara (dal 18/11/2026; prima era quella di oggi)
-        ranks, complete = standings([(g["home"], g["away"], int(g["gh"]), int(g["ga"])) for g in season.table_games_before(target)])
+        table_games = season.table_games_before(target)
+        penalties = penalties_for(db, zones.get(pair), {int(g["home"]) for g in table_games} | {int(g["away"]) for g in table_games} | {home, away})
+        ranks, complete = standings([(g["home"], g["away"], int(g["gh"]), int(g["ga"])) for g in table_games], penalties)
         games = picked[int(f.id)]
         blocks = {
             block: _block(games[block], home if who == "home" else away, ranks, names, season, lacking[int(f.id)][block])
@@ -667,7 +686,7 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
         season_end = None
         try:
             season_end = _season_end(
-                season, target, f, home, away, remaining, names, zones.get(pair), extra.get("schedule"), {q["key"]: q["quota"] for q in _quotes(f)}, now
+                season, target, f, home, away, remaining, names, zones.get(pair), extra.get("schedule"), {q["key"]: q["quota"] for q in _quotes(f)}, now, penalties
             )
         except Exception:  # noqa: BLE001 - un avviso non deve mai togliere la gara dalla Tabella
             season_end = None
@@ -722,6 +741,8 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
                 "weather": weather_view(weather.get(int(loc.id)), loc.kickoff_at),
                 "close_games": close_games(f.home_team_name or "Casa", f.away_team_name or "Trasferta", extra.get("schedule")),
                 "season_end": season_end,
+                # 03/12/2026: penalita' in classifica (punti tolti), solo una nota: la gara resta giocabile
+                "penalties": {"home": penalties.get(home), "away": penalties.get(away)} if (penalties.get(home) or penalties.get(away)) else None,
             }
         )
     return out
@@ -739,13 +760,16 @@ def _season_end(
     schedule: dict[str, Any] | None,
     main: dict[str, Any],
     now: datetime,
+    penalties: dict[int, int] | None = None,
 ) -> dict[str, Any] | None:
     """Fine campionato e motivazione (modifica 17): solo quando a una delle due squadre restano 8 gare o meno."""
     games = [x["games"] for x in remaining.values() if x and not x.get("phase") and x.get("games") is not None]
     if not games or min(games) > LAST_ROUNDS:
         return None
+    if not all(x.get("exact") for x in remaining.values() if x):
+        return None  # 03/12/2026: con una stima (pausa invernale, calendario incompleto) niente avvisi di fine campionato
     rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in season.table_games_before(target)]
-    table = _table(rows, names, "total")
+    table = _table(rows, names, "total", penalties)  # motivazione con i punti ufficiali (03/12/2026)
     left: dict[int, int] = {}
     for r in table:
         rem = season.remaining(int(r["team_id"]), target, now=now)

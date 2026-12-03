@@ -141,7 +141,8 @@ def _squads(db, fixtures, locals_, targets, seasons, picked, out, yellows) -> No
                     for i in injured
                 ],
                 "injuries_known": bool(injured),
-                "missing_starters": sum(1 for p in (habitual or []) if p["id"] in injured_ids),
+                # 03/12/2026 (Giovanni, prompt 3): indisponibili non noti = None ("n.d."), mai 0
+                "missing_starters": sum(1 for p in (habitual or []) if p["id"] in injured_ids) if injured else None,
                 "probable": [p for p in (habitual or []) if p["id"] not in injured_ids] if habitual else None,
                 "history": history,
             }

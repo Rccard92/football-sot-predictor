@@ -224,9 +224,12 @@ def test_p27_and_hypothesis_two():
 def test_end_of_season_only_in_the_last_eight_rounds_and_nd_without_zones():
     remaining = {"home": {"games": 26, "exact": False}, "away": {"games": 26, "exact": False}}
     assert end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=remaining, table=_table([10, 9]), left={1: 26, 2: 26}, zones_row=None, country=None, favorite=None, schedule=None) is None
+    # 03/12/2026 (prompt 1): con una stima (calendario incompleto, pausa invernale) niente avvisi
     near = {"home": {"games": 6, "exact": False}, "away": {"games": 6, "exact": False}}
-    out = end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=near, table=_table([10, 9]), left={1: 6, 2: 6}, zones_row=None, country=None, favorite=None, schedule=None)
-    assert out["label"] == "⚑ ultime circa 6 giornate" and out["text"] == "motivazione n.d."
+    assert end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=near, table=_table([10, 9]), left={1: 6, 2: 6}, zones_row=None, country=None, favorite=None, schedule=None) is None
+    exact = {"home": {"games": 6, "exact": True}, "away": {"games": 6, "exact": True}}
+    out = end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=exact, table=_table([10, 9]), left={1: 6, 2: 6}, zones_row=None, country=None, favorite=None, schedule=None)
+    assert out["label"] == "⚑ ultime 6 giornate" and out["text"] == "motivazione n.d."
 
 
 def test_parse_standings_single_and_groups():
@@ -344,3 +347,42 @@ def test_weather_uses_the_home_team_city_when_the_venue_has_none():
     cache: dict = {}
     assert home_city(Db(), 5, cache) == "Castellammare di Stabia"
     assert cache[5] == "Castellammare di Stabia"
+
+
+# --- 03/12/2026, blocco A: penalita' in classifica ---------------------------------------------------
+
+
+def test_official_points_and_penalty_from_the_standings():
+    from app.services.analyst.zones import parse_points
+
+    response = [
+        {
+            "league": {
+                "standings": [
+                    [
+                        {"rank": 16, "team": {"id": 517}, "points": 12, "all": {"played": 13, "win": 3, "draw": 3}},
+                        {"rank": 17, "team": {"id": 514}, "points": 12, "all": {"played": 14, "win": 4, "draw": 4}},
+                    ]
+                ]
+            }
+        }
+    ]
+    pts = parse_points(response)
+    assert pts["514"]["penalty"] == -4  # Juve Stabia: 4V 4N = 16 sul campo, 12 ufficiali
+    assert pts["517"]["penalty"] == 0
+    assert parse_points([{"league": {"standings": [[{"team": {"id": 1}, "points": 3, "all": {}}], [{"team": {"id": 2}, "points": 3, "all": {}}]]}}]) is None
+
+
+def test_standings_and_table_use_official_points():
+    from app.services.analyst.table import _table, standings
+
+    games = [(1, 2, 2, 0), (3, 4, 1, 1), (2, 3, 1, 0)]  # squadra 1: 3 punti, squadra 2: 3, squadra 3: 1, squadra 4: 1
+    ranks, _ = standings(games)
+    assert ranks[1] == 1
+    ranks_pen, _ = standings(games, {1: -4})
+    assert ranks_pen[1] == 4  # con 4 punti tolti scende in fondo
+    table = _table(games, {}, "total", {1: -4})
+    row = next(r for r in table if r["team_id"] == 1)
+    assert (row["points"], row["points_field"], row["penalty"]) == (-1, 3, -4)
+    home = _table(games, {}, "home", {1: -4})
+    assert next(r for r in home if r["team_id"] == 1)["penalty"] == 0  # casa e fuori: punti del campo

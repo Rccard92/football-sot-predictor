@@ -233,28 +233,43 @@ class LeagueSeason:
         if is_knockout(self._round_of.get(int(before["id"]))):
             return {"games": 0, "exact": True, "phase": "knockout"}
         tour = self.tournament_at(before)
+        total = self.expected_games(tour)
+        played = sum(1 for g in self.table_games_before(before) if int(team) in (int(g["home"]), int(g["away"])))
         if self.calendar_known(now):
-            left = [
+            league = [
                 g
                 for g in self._by_team.get(int(team), [])
-                if (_key(g) >= cutoff or int(g["id"]) == int(before["id"]))
-                and not (g["gh"] is None and g.get("void"))
-                and not is_knockout(g.get("round"))
-                and tournament_of(g.get("round")) == tour
+                if not (g["gh"] is None and g.get("void")) and not is_knockout(g.get("round")) and tournament_of(g.get("round")) == tour
             ]
-            return {"games": len(left), "exact": True}
+            # 03/12/2026 (Giovanni, prompt 1): "esatto" solo se il calendario copre tutta la stagione. Una pausa
+            # invernale non e' la fine: se il calendario scaricato si ferma prima della pausa, il numero e' una stima.
+            if total is None or len(league) >= total:
+                left = [g for g in league if _key(g) >= cutoff or int(g["id"]) == int(before["id"])]
+                out: dict[str, Any] = {"games": len(left), "exact": True}
+                if total:
+                    out.update({"season_games": total, "round": played + 1})
+                return out
+        if not total:
+            return None
+        left_n = max(total - played, 0)
+        out = {"games": left_n, "exact": False, "season_games": total, "round": played + 1}
+        if left_n == 0:
+            out["phase"] = "end"  # stagione regolare finita (o quasi): play-off o ultime gare non nel calendario
+        return out
+
+    def expected_games(self, tour: str) -> int | None:
+        """Giornate della stagione regolare per squadra: quelle della stagione precedente; senza, (squadre - 1) x 2 per
+        il girone all'italiana (squadre - 1 per Apertura o Clausura)."""
         total = self.season_length.get(tour)
         if not total and len(set(self.season_length.values())) == 1:
             # nomi dei turni cambiati tra le stagioni (Costa Rica: "Apertura" l'anno scorso, "Regular Season" oggi)
             total = next(iter(self.season_length.values()))
-        if not total:
+        if total:
+            return int(total)
+        teams = {int(t) for g in self.games if not is_knockout(g.get("round")) and tournament_of(g.get("round")) == tour for t in (g["home"], g["away"])}
+        if len(teams) < 4:
             return None
-        played = sum(1 for g in self.table_games_before(before) if int(team) in (int(g["home"]), int(g["away"])))
-        left = max(total - played, 0)
-        out: dict[str, Any] = {"games": left, "exact": False, "season_games": total}
-        if left == 0:
-            out["phase"] = "end"  # stagione regolare finita (o quasi): play-off o ultime gare non nel calendario
-        return out
+        return len(teams) - 1 if tour in _TOURNAMENTS else (len(teams) - 1) * 2
 
 
 def season_lengths(games: list[tuple[int, int, str | None]]) -> dict[str, int]:

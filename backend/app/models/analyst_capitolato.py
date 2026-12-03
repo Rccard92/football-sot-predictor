@@ -75,6 +75,8 @@ class AnalystPaperPlay(Base, TimestampMixin):
     reasons_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)  # [{code, rule, text}]
     alerts_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)  # avvisi della modifica 17
     entry_id: Mapped[int | None] = mapped_column(_PK, nullable=True)  # registrata poi come eccezione
+    # dal 03/12/2026: giocata sulla carta registrata per un errore dei dati; resta, ma non conta (es. falso fine campionato)
+    excluded_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     outcome: Mapped[str] = mapped_column(String(12), nullable=False, default="pending")
     result_ht: Mapped[str | None] = mapped_column(String(12), nullable=True)
     result_ft: Mapped[str | None] = mapped_column(String(12), nullable=True)
@@ -117,4 +119,6 @@ class AnalystLeagueZones(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(16), nullable=False)  # ok | nd | groups (piu' gironi)
     teams: Mapped[int | None] = mapped_column(Integer, nullable=True)
     zones_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # posizione -> descrizione
+    # dal 03/12/2026: punti ufficiali per squadra del fornitore (id squadra -> points, win, draw, played, penalty)
+    points_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

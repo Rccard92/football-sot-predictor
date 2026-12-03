@@ -168,7 +168,8 @@ def record_hypotheses(db: Session, client: Any = None, now: datetime | None = No
 
 
 def paper_plays(db: Session, *, kind: str, user_id: int | None, date_from: date | None, date_to: date | None) -> list[AnalystPaperPlay]:
-    q = select(AnalystPaperPlay).where(AnalystPaperPlay.kind == kind)
+    # dal 03/12/2026 le giocate escluse per un errore dei dati restano nell'archivio ma non contano
+    q = select(AnalystPaperPlay).where(AnalystPaperPlay.kind == kind, AnalystPaperPlay.excluded_reason.is_(None))
     if kind == PAPER_BLOCKED:
         q = q.where(AnalystPaperPlay.entry_id.is_(None))
         if user_id is not None:

@@ -271,6 +271,10 @@ def end_of_season(
     games = [x["games"] for x in (rh, ra) if x and not x.get("phase") and x.get("games") is not None]
     if not games or min(games) > LAST_ROUNDS:
         return None
+    # 03/12/2026 (Giovanni, prompt 1): con un numero stimato (calendario incompleto, pausa invernale) niente
+    # "ultime giornate", niente P27 e niente "gara senza motivazioni"
+    if not all(x.get("exact") for x in (rh, ra) if x):
+        return None
     n = (rh or {}).get("games") if rh and rh.get("games") is not None else min(games)
     exact = bool((rh or {}).get("exact"))
     label = f"⚑ ultime {n if exact else f'circa {n}'} giornate"
