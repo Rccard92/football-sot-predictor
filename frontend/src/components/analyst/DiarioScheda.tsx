@@ -170,13 +170,10 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
   const ev = row.evaluation
   const sq = row.squads
   const anyKnown = Boolean(sq?.home?.injuries_known || sq?.away?.injuries_known)
-  const g = row.goal_form
-  const pt = row.pt_form
   const w = row.weather
   const second = ev ? (ev.second_read.done ? `2ª lettura ${hhmm(ev.second_read.at)}` : `2ª lettura ${hhmm(ev.second_read.due)}`) : '2ª lettura n.d.'
-  const alerts = [g?.alert ? 'avviso Under' : null, pt?.alert ? 'avviso PT' : null].filter(Boolean)
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
       <Box title="Affidabilità" sub={r ? ([...r.red, ...r.yellow][0] ?? 'tutto a posto') : 'n.d.'} time={`quote ${hhmm(row.odds_checked_at)} · ${second}`}>
         {r ? (
           <span className="inline-flex items-center gap-1.5">
@@ -190,13 +187,7 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
       <Box title="Titolari fuori" sub={anyKnown ? 'casa · ospite' : 'rosa non nota (casa · ospite)'} time={`fornitore · letto ${hhmm(row.computed_at)}`}>
         {starters(sq?.home)} · {starters(sq?.away)}
       </Box>
-      <Box
-        title="Gol a gara · media storica"
-        sub={alerts.length ? <span style={{ color: C.warn.text }}>ultime 10 gare · {alerts.join(' · ')}</span> : 'ultime 10 gare · nessun avviso'}
-        time={`calcolata ${hhmm(row.computed_at)}`}
-      >
-        {dec1(g?.avg)} <span className="text-[12px] font-normal text-slate-500">PT {dec1(pt?.avg)}</span>
-      </Box>
+      <GoalsBox row={row} />
       <Box
         title="Meteo al via"
         highlight
@@ -236,68 +227,87 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
 
 const GROUP_ORDER = ['ESITO FINALE', 'DOPPIA CHANCE', 'UNDER / OVER', 'PRIMO TEMPO', 'GOL PRIMO TEMPO']
 
-function StatePill({ s }: { s: EvaluatedSign }) {
-  const reason = s.reasons[0]?.text
-  const style: Record<SignState, { color: string; background: string }> = {
-    playable: { color: C.win.text, background: C.win.bg },
-    check: { color: C.warn.text, background: C.warn.bg },
-    blocked: { color: C.loss.text, background: C.loss.bg },
-    out: { color: C.even.text, background: C.even.bg },
-  }
-  const text = s.state === 'playable' ? 'giocabile' : s.state === 'check' ? (reason ?? 'da verificare') : s.state === 'blocked' ? (s.reasons.map((r) => r.text).join(' · ') || 'bloccato') : (reason ?? 'fuori fascia')
+/** Stato corto (03/12/2026, prompt 7): ✓, R1, R2, R1 R2, verifica, fuori; il motivo intero va sotto il segno. */
+function stateTag(s: EvaluatedSign): string {
+  if (s.state === 'playable') return '✓'
+  if (s.state === 'check') return 'verifica'
+  if (s.state === 'out') return 'fuori'
+  const rules = [...new Set(s.reasons.map((r) => (r.code === 'under_squilibrio' ? 'squil.' : r.rule ?? r.short ?? '')))].filter(Boolean)
+  return rules.join(' ') || 'bloccato'
+}
+
+const TAG_STYLE: Record<SignState, { color: string; background: string }> = {
+  playable: { color: C.win.text, background: C.win.bg },
+  check: { color: C.warn.text, background: C.warn.bg },
+  blocked: { color: C.loss.text, background: C.loss.bg },
+  out: { color: C.even.text, background: C.even.bg },
+}
+
+/** Freccia del movimento quota accanto a Q (03/12/2026, prompt 7): ▲ sale, ▼ scende, = ferma; dettaglio al passaggio del mouse. */
+function MoveArrow({ s }: { s: EvaluatedSign }) {
+  if (s.q_source !== 't75' || s.change == null) return null
+  const arrow = Math.abs(s.change) < 0.0005 ? '=' : s.change > 0 ? '▲' : '▼'
+  const color = arrow === '=' ? C.even.text : arrow === '▲' ? C.win.text : C.loss.text
   return (
-    <span className="inline-block rounded-md px-1.5 py-0.5 text-[12px] font-medium" style={style[s.state]}>
-      {s.state === 'check' ? `da verificare · ${text}` : text}
+    <span className="ml-0.5 text-[10px]" style={{ color }} title={`mattino ${q2(s.morning)} → ${q2(s.q)} alle ${hhmm(s.q_at)} (${signedPct(s.change, 1)})`}>
+      {arrow}
     </span>
   )
 }
 
 function SignRow({ s, selected, onPick }: { s: EvaluatedSign; selected: boolean; onPick?: () => void }) {
   const pickable = Boolean(onPick) && s.state !== 'out'
+  const reasons = s.state === 'playable' ? [] : s.reasons
   return (
-    <tr className={`border-b border-slate-100 ${selected ? 'bg-[#E3EDFF]' : ''}`}>
-      <td className="w-10 py-1.5 pl-2 text-center">
-        {pickable ? (
-          s.state === 'blocked' ? (
-            <button type="button" onClick={onPick} title="Segno bloccato: si salva solo con «Registra eccezione»" aria-label={`Scegli ${s.label} (bloccato)`} aria-pressed={selected}>
-              🔒
-            </button>
-          ) : (
-            <input type="radio" name="segno-scelto" checked={selected} onChange={onPick} aria-label={`Scegli ${s.label}`} />
-          )
-        ) : null}
-      </td>
-      <td className={`py-1.5 pr-2 ${s.state === 'playable' || s.state === 'check' ? 'font-semibold text-slate-900' : 'text-slate-600'}`}>{signLabel(s.label)}</td>
-      <td className="px-2 py-1.5 text-right tabular-nums" style={{ background: C.market.bg }}>
-        {s.q_source === 't75' ? (
-          <span title={`quota del mattino ${q2(s.morning)}, seconda lettura alle ${hhmm(s.q_at)}`}>
-            <span className="text-slate-400">{q2(s.morning)} → </span>
-            <b className="text-slate-900">{q2(s.q)}</b>
-            <span className="ml-1 text-[11px] text-slate-500">{signedPct(s.change, 1)}</span>
+    <tr className={`border-b border-slate-100 align-top ${selected ? 'bg-[#E3EDFF]' : ''}`}>
+      <td className="py-1.5 pl-2 pr-1">
+        <span className="flex items-start gap-1.5">
+          <span className="inline-flex w-5 shrink-0 justify-center pt-px">
+            {pickable ? (
+              s.state === 'blocked' ? (
+                <button type="button" onClick={onPick} title="Segno bloccato: si salva solo con «Registra eccezione»" aria-label={`Scegli ${s.label} (bloccato)`} aria-pressed={selected}>
+                  🔒
+                </button>
+              ) : (
+                <input type="radio" name="segno-scelto" checked={selected} onChange={onPick} aria-label={`Scegli ${s.label}`} />
+              )
+            ) : null}
           </span>
-        ) : (
-          <b className="text-slate-900">{q2(s.q)}</b>
-        )}
+          <span className="min-w-0">
+            <span className={`block ${s.state === 'playable' || s.state === 'check' ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{signLabel(s.label)}</span>
+            {reasons.length ? (
+              <span className="block text-[11px] leading-4" style={{ color: s.state === 'check' ? C.warn.text : s.state === 'out' ? C.even.text : C.loss.text }}>
+                {reasons.map((r) => r.text).join(' · ')}
+              </span>
+            ) : null}
+            {s.notes.map((n) => (
+              <span key={n.code} className="block text-[11px] leading-4" style={{ color: C.warn.text }} title="Solo un avviso: non blocca (prova storica del 26/11/2026)">
+                avviso · {n.text}
+              </span>
+            ))}
+          </span>
+        </span>
       </td>
-      <td className="px-2 py-1.5 text-right tabular-nums text-slate-600" style={{ background: C.market.bg }}>
+      <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums" style={{ background: C.market.bg }}>
+        <b className="text-slate-900">{q2(s.q)}</b>
+        <MoveArrow s={s} />
+      </td>
+      <td className="px-1 py-1.5 text-right tabular-nums text-slate-600" style={{ background: C.market.bg }}>
         {pct0(s.prob_book)}
       </td>
-      <td className="px-2 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
+      <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
         {q2(s.quota_cecchino)}
       </td>
-      <td className="px-2 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
+      <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
         {pct0(s.prob_cecchino)}
       </td>
-      <td className="px-2 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
+      <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
         {signedPct(s.value)}
       </td>
-      <td className="py-1.5 pl-2">
-        <StatePill s={s} />
-        {s.notes.map((n) => (
-          <span key={n.code} className="mt-0.5 block text-[11px]" style={{ color: C.warn.text }} title="Solo un avviso: non blocca (prova storica del 26/11/2026)">
-            avviso · {n.text}
-          </span>
-        ))}
+      <td className="py-1.5 pl-1.5 pr-1 text-center">
+        <span className="inline-block whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold" style={TAG_STYLE[s.state]} title={s.reasons.map((r) => r.text).join(' · ') || undefined}>
+          {stateTag(s)}
+        </span>
       </td>
     </tr>
   )
@@ -306,7 +316,7 @@ function SignRow({ s, selected, onPick }: { s: EvaluatedSign; selected: boolean;
 function GroupRow({ label }: { label: string }) {
   return (
     <tr className="bg-slate-50">
-      <td colSpan={8} className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+      <td colSpan={7} className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
         {label}
       </td>
     </tr>
@@ -341,56 +351,54 @@ export function SignsTable({
   return (
     <section className="rounded-xl border border-slate-200 p-3">
       <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Segni · decidi qui</p>
-      <div className="mt-1.5 overflow-x-auto">
-        <table className="w-full min-w-[640px] text-[13px]">
-          <thead>
-            <tr className="text-[11px] uppercase tracking-wide text-slate-400">
-              <th colSpan={2} />
-              <th colSpan={2} className="px-2 pt-1 text-left font-semibold" style={{ background: C.market.bg }}>
-                Mercato · Bet365
-              </th>
-              <th colSpan={3} className="px-2 pt-1 text-left font-semibold" style={{ background: C.model.bg, color: C.model.text }}>
-                Modello · Cecchino
-              </th>
-              <th />
-            </tr>
-            <tr className="border-b border-slate-200 text-[11px] text-slate-400">
-              <th className="py-1 pl-2 text-left font-medium">Scegli</th>
-              <th className="py-1 pr-2 text-left font-medium">Segno</th>
-              <th className="px-2 py-1 text-right font-medium" style={{ background: C.market.bg }}>
-                quota
-              </th>
-              <th className="px-2 py-1 text-right font-medium" style={{ background: C.market.bg }}>
-                prob. senza margine
-              </th>
-              <th className="px-2 py-1 text-right font-medium" style={{ background: C.model.bg }}>
-                quota
-              </th>
-              <th className="px-2 py-1 text-right font-medium" style={{ background: C.model.bg }}>
-                prob.
-              </th>
-              <th className="px-2 py-1 text-right font-medium" style={{ background: C.model.bg }}>
-                valore secondo il Cecchino
-              </th>
-              <th className="py-1 pl-2 text-left font-medium">Stato</th>
-            </tr>
-          </thead>
-          <tbody>
-            {groups.map(({ g, rows }) => (
-              <SignGroup key={g} label={g} rows={rows} selectedKey={selectedKey} pick={pick} />
-            ))}
-            {blocked.length ? <SignGroup label="BLOCCATI" rows={blocked} selectedKey={selectedKey} pick={pick} /> : null}
-            {showOut ? out.map((s) => <SignRow key={s.key} s={s} selected={false} />) : null}
-          </tbody>
-        </table>
-      </div>
+      {/* 03/12/2026 (prompt 7): colonne a larghezza fissa che entrano nella scheda, niente barra orizzontale */}
+      <table className="mt-1.5 w-full table-fixed text-[13px]">
+        <colgroup>
+          <col />
+          <col className="w-[60px]" />
+          <col className="w-[44px]" />
+          <col className="w-[60px]" />
+          <col className="w-[44px]" />
+          <col className="w-[50px]" />
+          <col className="w-[64px]" />
+        </colgroup>
+        <thead>
+          <tr className="border-b border-slate-200 text-[11px] text-slate-400">
+            <th className="py-1 pl-2 text-left font-medium">Segno</th>
+            <th className="px-1 py-1 text-right font-medium" style={{ background: C.market.bg }}>
+              Bet365
+            </th>
+            <th className="px-1 py-1 text-right font-medium" style={{ background: C.market.bg }} title="Probabilità del book senza margine">
+              prob.
+            </th>
+            <th className="px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }}>
+              Cecchino
+            </th>
+            <th className="px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }}>
+              prob.
+            </th>
+            <th className="px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }} title="Valore secondo il Cecchino: quota ÷ quota Cecchino − 1">
+              valore
+            </th>
+            <th className="py-1 pl-1.5 text-center font-medium">stato</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map(({ g, rows }) => (
+            <SignGroup key={g} label={g} rows={rows} selectedKey={selectedKey} pick={pick} />
+          ))}
+          {blocked.length ? <SignGroup label="BLOCCATI" rows={blocked} selectedKey={selectedKey} pick={pick} /> : null}
+          {showOut ? out.map((s) => <SignRow key={s.key} s={s} selected={false} />) : null}
+        </tbody>
+      </table>
       {out.length ? (
         <button type="button" className="mt-1 text-[13px] font-medium" style={{ color: C.cmd.text }} onClick={() => setShowOut((v) => !v)}>
           {showOut ? '▾' : '▸'} altri {out.length} segni fuori fascia o da evitare
         </button>
       ) : null}
       <p className="mt-1 text-[12px] text-slate-500">
-        Grigio = mercato (il dato più affidabile). Azzurro = modello Cecchino (solo controllo). Quote Bet365 delle {readTime(evaluation)}.
+        Grigio = mercato (il dato più affidabile). Azzurro = modello Cecchino (solo controllo). Quote Bet365 delle {readTime(evaluation)}. ▲ ▼ = movimento
+        della quota dal mattino (dettaglio al passaggio del mouse).
       </p>
     </section>
   )
@@ -443,6 +451,40 @@ function pointsAgainst(results: TableGame[]) {
   return by
 }
 
+const LEVEL_COLOR: Record<DiffLevel, string> = { strong: C.win.text, even: C.even.text, weak: C.loss.text }
+
+/** Una gara della forma come casella (03/12/2026, prompt 8): PT e finale, nome intero dell'avversaria, posizione,
+ *  data e numero +/- (punti a partita alla data, soglia ±0,3 decisa il 18/11); cornice se il risultato cambia. */
+function GameCard({ g }: { g: TableGame }) {
+  const framed = Boolean(g.ht_outcome && g.ft_outcome && g.ht_outcome !== g.ft_outcome)
+  return (
+    <div
+      className="min-w-0 rounded-lg border border-slate-200 bg-white px-1 py-1.5 text-center"
+      style={framed ? { outline: `2px dashed ${C.cmd.text}`, outlineOffset: '-1px' } : undefined}
+    >
+      <p className="text-[10px] uppercase text-slate-400">PT</p>
+      <ScoreBox outcome={g.ht_outcome} score={g.ht} framed={framed} title={`${ddmm(g.date)} PT ${g.ht ?? 'n.d.'}`} />
+      <p className="mt-0.5 text-[10px] uppercase text-slate-400">Finale</p>
+      <ScoreBox outcome={g.ft_outcome} score={g.ft} framed={framed} title={`${ddmm(g.date)} finale ${g.ft ?? 'n.d.'}`} />
+      <p className="mt-1 break-words text-[12px] font-semibold leading-4 text-slate-800">{g.opponent ?? '?'}</p>
+      <p className="text-[11px] leading-4 text-slate-500">
+        {g.opponent_rank ? `${g.opponent_rank}ª · ` : ''}
+        {ddmm(g.date)}
+      </p>
+      <p
+        className={`text-[12px] leading-4 tabular-nums ${g.level === 'strong' ? 'font-bold' : ''}`}
+        style={{ color: g.level ? LEVEL_COLOR[g.level] : C.even.text }}
+        title={g.level ? LEVEL_TEXT[g.level] : undefined}
+      >
+        {g.diff != null ? ppg(g.diff) : 'n.d.'}
+      </p>
+      <p className="text-[10px] leading-4" style={{ color: C.level }}>
+        {g.level ? LEVEL_TEXT[g.level] : ''}
+      </p>
+    </div>
+  )
+}
+
 function TeamForm({ team, venue, block }: { team: string; venue: string; block: TableBlock }) {
   if (!block.enough) {
     return (
@@ -454,45 +496,25 @@ function TeamForm({ team, venue, block }: { team: string; venue: string; block: 
   const results = block.results
   const vs = pointsAgainst(results)
   return (
-    <div className="grid gap-3 lg:grid-cols-[150px_minmax(0,1fr)_190px]">
-      <div className="text-[13px]">
-        <p className="font-semibold text-slate-900">{team}</p>
-        <p className="text-slate-500">
-          {venue} · {block.points} punti su {block.max_points}
-        </p>
-        <p className="text-slate-500">
-          gol {block.scored}-{block.conceded} · PT {block.ht_scored}-{block.ht_conceded}
-        </p>
-      </div>
-      <div className="grid grid-cols-[48px_repeat(5,minmax(0,1fr))] items-center gap-x-1.5 gap-y-1 overflow-x-auto">
-        <span className="text-[11px] font-semibold text-slate-400">PT</span>
+    <div className="space-y-1.5">
+      <p className="text-[13px] text-slate-600">
+        <b className="text-slate-900">{team}</b> · {venue} · {block.points} punti su {block.max_points} · gol {block.scored}-{block.conceded} · PT{' '}
+        {block.ht_scored}-{block.ht_conceded}
+        {block.strength != null ? (
+          <span style={{ color: block.strength_level ? LEVEL_COLOR[block.strength_level] : C.even.text }}> · forza media avversarie {ppg(block.strength)}</span>
+        ) : null}
+      </p>
+      {/* cinque caselle su una griglia: niente barra orizzontale */}
+      <div className="grid grid-cols-5 gap-1.5">
         {results.map((g, i) => (
-          <ScoreBox key={`pt-${i}`} outcome={g.ht_outcome} score={g.ht} framed={Boolean(g.ht_outcome && g.ft_outcome && g.ht_outcome !== g.ft_outcome)} title={`${ddmm(g.date)} PT ${g.ht ?? 'n.d.'}`} />
-        ))}
-        {Array.from({ length: Math.max(0, 5 - results.length) }).map((_, i) => (
-          <span key={`e1-${i}`} />
-        ))}
-        <span className="text-[11px] font-semibold text-slate-400">FINALE</span>
-        {results.map((g, i) => (
-          <ScoreBox key={`ft-${i}`} outcome={g.ft_outcome} score={g.ft} framed={Boolean(g.ht_outcome && g.ft_outcome && g.ht_outcome !== g.ft_outcome)} title={`${ddmm(g.date)} finale ${g.ft ?? 'n.d.'}`} />
-        ))}
-        {Array.from({ length: Math.max(0, 5 - results.length) }).map((_, i) => (
-          <span key={`e2-${i}`} />
-        ))}
-        <span />
-        {results.map((g, i) => (
-          <div key={`o-${i}`} className="min-w-0 text-center text-[12px] leading-4">
-            <p className="truncate text-slate-700" title={`${ddmm(g.date)} ${g.home ? 'in casa' : 'fuori'}${g.diff != null ? ` · ${ppg(g.diff)} punti a partita alla data` : ''}`}>
-              {g.opponent ?? '?'} {g.opponent_rank ? `${g.opponent_rank}ª` : ''}
-            </p>
-            <p style={{ color: C.level }}>{g.level ? LEVEL_TEXT[g.level] : 'n.d.'}</p>
-          </div>
+          <GameCard key={i} g={g} />
         ))}
       </div>
-      <div className="rounded-lg bg-slate-50 px-2.5 py-2 text-[12px] text-slate-700">
-        <p className="font-semibold text-slate-800">Punti fatti contro avversarie</p>
-        {(['strong', 'even', 'weak'] as DiffLevel[]).map((lv) => (
-          <p key={lv} className="tabular-nums">
+      <p className="text-[12px] text-slate-700">
+        <span className="font-semibold text-slate-800">Punti fatti contro avversarie:</span>{' '}
+        {(['strong', 'even', 'weak'] as DiffLevel[]).map((lv, i) => (
+          <span key={lv} className="tabular-nums">
+            {i ? ' · ' : ''}
             {lv === 'strong' ? 'più forti' : lv === 'even' ? 'alla pari' : 'più deboli'}{' '}
             {vs[lv].n ? (
               <>
@@ -504,14 +526,14 @@ function TeamForm({ team, venue, block }: { team: string; venue: string; block: 
             ) : (
               <span className="text-slate-400">nessuna gara</span>
             )}
-          </p>
+          </span>
         ))}
-      </div>
+      </p>
     </div>
   )
 }
 
-export function FormBlock({ row }: { row: MatchTableRow }) {
+export function FormBlock({ row, averagesId }: { row: MatchTableRow; averagesId?: string }) {
   const [mode, setMode] = useState<'cf' | 'tot'>('cf')
   const g = row.goal_form
   const pt = row.pt_form
@@ -556,7 +578,7 @@ export function FormBlock({ row }: { row: MatchTableRow }) {
           </div>
         </div>
       </div>
-      <div className="mt-2 space-y-3">
+      <div className="mt-2 space-y-4">
         {lines.map((l) => (
           <TeamForm key={l.team + l.venue} team={l.team} venue={l.venue} block={l.block} />
         ))}
@@ -565,7 +587,7 @@ export function FormBlock({ row }: { row: MatchTableRow }) {
         «Più forte» o «più debole»: alla data della gara la squadra avversaria faceva almeno 0,3 punti a partita in più o in meno; altrimenti «alla pari» (soglia
         provvisoria).
       </p>
-      <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-slate-800 px-3 py-2.5 text-white">
+      <div id={averagesId} className="mt-2 flex scroll-mt-2 flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-slate-800 px-3 py-2.5 text-white">
         <p className="text-[11px] uppercase tracking-wide opacity-80">Medie · ultime 10 gare delle due squadre</p>
         <Stat label="Gol a gara" value={dec1(g?.avg)} />
         <Stat label="Gol PT" value={dec1(pt?.avg)} />
@@ -799,5 +821,120 @@ export function ContextSection({ row, legend, extra }: { row: MatchTableRow; leg
         {extra}
       </div>
     </section>
+  )
+}
+
+// --- promemoria di ingresso (03/12/2026, prompt 10) e gol a gara con confronto (prompt 11) ------------
+
+const ENTRY_STYLE = {
+  ENTRA: { color: C.win.text, background: C.win.bg },
+  VALUTA: { color: C.warn.text, background: C.warn.bg },
+  NO: { color: C.loss.text, background: C.loss.bg },
+}
+
+/** Avvisi aperti della gara: testata (calendario, motivazione), forma (Under, PT) e avvisi sui segni. */
+function openAlerts(row: MatchTableRow): string[] {
+  const out: string[] = []
+  if (row.close_games) out.push('gara ravvicinata')
+  for (const a of row.season_end?.alerts ?? []) out.push(a.code === 'p27' || a.code === 'p27_senza' ? 'P27' : a.code.replace('_', ' '))
+  if (row.season_end && !(row.season_end.alerts ?? []).length) out.push('fine campionato')
+  if (row.goal_form?.alert) out.push('avviso Under')
+  if (row.pt_form?.alert) out.push('avviso PT')
+  return out
+}
+
+/** Promemoria di ingresso: si vede solo finché l'analista non ha scritto la nota né salvato una giocata sulla gara.
+ *  ENTRA = segno giocabile, affidabilità verde e nessun avviso; VALUTA = giocabile con un avviso o dati gialli;
+ *  NO = nessun segno giocabile o dati rossi. Il valore secondo il Cecchino è solo un'informazione (decisione del 03/12). */
+export function EntryReminder({ row }: { row: MatchTableRow }) {
+  if (row.my_note.trim() || (row.my_entries ?? []).length) return null
+  const ev = row.evaluation
+  const signs = ev?.signs ?? []
+  const playable = signs.filter((s) => s.state === 'playable' || s.state === 'check')
+  const best = [...playable].sort((a, b) => (b.prob_book ?? 0) - (a.prob_book ?? 0))[0] ?? null
+  const alerts = openAlerts(row)
+  const signNotes = best ? best.notes.map((n) => n.short ?? n.text) : []
+  const level = row.reliability?.level
+  const verdict: keyof typeof ENTRY_STYLE =
+    !best || level === 'red' ? 'NO' : best.state === 'playable' && level === 'green' && !alerts.length && !signNotes.length ? 'ENTRA' : 'VALUTA'
+  const blocked = signs.filter((s) => s.state === 'blocked')
+  const r1 = blocked.filter((s) => s.reasons.some((r) => r.code === 'r1')).length
+  const r2 = blocked.filter((s) => s.reasons.some((r) => r.rule === 'R2')).length
+  return (
+    <section className="rounded-xl border-2 border-[#2457B3] p-3" data-testid="promemoria">
+      <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: C.cmd.text }}>
+        Promemoria di ingresso · solo se mancano indicazioni dell&apos;analista
+      </p>
+      <p className="mt-1 flex flex-wrap items-center gap-2 text-[14px]">
+        <span className="rounded-md px-2 py-0.5 text-[12px] font-bold" style={ENTRY_STYLE[verdict]}>
+          {verdict}
+        </span>
+        {best ? (
+          <b className="text-slate-900">
+            {signLabel(best.label)} a {q2(best.q)}
+          </b>
+        ) : (
+          <span className="text-slate-500">nessun segno giocabile</span>
+        )}
+      </p>
+      <p className="mt-1 text-[12px] text-slate-600">
+        {best
+          ? [
+              `valore ${signedPct(best.value)} (solo informazione)`,
+              `quota di pareggio ${best.q ? `${Math.round(100 / best.q)}%` : 'n.d.'}`,
+              best.q_source === 't75' ? `quota ${q2(best.morning)} → ${q2(best.q)}` : 'seconda lettura n.d.',
+            ].join(' · ') + ' · '
+          : ''}
+        pietre: {alerts.length ? alerts.join(', ') : 'nessuna'} · R1 {r1 ? `${r1} segni bloccati` : 'ok'} · R2 {r2 ? `${r2} segni bloccati` : 'ok'}
+        {signNotes.length ? ` · avviso: ${signNotes.join(', ')}` : ''}
+        {' · '}
+        {row.others_played ? `${row.others_played === 1 ? '1 giocata' : `${row.others_played} giocate`} di altri analisti` : 'nessun altro analista l’ha giocata'}
+      </p>
+      <p className="mt-0.5 text-[11px] text-slate-400">Si nasconde da solo quando hai scritto la nota o salvato una giocata. Decide sempre l&apos;analista.</p>
+    </section>
+  )
+}
+
+function Bar({ label, value, text, max, color }: { label: string; value: number | null | undefined; text: string; max: number; color: string }) {
+  const pct = value == null ? 0 : Math.max(0, Math.min(100, (100 * value) / max))
+  return (
+    <div className="text-left">
+      <div className="flex items-baseline justify-between gap-2 text-[11px] text-slate-500">
+        <span className="truncate">{label}</span>
+        <b className="text-[12px] tabular-nums text-slate-900">{text}</b>
+      </div>
+      <div className="h-1.5 rounded-full bg-slate-100">
+        <div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: color }} />
+      </div>
+    </div>
+  )
+}
+
+/** Gol a gara con il confronto (prompt 11): media ultime 10, media PT, gol attesi del modello, % Over 2,5 e % Under 1,5 PT. */
+export function GoalsBox({ row }: { row: MatchTableRow }) {
+  const g = row.goal_form
+  const pt = row.pt_form
+  const games = [row.blocks.forma_casa, row.blocks.forma_fuori].flatMap((b) => (b.enough ? b.results : []))
+  const totals = games.filter((x) => x.ft).map((x) => x.ft!.split('-').reduce((t, n) => t + Number(n), 0))
+  const over25 = totals.length ? totals.filter((t) => t >= 3).length / totals.length : null
+  const xg = row.expected_goals?.total ?? null
+  const alerts = [g?.alert ? 'avviso Under' : null, pt?.alert ? 'avviso PT' : null].filter(Boolean)
+  return (
+    <div className="col-span-2 flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+      <p className="text-center text-[11px] uppercase tracking-wide text-slate-400">Gol a gara · confronto</p>
+      <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
+        <Bar label="gol a gara (10)" value={g?.avg} text={dec1(g?.avg)} max={6} color="#2457B3" />
+        <Bar label="Over 2,5 (10)" value={over25} text={over25 == null ? 'n.d.' : `${Math.round(over25 * 100)}%`} max={1} color="#46506A" />
+        <Bar label="gol PT (10)" value={pt?.avg} text={dec1(pt?.avg)} max={6} color="#46506A" />
+        <Bar label="Under 1,5 PT (10)" value={pt ? pt.u15_pct / 100 : null} text={pt ? `${pt.u15_pct}%` : 'n.d.'} max={1} color="#46506A" />
+        <Bar label="gol attesi Cecchino" value={xg} text={xg == null ? 'n.d.' : dec1(xg)} max={6} color={C.model.text} />
+      </div>
+      <p className="mt-1 text-center text-[12px]" style={alerts.length ? { color: C.warn.text } : undefined}>
+        {alerts.length ? `ultime 10 gare · ${alerts.join(' · ')}` : 'ultime 10 gare · nessun avviso'}
+      </p>
+      <p className="mt-auto pt-1 text-center text-[11px]" style={{ color: C.cmd.text }}>
+        calcolata {hhmm(row.computed_at)}
+      </p>
+    </div>
   )
 }

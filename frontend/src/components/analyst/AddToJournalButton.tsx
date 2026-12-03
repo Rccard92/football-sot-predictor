@@ -7,12 +7,14 @@ import {
   createEntry,
   formatEuro,
   getCycle,
+  getAnswerStats,
   getFixtureInfo,
   getJournalMeta,
   listCycles,
   savePaperPlay,
   uploadEntryPhoto,
   type AnswerKey,
+  type AnswerStat,
   type AnswerValue,
   type Answers,
   type Cycle,
@@ -136,6 +138,13 @@ export function JournalDialog({
   const [photoError, setPhotoError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [check, setCheck] = useState<PlayCheck | null>(null)
+  const [answerStats, setAnswerStats] = useState<Record<string, AnswerStat>>({})
+  useEffect(() => {
+    getAnswerStats().then(
+      (r) => setAnswerStats(r.stats),
+      () => setAnswerStats({}),
+    )
+  }, [])
 
   useEffect(() => {
     openedAt.current = Date.now()
@@ -420,6 +429,7 @@ export function JournalDialog({
                     </button>
                   ))}
                 </div>
+                <AnswerHistory stat={answers[a.key] ? answerStats[`${a.key}:${answers[a.key]}`] : undefined} />
                 {a.key === 'motivazione' && motivationAlerts.length ? (
                   <div className="mt-1 space-y-0.5">
                     {motivationAlerts.map((x) => (
@@ -475,6 +485,11 @@ export function JournalDialog({
           </div>
         </section>
 
+        {(shown?.advice ?? []).map((t) => (
+          <p key={t} className="rounded-xl px-3 py-2 text-[13px]" style={{ color: C.warn.text, background: C.warn.bg }} role="status">
+            {t}. È solo un consiglio: la giocata resta normale.
+          </p>
+        ))}
         {error ? <p className="text-sm text-rose-700">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50" disabled={busy}>
@@ -535,6 +550,12 @@ function SignStateBox({ check, reason, onReason }: { check: PlayCheck; reason: s
             />
           </label>
           <p className="text-[12px] text-slate-500">Sarà contata a parte, nelle «eccezioni», e non nel rendimento delle regole.</p>
+          {check.exceptions_so_far && check.exceptions_so_far.settled ? (
+            <p className="text-[13px] font-medium" style={{ color: check.exceptions_so_far.units < 0 ? C.loss.text : C.win.text }}>
+              Eccezioni finora: {check.exceptions_so_far.won} vinte su {check.exceptions_so_far.settled}, {unitsText(check.exceptions_so_far.units)}
+              {check.exceptions_so_far.roi_pct != null ? `, ROI ${pctText(check.exceptions_so_far.roi_pct)}` : ''}
+            </p>
+          ) : null}
         </div>
         {extra}
       </div>
@@ -558,5 +579,25 @@ function SignStateBox({ check, reason, onReason }: { check: PlayCheck; reason: s
       ))}
       {extra}
     </div>
+  )
+}
+
+function unitsText(u: number): string {
+  const t = Math.abs(u).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return `${u > 0 ? '+' : u < 0 ? '−' : ''}${t} u`
+}
+
+function pctText(v: number): string {
+  const t = Math.abs(v).toLocaleString('it-IT', { maximumFractionDigits: 0 })
+  return `${v > 0 ? '+' : v < 0 ? '−' : ''}${t}%`
+}
+
+/** Storico della risposta scelta (03/12/2026, prompt 15): solo con almeno 5 giocate chiuse, in rosso se in perdita. */
+function AnswerHistory({ stat }: { stat?: AnswerStat }) {
+  if (!stat || stat.settled < 5) return null
+  return (
+    <p className="mt-0.5 text-[12px]" style={{ color: stat.units < 0 ? C.loss.text : C.even.text }}>
+      finora {stat.settled} giocate, {stat.win_pct != null ? `${stat.win_pct.toLocaleString('it-IT', { maximumFractionDigits: 1 })}%` : 'n.d.'}, {unitsText(stat.units)}
+    </p>
   )
 }

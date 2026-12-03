@@ -386,3 +386,42 @@ def test_standings_and_table_use_official_points():
     assert (row["points"], row["points_field"], row["penalty"]) == (-1, 3, -4)
     home = _table(games, {}, "home", {1: -4})
     assert next(r for r in home if r["team_id"] == 1)["penalty"] == 0  # casa e fuori: punti del campo
+
+
+# --- 03/12/2026: Report (prompt 15, 18, 21) -----------------------------------------------------------
+
+
+def _entry(i, *, user=1, day="2026-11-29", created=0, kickoff_min=0, outcome="won", units=0.5, answers=None, prob=None):
+    from datetime import date, timedelta
+
+    base = datetime(2026, 11, 29, 10, 0, tzinfo=timezone.utc)
+    return SimpleNamespace(
+        id=i,
+        user_id=user,
+        match_date=date.fromisoformat(day),
+        created_at=base + timedelta(minutes=created),
+        kickoff=base + timedelta(hours=8, minutes=kickoff_min),
+        outcome=outcome,
+        profit_units=units if outcome == "won" else -1.0,
+        answers_json=answers,
+        tool_json={"probability": prob} if prob is not None else {},
+    )
+
+
+def test_advice_beyond_day_and_same_slot():
+    from app.services.analyst.report_extras import advice_beyond
+
+    plays = [_entry(i, created=i, kickoff_min=i * 60) for i in range(1, 6)]  # 5 giocate, orari diversi
+    assert advice_beyond(plays, day_limit=3, slot_limit=2) == {4, 5}  # dalla 4ª in poi
+    slot = [_entry(i, created=i, kickoff_min=i * 5) for i in range(1, 4)]  # 3 gare entro 15 minuti
+    assert advice_beyond(slot, day_limit=10, slot_limit=2) == {3}
+
+
+def test_answer_stats_and_probability_bands():
+    from app.services.analyst.report_extras import answer_stats, prob_bands
+
+    plays = [_entry(i, answers={"assenze": "si"}, outcome="won" if i % 2 else "lost", prob=0.72) for i in range(1, 7)]
+    stats = answer_stats(plays)
+    assert stats["assenze:si"]["settled"] == 6 and stats["assenze:si"]["won"] == 3
+    bands = {b["band"]: b for b in prob_bands(plays)}
+    assert bands["70-75"]["settled"] == 6 and bands["oltre 80"]["settled"] == 0

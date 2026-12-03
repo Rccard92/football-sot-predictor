@@ -180,6 +180,9 @@ export type JournalEntry = {
   answers?: Answers | null
   risk_note?: string | null
   tech?: TechSheet | null
+  /** 03/12/2026: copertura (prompt 19) e campionato fuori perimetro (prompt 13), calcolati in lettura */
+  coverage?: boolean
+  out_of_perimeter?: boolean
 }
 
 export type FixtureInfo = {
@@ -258,6 +261,10 @@ export type ReportRow = {
   clv_ratio_n?: number
   clv_ratio_avg_pct?: number | null
   clv_ratio_pos_pct?: number | null
+  /** 03/12/2026 (prompt 14): vinte contro attese dalla chiusura senza margine */
+  expected_n?: number
+  expected_wins?: number | null
+  won_with_closing?: number
 }
 
 export type JournalReport = {
@@ -273,6 +280,8 @@ export type JournalReport = {
   rules?: (ReportRow & { key: 'dentro' | 'fuori'; label: string })[]
   /** quanto vale ogni regola (modifica 11) */
   rule_value?: RuleValue
+  /** resa reale per fascia della probabilita' del tool (prompt 18) */
+  prob_bands?: { band: string; settled: number; won: number; win_pct: number | null; units: number }[]
 }
 
 export type RuleGroup = { key: string; label: string; entries: number; settled: number; won: number; lost: number; units: number }
@@ -283,6 +292,8 @@ export type RuleValue = {
   hypothesis_verdict?: { from: string; target: number; entries: number; settled: number; won: number; lost: number; units: number }
   /** P27 · posizione decisa e P27 · senza obiettivi su due righe */
   alert_rows?: RuleGroup[]
+  /** riga informativa: giocate oltre la soglia consigliata (prompt 21) */
+  advice_row?: RuleGroup
   rule: string | null
   alert: string | null
   rule_filters: string[]
@@ -464,6 +475,10 @@ export type MatchTableRow = {
   season_end?: SeasonEnd | null
   /** penalita' in classifica (punti tolti, negativi), dal 03/12/2026 */
   penalties?: { home: number | null; away: number | null } | null
+  /** 03/12/2026: le mie giocate sulla gara (CLV in testata), quante ne hanno fatte gli altri, gol attesi del modello */
+  my_entries?: { id: number; market_label: string; quota: number; clv: number | null; clv_ratio: number | null; closing_status: string | null }[]
+  others_played?: number
+  expected_goals?: { total: number; home: number | null; away: number | null } | null
 }
 export type SignState = 'playable' | 'check' | 'blocked' | 'out'
 export type SignReason = { code: string; rule?: string; text: string; short?: string }
@@ -574,6 +589,8 @@ export type MatchTableResponse = {
   match_types?: string[]
   rules_version?: string
   odds_at?: string | null
+  /** soglia consigliata del giorno (prompt 21) */
+  my_day?: { count: number; threshold: number }
 }
 export type MatchTableParams = {
   day?: string
@@ -655,6 +672,9 @@ export type BuyRules = {
   r2_pt_zero_min?: number
   r2_pt_block?: boolean
   anomaly_pct?: number
+  /** soglie consigliate (prompt 21): solo avviso */
+  advice_day?: number
+  advice_slot?: number
 }
 export type PlayCheck = {
   match_type: string | null
@@ -672,6 +692,9 @@ export type PlayCheck = {
   quota_gap?: { pct: number; text: string } | null
   alerts?: HeaderAlert[]
   rules_version?: string
+  /** 03/12/2026: eccezioni dell'analista finora (prompt 16) e avvisi delle soglie consigliate (prompt 21) */
+  exceptions_so_far?: { entries: number; settled: number; won: number; lost: number; units: number; roi_pct: number | null } | null
+  advice?: string[]
 }
 export const checkPlay = (input: { today_fixture_id: number; market_key: string; quota: number | null; checklist?: Checklist }) =>
   send<PlayCheck>('POST', '/check', input)
@@ -690,3 +713,7 @@ export function formatEuro(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
   return v.toLocaleString('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
+
+export type AnswerStat = { entries: number; settled: number; won: number; lost: number; units: number; roi_pct: number | null; win_pct: number | null }
+/** storico delle tre domande di «Prima di salvare» dell'analista (prompt 15): chiave "domanda:risposta" */
+export const getAnswerStats = () => request<{ stats: Record<string, AnswerStat>; min_plays: number }>('/answer-stats')

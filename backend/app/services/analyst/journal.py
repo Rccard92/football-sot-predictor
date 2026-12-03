@@ -473,6 +473,8 @@ def _bucket() -> dict[str, Any]:
         "entries": 0, "settled": 0, "won": 0, "lost": 0, "void": 0, "staked": 0.0, "profit": 0.0, "units": 0.0, "minutes": 0,
         "quota_sum": 0.0, "prob_sum": 0.0, "prob_n": 0, "clv_sum": 0.0, "clv_n": 0, "clv_pos": 0,
         "clv_ratio_sum": 0.0, "clv_ratio_n": 0, "clv_ratio_pos": 0,
+        # 03/12/2026 (prompt 14): vinte attese = somma delle probabilita' di chiusura senza margine
+        "exp_sum": 0.0, "exp_n": 0, "exp_won": 0,
     }
 
 
@@ -497,6 +499,11 @@ def _add(b: dict[str, Any], e: AnalystEntry) -> None:
         return
     b["settled"] += 1
     b["won" if e.outcome == ENTRY_WON else "lost"] += 1
+    cp = getattr(e, "closing_prob", None)
+    if cp is not None:
+        b["exp_sum"] += float(cp)
+        b["exp_n"] += 1
+        b["exp_won"] += 1 if e.outcome == ENTRY_WON else 0
     b["quota_sum"] += float(e.quota)
     b["units"] += float(e.profit_units or 0.0)
     if e.stake:
@@ -540,6 +547,9 @@ def _finish(b: dict[str, Any]) -> dict[str, Any]:
         "clv_ratio_n": b["clv_ratio_n"],
         "clv_ratio_avg_pct": round(100.0 * b["clv_ratio_sum"] / b["clv_ratio_n"], 1) if b["clv_ratio_n"] else None,
         "clv_ratio_pos_pct": round(100.0 * b["clv_ratio_pos"] / b["clv_ratio_n"], 1) if b["clv_ratio_n"] else None,
+        "expected_n": b["exp_n"],
+        "expected_wins": round(b["exp_sum"], 1) if b["exp_n"] else None,
+        "won_with_closing": b["exp_won"],
     }
 
 
@@ -579,7 +589,11 @@ def build_report(
             _add(by_code[code], e)
         _add(by_rule["fuori" if mine & quota_codes else "dentro"], e)
     labels = {c["key"]: c["label"] for c in CHECKLIST}
+    from app.services.analyst.report_extras import prob_bands
+
     return {
+        # 03/12/2026 (prompt 18): resa reale per fascia della probabilita' del tool
+        "prob_bands": prob_bands([e for e in entries if e.outcome in (ENTRY_WON, ENTRY_LOST)]),
         "total": _finish(total),
         "months": [{"month": m, **_finish(b)} for m, b in sorted(by_month.items(), reverse=True)],
         "weeks": [{"week": w, **_finish(b)} for w, b in sorted(by_week.items(), reverse=True)],
