@@ -462,6 +462,8 @@ export type MatchTableRow = {
   weather?: WeatherView | null
   close_games?: { code: string; label: string; text: string } | null
   season_end?: SeasonEnd | null
+  /** penalita' in classifica (punti tolti, negativi), dal 03/12/2026 */
+  penalties?: { home: number | null; away: number | null } | null
 }
 export type SignState = 'playable' | 'check' | 'blocked' | 'out'
 export type SignReason = { code: string; rule?: string; text: string; short?: string }
@@ -523,7 +525,8 @@ export type TeamSquad = {
   lineups_known: number
   habitual: SquadPlayer[] | null
   injured: { name: string | null; kind: string | null; reason: string | null; starter: boolean }[]
-  missing_starters: number
+  /** null = indisponibili non noti («n.d.», mai 0) dal 03/12/2026 */
+  missing_starters: number | null
   probable: SquadPlayer[] | null
   history: {
     date: string | null
@@ -557,7 +560,7 @@ export type OddsMovesSummary = {
 export const getOddsMoves = () => request<OddsMovesSummary>('/odds-moves')
 /** gare che mancano: esatte dal calendario, o stima con la lunghezza della stagione precedente (season_games);
  *  phase "knockout" = gara a eliminazione diretta, "end" = stagione regolare finita */
-export type Remaining = { games: number; exact: boolean; season_games?: number; phase?: 'knockout' | 'end' }
+export type Remaining = { games: number; exact: boolean; season_games?: number; phase?: 'knockout' | 'end'; round?: number }
 export type MatchTableResponse = {
   day: string
   total: number
@@ -607,7 +610,10 @@ export type StandingRow = {
   gf: number
   ga: number
   gd: number
+  /** dal 03/12/2026 nella classifica totale: punti UFFICIALI (campo + penalita') */
   points: number
+  points_field?: number
+  penalty?: number
 }
 export type StandingsKind = 'total' | 'home' | 'away'
 export type MatchStandings = {
@@ -625,6 +631,9 @@ export type MatchStandings = {
   as_of?: string | null
   /** gare che mancano alle due squadre, per id squadra (18/11/2026) */
   remaining?: Record<string, Remaining | null>
+  /** punti ufficiali del fornitore (03/12/2026): "nd" = non disponibili */
+  official_points?: 'ok' | 'nd'
+  penalties?: { team_id: number; team: string | null; penalty: number }[]
 }
 export const getMatchStandings = (todayFixtureId: number) => request<MatchStandings>(`/table/standings/${todayFixtureId}`)
 export type EntryReview = { user_id: number; user_name: string | null; text: string; tags?: string[]; updated_at: string | null; mine: boolean }

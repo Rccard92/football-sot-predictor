@@ -259,6 +259,21 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     expect(within(d).getByText('Quote e Cecchino non concordano sull’equilibrio della gara.'.replace('’', "'"))).toBeTruthy()
   })
 
+  it('penalità in testata e giornata X di Y con la stima (blocco A, 03/12/2026)', async () => {
+    const api = await import('../../lib/analystJournalApi')
+    const r = {
+      ...row,
+      penalties: { home: -4, away: null },
+      remaining: { home: { games: 28, exact: false, season_games: 42, round: 15 }, away: { games: 28, exact: false, season_games: 42, round: 15 } },
+    }
+    vi.mocked(api.getMatchTable).mockResolvedValueOnce({ ...response, rows: [r] })
+    const d = await detail()
+    expect(within(d).getByText(/giornata 15 di 42 \(stima\)/)).toBeTruthy()
+    expect(within(d).getByText('* −4 pt')).toBeTruthy()
+    expect(within(d).getByText(/Penalità: Juve Stabia −4 punti/)).toBeTruthy()
+    expect(within(d).getByText(/circa 28 gare \(42 giornate − 14 giocate\)/)).toBeTruthy()
+  })
+
   it('classifica e giorno dopo restano', async () => {
     const api = await import('../../lib/analystJournalApi')
     render(<MatchTable />)

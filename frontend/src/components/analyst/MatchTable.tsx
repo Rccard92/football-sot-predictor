@@ -131,7 +131,33 @@ function remainingText(team: string, r: Remaining | null | undefined): string | 
   if (r.phase === 'knockout') return null
   if (r.phase === 'end') return `${team}: stagione regolare finita`
   if (r.exact) return `${team}: ${r.games === 1 ? 'manca 1 gara' : `mancano ${r.games} gare`}`
-  return `${team}: circa ${r.games} ${r.games === 1 ? 'gara' : 'gare'}`
+  // 03/12/2026 (prompt 1): stima con le giornate della stagione meno quelle giocate
+  const detail = r.season_games && r.round ? ` (${r.season_games} giornate − ${r.round - 1} giocate)` : ''
+  return `${team}: circa ${r.games} ${r.games === 1 ? 'gara' : 'gare'}${detail}`
+}
+
+/** «giornata X di Y» della squadra di casa (03/12/2026, prompt 1) */
+function roundText(row: MatchTableRow): string | null {
+  const r = row.remaining?.home
+  if (!r || r.phase || !r.round || !r.season_games) return null
+  return `giornata ${r.round} di ${r.season_games}${r.exact ? '' : ' (stima)'}`
+}
+
+/** posizione con la penalità: «17ª* −4 pt» (03/12/2026, prompt 4) */
+function RankWithPenalty({ rank, penalty, size }: { rank: number | null; penalty?: number | null; size: 'sm' | 'md' }) {
+  if (!rank) return null
+  const cls = size === 'md' ? 'ml-1 text-[13px] font-normal text-slate-400' : 'ml-1 text-[12px] font-normal text-slate-400'
+  return (
+    <span className={cls} title={penalty ? `Penalità in classifica: ${penalty} punti (posizione con i punti ufficiali)` : undefined}>
+      {rank}ª
+      {penalty ? <span className="font-semibold text-[#B03030]">* {penaltyText(penalty)} pt</span> : null}
+    </span>
+  )
+}
+
+/** −4, +2 con il segno meno tipografico */
+function penaltyText(p: number): string {
+  return p < 0 ? `−${Math.abs(p)}` : `+${p}`
 }
 
 const ESTIMATE_NOTE = 'Stima: gare di campionato per squadra nella stagione precedente meno quelle giocate (nel nostro archivio manca il calendario)'
@@ -213,10 +239,10 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
           <ReliabilityDot r={row.reliability} />
           <span className="min-w-0">
             {row.home_team}
-            {row.home_rank ? <span className="ml-1 text-[12px] font-normal text-slate-400">{row.home_rank}ª</span> : null}
+            <RankWithPenalty rank={row.home_rank} penalty={row.penalties?.home} size="sm" />
             <span className="mx-1 text-slate-300">–</span>
             {row.away_team}
-            {row.away_rank ? <span className="ml-1 text-[12px] font-normal text-slate-400">{row.away_rank}ª</span> : null}
+            <RankWithPenalty rank={row.away_rank} penalty={row.penalties?.away} size="sm" />
           </span>
         </span>
         <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -525,6 +551,19 @@ function StandingsDrawer({ row, onClose }: { row: MatchTableRow; onClose: () => 
         {!data && !error ? <p className="text-sm text-slate-500">Carico la classifica…</p> : null}
         {data ? (
           <>
+            {data.penalties?.length ? (
+              <div className="rounded-lg border border-[#E8A3A3] bg-[#FDE8E8] px-3 py-2 text-[13px] text-[#B03030]">
+                <b>⚠ Penalizzazione:</b>{' '}
+                {data.penalties
+                  .map((p) => {
+                    const t = data.tables.total.find((r) => r.team_id === p.team_id)
+                    return `${p.team ?? 'Squadra'} ${penaltyText(p.penalty)} punti${t ? ` (punti sul campo ${t.points_field ?? t.points}, in classifica ${t.points})` : ''}`
+                  })
+                  .join(' · ')}
+                . Zone e motivazioni usano i punti di classifica; forma e forza avversarie i punti sul campo.
+              </div>
+            ) : null}
+            {data.official_points === 'nd' ? <p className="text-[12px] text-slate-500">Punti ufficiali n.d.: classifica del fornitore non disponibile per questo campionato.</p> : null}
             <p className="text-[13px] text-slate-500">
               {selected === null
                 ? `Clicca su ${row.home_team} o ${row.away_team} per vedere contro chi hanno giocato le ultime 5 ${SCOPE_WORDS[kind]}.`
@@ -535,7 +574,7 @@ function StandingsDrawer({ row, onClose }: { row: MatchTableRow; onClose: () => 
                 <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wide text-slate-400">
                   <th className="py-1.5 pl-1 pr-2 text-left font-semibold">#</th>
                   <th className="py-1.5 pr-2 text-left font-semibold">Squadra</th>
-                  {['G', 'V', 'N', 'P', 'GF', 'GS', 'DR', 'Pt'].map((h) => (
+                  {['G', 'V', 'N', 'P', 'GF', 'GS', 'DR', ...(kind === 'total' ? ['Pt campo', 'Penalità'] : []), 'Pt'].map((h) => (
                     <th key={h} className="px-1 py-1.5 text-right font-semibold">
                       {h}
                     </th>
@@ -579,7 +618,16 @@ function StandingsDrawer({ row, onClose }: { row: MatchTableRow; onClose: () => 
                       <td className="px-1 py-1.5 text-right">{r.gf}</td>
                       <td className="px-1 py-1.5 text-right">{r.ga}</td>
                       <td className="px-1 py-1.5 text-right">{r.gd > 0 ? `+${r.gd}` : r.gd}</td>
-                      <td className="px-1 py-1.5 text-right font-semibold text-slate-900">{r.points}</td>
+                      {kind === 'total' ? (
+                        <>
+                          <td className="px-1 py-1.5 text-right text-slate-500">{r.points_field ?? r.points}</td>
+                          <td className="px-1 py-1.5 text-right font-semibold text-[#B03030]">{r.penalty ? penaltyText(r.penalty) : ''}</td>
+                        </>
+                      ) : null}
+                      <td className="px-1 py-1.5 text-right font-semibold text-slate-900">
+                        {r.points}
+                        {kind === 'total' && r.penalty ? <span className="text-[#B03030]">*</span> : null}
+                      </td>
                     </tr>
                   )
                 })}
@@ -681,13 +729,14 @@ function MatchDetail({
         <div className="min-w-0">
           <p className="text-[13px] text-slate-500">
             {kickoffTime(row.kickoff)} · {row.country} · {row.league}
+            {roundText(row) ? ` · ${roundText(row)}` : ''}
           </p>
           <h2 className="text-lg font-semibold text-slate-900">
             {row.home_team}
-            {row.home_rank ? <span className="ml-1 text-[13px] font-normal text-slate-400">{row.home_rank}ª</span> : null}
+            <RankWithPenalty rank={row.home_rank} penalty={row.penalties?.home} size="md" />
             <span className="mx-1.5 text-slate-300">–</span>
             {row.away_team}
-            {row.away_rank ? <span className="ml-1 text-[13px] font-normal text-slate-400">{row.away_rank}ª</span> : null}
+            <RankWithPenalty rank={row.away_rank} penalty={row.penalties?.away} size="md" />
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -707,6 +756,18 @@ function MatchDetail({
       </div>
       <div className="-mt-2">
         <HeaderTypeLine row={row} />
+        {row.penalties ? (
+          <p className="mt-1 rounded-md px-2 py-1 text-[12px]" style={{ color: '#8A6400', background: '#FFF4D6' }}>
+            Penalità:{' '}
+            {[
+              row.penalties.home ? `${row.home_team} ${penaltyText(row.penalties.home)} punti` : null,
+              row.penalties.away ? `${row.away_team} ${penaltyText(row.penalties.away)} punti` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            . Zone e motivazioni con i punti ufficiali; forma e forza avversarie con i punti del campo.
+          </p>
+        ) : null}
         <HeaderAlerts row={row} />
         {disabled && !row.started ? <p className="mt-1 text-[12px] text-amber-700">{disabled}</p> : null}
         {!row.standings_complete ? (
