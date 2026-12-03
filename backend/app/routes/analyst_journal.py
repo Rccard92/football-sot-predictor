@@ -16,7 +16,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.access_control import require_principal
@@ -36,6 +36,7 @@ from app.models.analyst_capitolato import PAPER_BLOCKED, PAPER_HYPOTHESIS_2, Ana
 from app.models.app_user import ROLE_ADMIN, AppUser
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
 from app.services.analyst.paper import group_summary, link_exception, paper_codes, paper_plays, record as record_paper, settle_paper
+from app.services.analyst.report_extras import advice_beyond, advice_counts, answer_stats, coverage_ids, exception_summary
 from app.services.analyst.photos import ALLOWED_MIME, MAX_BYTES, MAX_PHOTOS, MIN_CAPTION, TOO_BIG, PhotoError, process_photo
 from app.services.analyst.journal import (
     ANSWER_KEYS,
@@ -310,7 +311,21 @@ def match_table(
     notes = db.execute(select(AnalystMatchNote).where(AnalystMatchNote.today_fixture_id.in_(ids))).scalars().all() if ids else []
     names = _names(db, {n.user_id for n in notes})
     me = principal.user.id if principal.user else None
+    # 03/12/2026: giocate sulle gare della pagina (promemoria e CLV in testata, prompt 10 e 12) e gol attesi (prompt 11)
+    plays_by_fx: dict[int, list[AnalystEntry]] = {}
+    if ids:
+        for e in db.execute(select(AnalystEntry).where(AnalystEntry.today_fixture_id.in_(ids))).scalars():
+            plays_by_fx.setdefault(int(e.today_fixture_id), []).append(e)
+    expected = _expected_goals(db, ids)
     for r in chunk:
+        plays = plays_by_fx.get(r["today_fixture_id"], [])
+        r["my_entries"] = [
+            {"id": e.id, "market_label": e.market_label, "quota": e.quota, "clv": e.clv, "clv_ratio": e.clv_ratio, "closing_status": e.closing_status}
+            for e in plays
+            if me is not None and e.user_id == me
+        ]
+        r["others_played"] = sum(1 for e in plays if e.user_id != me)
+        r["expected_goals"] = expected.get(r["today_fixture_id"])
         r["evaluation"] = evaluations[r["today_fixture_id"]]
         # colori delle quote con le regole di acquisto di oggi (07/11/2026)
         r["quotes"] = [
@@ -350,7 +365,40 @@ def match_table(
         "rules_version": rules_version(rules),
         # ora delle quote del mattino della pagina (la piu' recente delle righe)
         "odds_at": max((r.get("odds_checked_at") or "" for r in rows), default="") or None,
+        # soglia consigliata del giorno (prompt 21): giocate dell'analista con questa data gara
+        "my_day": {
+            "count": (
+                db.execute(select(func.count(AnalystEntry.id)).where(AnalystEntry.user_id == me, AnalystEntry.match_date == day)).scalar_one()
+                if me is not None
+                else 0
+            ),
+            "threshold": int(rules.get("advice_day", 3)),
+        },
     }
+
+
+def _expected_goals(db: Session, today_fixture_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Gol attesi del modello per la gara (V3, indice intensita' gol), se c'e' la lettura; altrimenti niente (n.d.)."""
+    if not today_fixture_ids:
+        return {}
+    try:
+        from app.models.cecchino_live_prediction import CecchinoLivePrediction
+
+        out: dict[int, dict[str, Any]] = {}
+        for pred in db.execute(
+            select(CecchinoLivePrediction)
+            .where(CecchinoLivePrediction.today_fixture_id.in_(today_fixture_ids), CecchinoLivePrediction.model == "V3")
+            .order_by(CecchinoLivePrediction.frozen_at.desc())
+        ).scalars():
+            fid = int(pred.today_fixture_id)
+            if fid in out:
+                continue
+            goals = (((pred.modules_json or {}).get("indices") or {}).get("intensita_goal")) or {}
+            if goals.get("total") is not None:
+                out[fid] = {"total": goals.get("total"), "home": goals.get("home"), "away": goals.get("away")}
+        return out
+    except Exception:  # noqa: BLE001 - un dato in piu' non deve mai togliere la tabella
+        return {}
 
 
 @router.post("/table/notes/{today_fixture_id}")
@@ -564,6 +612,20 @@ def check_play(body: dict[str, Any], principal: Principal = Depends(journal_prin
     sign, alerts = None, []
     if market_key:
         _row, sign, alerts = _sign_context(db, fx, market_key, rules)
+    # 03/12/2026: conto delle eccezioni dell'analista (prompt 16) e soglie consigliate (prompt 21), solo avvisi
+    exceptions_so_far, advice = None, []
+    if principal.user is not None:
+        mine = list(db.execute(select(AnalystEntry).where(AnalystEntry.user_id == principal.user.id)).scalars())
+        mine_codes = {e.id: entry_codes(e, rules, set()) for e in mine}
+        flagged = [e for e in mine if _is_exception(e, mine_codes[e.id])]
+        covered = coverage_ids(db, flagged)
+        exceptions_so_far = exception_summary([e for e in flagged if e.id not in covered])
+        day_count, slot_count = advice_counts(db, principal.user.id, fx.scan_date, fx.kickoff)
+        day_limit, slot_limit = int(rules.get("advice_day", 3)), int(rules.get("advice_slot", 2))
+        if day_count + 1 > day_limit:
+            advice.append(f"{day_count + 1}ª giocata di oggi, soglia consigliata {day_limit}")
+        if slot_count + 1 > slot_limit:
+            advice.append(f"{slot_count + 1}ª giocata nello stesso orario (entro 15 minuti), soglia consigliata {slot_limit}")
     return {
         **_table_alerts(db, fx, market_key),
         "match_type": ctx["match_type"],
@@ -576,6 +638,8 @@ def check_play(body: dict[str, Any], principal: Principal = Depends(journal_prin
         "quota_gap": quota_gap(quota, (sign or {}).get("q")),
         "alerts": alerts,
         "rules_version": rules_version(rules),
+        "exceptions_so_far": exceptions_so_far,
+        "advice": advice,
     }
 
 
@@ -622,6 +686,9 @@ def list_entries(
     me = principal.user.id if principal.user else None
     rules = load_rules(db)
     _fill_rule_checks(db, rows, rules)
+    # 03/12/2026: copertura (prompt 19) e fuori perimetro (prompt 13) sulla scheda della giocata
+    codes_all = {e.id: entry_codes(e, rules, {t for rv in reviews.get(e.id, []) for t in (rv.tags or [])}) for e in rows}
+    covered = coverage_ids(db, [e for e in rows if _is_exception(e, codes_all[e.id])])
     return {
         "entries": [
             {
@@ -629,6 +696,8 @@ def list_entries(
                 "table_note": table_notes.get((e.user_id, e.today_fixture_id)),
                 "reviews": [_review_payload(rv, names, me) for rv in reviews.get(e.id, []) if rv.text.strip() or rv.user_id == me],
                 **_rule_fields(e, rules, reviews.get(e.id, [])),
+                "coverage": e.id in covered,
+                "out_of_perimeter": not league_admitted(e.country_name, e.league_name),
             }
             for e in rows
         ]
@@ -808,6 +877,15 @@ def remove_photo(entry_id: int, photo_id: int, principal: Principal = Depends(jo
     photo.removed_at = _now()
     db.commit()
     return {"removed": photo_id}
+
+
+@router.get("/answer-stats")
+def get_answer_stats(principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Storico delle tre domande di "Prima di salvare" dell'analista (prompt 15): per domanda e risposta."""
+    if principal.user is None:
+        return {"stats": {}, "min_plays": 5}
+    mine = list(db.execute(select(AnalystEntry).where(AnalystEntry.user_id == principal.user.id)).scalars())
+    return {"stats": answer_stats(mine), "min_plays": 5}
 
 
 @router.get("/motivation-exam")
@@ -1283,27 +1361,42 @@ def rule_value(
     ]
     # ipotesi 2: per il verdetto contano solo le gare sulla carta da oggi in poi (dal 26/11/2026), a 100 gare
     hypothesis_all = paper_plays(db, kind=PAPER_HYPOTHESIS_2, user_id=None, date_from=HYPOTHESIS_FROM, date_to=None)
-    inside = [e for e in rows if not _is_exception(e, codes.get(e.id, set()))]
-    exceptions = [e for e in rows if _is_exception(e, codes.get(e.id, set()))]
+    # 03/12/2026 (prompt 13): i campionati fuori perimetro in una riga a parte; (prompt 19) la copertura separata
+    # dalle eccezioni; (prompt 21) la riga informativa "oltre la soglia consigliata", che non sposta nessuna giocata
+    perimeter = [e for e in rows if not league_admitted(e.country_name, e.league_name)]
+    in_scope = [e for e in rows if league_admitted(e.country_name, e.league_name)]
+    flagged = [e for e in in_scope if _is_exception(e, codes.get(e.id, set()))]
+    covered = coverage_ids(db, flagged)
+    rules_now = load_rules(db)
+    beyond = advice_beyond(rows, day_limit=int(rules_now.get("advice_day", 3)), slot_limit=int(rules_now.get("advice_slot", 2)))
+    inside = [e for e in in_scope if not _is_exception(e, codes.get(e.id, set()))]
+    exceptions = [e for e in flagged if e.id not in covered]
+    coverage = [e for e in flagged if e.id in covered]
+    over_advice = [e for e in rows if e.id in beyond]
     removed = paper_plays(db, kind=PAPER_BLOCKED, user_id=scope, date_from=date_from, date_to=date_to)
     hypothesis = paper_plays(db, kind=PAPER_HYPOTHESIS_2, user_id=None, date_from=date_from, date_to=date_to)
     if want_rule:
         exceptions = [e for e in exceptions if codes.get(e.id, set()) & want_rule]
         removed = [p for p in removed if paper_codes(p)[0] & want_rule]
+        coverage = [e for e in coverage if codes.get(e.id, set()) & want_rule]
     if want_alert:
         inside = [e for e in inside if want_alert in alerts_of(e)]
         exceptions = [e for e in exceptions if want_alert in alerts_of(e)]
+        coverage = [e for e in coverage if want_alert in alerts_of(e)]
         removed = [p for p in removed if want_alert in paper_codes(p)[1]]
     groups = [
         {"key": "dentro", "label": "dentro le regole", **group_summary(inside)},
         {"key": "eccezioni", "label": "eccezioni (fuori regola)", **group_summary(exceptions)},
+        {"key": "copertura", "label": "copertura", **group_summary(coverage)},
         {"key": "tolte", "label": "tolte dalle regole (sulla carta)", **group_summary(removed)},
+        {"key": "perimetro", "label": "fuori perimetro", **group_summary(perimeter)},
     ]
     return {
         "groups": groups,
         "hypothesis": {"key": "ipotesi_2", "label": "ipotesi 2 · casa senza obiettivi, ospite in lotta (sulla carta)", **group_summary(hypothesis)},
         "hypothesis_verdict": {"from": HYPOTHESIS_FROM.isoformat(), "target": HYPOTHESIS_TARGET, **group_summary(hypothesis_all)},
         "alert_rows": alert_rows,
+        "advice_row": {"key": "oltre_soglia", "label": "oltre la soglia consigliata (solo informazione)", **group_summary(over_advice)},
         "rule": rule if want_rule else None,
         "alert": want_alert,
         "rule_filters": list(RULE_FILTERS),

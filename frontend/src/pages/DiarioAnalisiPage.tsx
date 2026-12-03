@@ -226,6 +226,20 @@ function EntryNotesLine({ entry }: { entry: JournalEntry }) {
   )
 }
 
+/** 1,30 · «Over 2.5» -> «Over 2,5» · +0,36 u (03/12/2026, prompt 12) */
+function quota2(v: number | null | undefined): string {
+  return v == null ? '—' : v.toFixed(2).replace('.', ',')
+}
+
+function commaLabel(label: string): string {
+  return label.replace(/(d).(d)/g, '$1,$2')
+}
+
+function unitsText(u: number): string {
+  const t = Math.abs(u).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return `${u > 0 ? '+' : u < 0 ? '−' : ''}${t} u`
+}
+
 function reviewDate(iso: string): string {
   return new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Rome' })
 }
@@ -342,13 +356,24 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
       {weeks.map(([week, rows]) => {
         const settled = rows.filter((r) => r.outcome === 'won' || r.outcome === 'lost')
         const won = settled.filter((r) => r.outcome === 'won').length
-        const profit = rows.reduce((s, r) => s + (r.profit ?? 0), 0)
+        const pending = rows.filter((r) => r.outcome === 'pending').length
+        const units = settled.reduce((t, r) => t + (r.profit_units ?? 0), 0)
+        // 03/12/2026 (prompt 12): CLV medio per analista nella settimana (valore contro la chiusura)
+        const byAnalyst = new Map<string, number[]>()
+        for (const r of rows) if (r.clv != null) byAnalyst.set(r.user_name ?? 'tu', [...(byAnalyst.get(r.user_name ?? 'tu') ?? []), r.clv])
         return (
           <section key={week} className={`${todayCard} overflow-hidden`}>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2">
               <p className="text-sm font-semibold text-slate-800">Settimana {week.split('-W')[1]} · {week.split('-W')[0]}</p>
               <p className="text-[13px] text-slate-600">
-                {rows.length} giocate · {won}/{settled.length} vinte · {money(profit)}
+                {rows.length} giocate · {settled.length} chiuse · {won} vinte · {pending} in corso ·{' '}
+                <b className={units > 0 ? 'text-emerald-700' : units < 0 ? 'text-rose-700' : ''}>{unitsText(units)}</b>
+                {[...byAnalyst.entries()].map(([name, clvs]) => (
+                  <span key={name} className="ml-2 text-slate-500">
+                    · CLV {meta.is_admin ? `${name} ` : ''}
+                    {clvText(clvs.reduce((a, b) => a + b, 0) / clvs.length)}
+                  </span>
+                ))}
               </p>
             </div>
             <div className="divide-y divide-slate-100">
@@ -364,9 +389,9 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                       {meta.is_admin && e.user_name ? ` · ${e.user_name}` : ''}
                     </span>
                   </span>
-                  <span className="text-sm font-semibold text-slate-800">{e.market_label}</span>
+                  <span className="text-sm font-semibold text-slate-800">{commaLabel(e.market_label)}</span>
                   <span className="text-sm tabular-nums text-slate-700">
-                    @ {e.quota}
+                    {quota2(e.quota)}
                     {e.bookmaker ? <span className="block text-[11px] text-slate-400">{e.bookmaker}</span> : null}
                     <ClvBadge entry={e} />
                   </span>
@@ -379,7 +404,12 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                         className="mt-1 block w-fit rounded-full bg-rose-50 px-2 py-0.5 text-[12px] font-medium text-rose-700 ring-1 ring-inset ring-rose-200"
                         title={(e.rule_warnings ?? []).map((w) => w.text).join(' · ')}
                       >
-                        {e.is_exception ? 'eccezione' : 'fuori regola'}
+                        {e.coverage ? 'copertura' : e.is_exception ? 'eccezione' : 'fuori regola'}
+                      </span>
+                    ) : null}
+                    {e.out_of_perimeter ? (
+                      <span className="mt-1 block w-fit rounded-full bg-slate-100 px-2 py-0.5 text-[12px] font-medium text-slate-600" title="Campionato non ammesso (semiprofessionisti o oltre la 3ª serie europea / 2ª extraeuropea)">
+                        fuori perimetro
                       </span>
                     ) : null}
                     {e.to_review ? (
@@ -389,7 +419,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                     ) : null}
                   </span>
                   <span className={`text-sm font-semibold tabular-nums ${(e.profit ?? 0) > 0 ? 'text-emerald-700' : (e.profit ?? 0) < 0 ? 'text-rose-700' : 'text-slate-500'}`}>
-                    {e.profit !== null ? money(e.profit) : e.profit_units !== null ? `${e.profit_units > 0 ? '+' : ''}${e.profit_units} u` : ''}
+                    {e.profit !== null && e.stake ? money(e.profit) : e.profit_units !== null ? unitsText(e.profit_units) : ''}
                   </span>
                   <EntryNotesLine entry={e} />
                 </button>
@@ -721,7 +751,7 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
               {entry.home_team} – {entry.away_team}
             </h2>
             <p className="text-sm text-slate-700">
-              <strong>{entry.market_label}</strong> @ {entry.quota}
+              <strong>{commaLabel(entry.market_label)}</strong> a {quota2(entry.quota)}
               {entry.bookmaker ? ` (${entry.bookmaker})` : ''} · {entry.source_label}
               {entry.user_name ? ` · ${entry.user_name}` : ''}
             </p>
@@ -776,7 +806,7 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
 
         {entry.is_exception ? (
           <div className="rounded-xl border-2 border-[#B03030] p-3 text-[13px] text-slate-700">
-            <p className="font-semibold text-[#B03030]">Eccezione · giocata fuori regola</p>
+            <p className="font-semibold text-[#B03030]">{entry.coverage ? 'Copertura · giocata fuori regola su un segno più largo' : 'Eccezione · giocata fuori regola'}</p>
             <p className="mt-0.5">{entry.exception_reason}</p>
             <p className="mt-0.5 text-[12px] text-slate-500">Contata a parte, nelle «eccezioni», e non nel rendimento delle regole.</p>
           </div>
@@ -1284,9 +1314,12 @@ function RuleValuePanel({ value, rule, alert, onRule, onAlert }: { value: RuleVa
     dentro: 'bg-emerald-50 text-emerald-800',
     eccezioni: 'bg-rose-50 text-rose-800',
     tolte: 'bg-slate-100 text-slate-700',
+    copertura: 'bg-sky-50 text-sky-800',
+    perimetro: 'bg-slate-100 text-slate-500',
+    oltre_soglia: 'bg-amber-50 text-amber-800',
     ipotesi_2: 'bg-amber-50 text-amber-800',
   }
-  const rows = [...value.groups, value.hypothesis]
+  const rows = [...value.groups, value.hypothesis, ...(value.advice_row ? [value.advice_row] : [])]
   return (
     <section className={`${todayCard} ${todayCardPadding}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1378,7 +1411,10 @@ function RuleValuePanel({ value, rule, alert, onRule, onAlert }: { value: RuleVa
       <p className="mt-1.5 text-[12px] text-slate-500">
         «Tolte dalle regole»: i segni bloccati che l&apos;analista ha scelto e non ha registrato come eccezione, salvati senza puntata con il loro esito. Se
         restano in perdita, la regola sta lavorando. Giudizio dopo 50 giocate, e anche dopo si continua a contare. Il filtro per regola vale per eccezioni e
-        tolte; il filtro per avviso per tutti i gruppi (avvisi salvati dal 26/11/2026).
+        tolte; il filtro per avviso per tutti i gruppi (avvisi salvati dal 26/11/2026). «Copertura»: giocata fuori regola su un segno più largo nella stessa
+        direzione (Under 2,5 → 3,5, Under 1,5 → 2,5, Under 0,5 PT → 1,5 PT, 1 → 1X, 2 → X2, X → 1X o X2) quando il segno stretto aveva book ≥ quota
+        Cecchino: non entra nelle eccezioni. «Fuori perimetro»: campionati non ammessi, a parte. «Oltre la soglia consigliata»: solo informazione, quelle
+        giocate restano anche nel loro gruppo.
       </p>
     </section>
   )
@@ -1405,18 +1441,28 @@ function ReportTab({ filters }: { filters: Filters }) {
   const t = report.total
   if (!t.entries) return <div className={`${todayCard} ${todayCardPadding} text-sm text-slate-600`}>Nessuna giocata nel periodo.</div>
 
+  // 03/12/2026 (prompt 17): senza puntate in euro le colonne in euro si nascondono
+  const euro = t.staked > 0
   const months = [...new Set(report.month_groups.map((r) => r.month))].sort().reverse()
   return (
     <div className="space-y-5">
+      <AnalystThermometer t={t} />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         <Tile label="Giocate" value={String(t.entries)} sub={`${t.settled} chiuse`} />
-        <Tile label="Resa" value={pct(t.win_pct)} sub={`pari a ${pct(t.breakeven_pct)}`} />
-        <Tile label="Quota media" value={t.avg_quota ? String(t.avg_quota) : '—'} />
-        <Tile label="Profitto" value={money(t.profit)} tone={t.profit > 0 ? 'pos' : t.profit < 0 ? 'neg' : undefined} />
-        <Tile label="ROI" value={pct(t.roi_pct)} sub={`a 1 unità ${pct(t.roi_units_pct)}`} />
-        <Tile label="Puntato" value={formatEuro(t.staked)} />
-        <Tile label="Ore di analisi" value={String(t.hours)} />
-        <Tile label="Guadagno orario" value={t.profit_per_hour !== null ? money(t.profit_per_hour) : '—'} />
+        <Tile label="Resa" value={pct(t.win_pct)} sub={`pareggio ${pct(t.breakeven_pct)}`} />
+        <Tile label="Quota media" value={dec2(t.avg_quota)} />
+        <Tile label="A 1 unità" value={unitsText(t.profit_units)} tone={t.profit_units > 0 ? 'pos' : t.profit_units < 0 ? 'neg' : undefined} sub={`ROI ${pct(t.roi_units_pct)}`} />
+        {euro ? (
+          <>
+            <Tile label="Profitto" value={money(t.profit)} tone={t.profit > 0 ? 'pos' : t.profit < 0 ? 'neg' : undefined} />
+            <Tile label="ROI in euro" value={pct(t.roi_pct)} />
+            <Tile label="Puntato" value={formatEuro(t.staked)} />
+            <Tile label="Guadagno orario" value={t.profit_per_hour !== null ? money(t.profit_per_hour) : '—'} />
+          </>
+        ) : (
+          <Tile label="Euro" value="imposta la puntata" sub="profitto, puntato e €/ora compaiono quando le giocate hanno la puntata in euro" />
+        )}
+        <Tile label="Ore di analisi" value={dec1(t.hours)} />
       </div>
 
       {/* modifica 10 (24/11/2026): le due formule del CLV una accanto all'altra, con media e giocate positive */}
@@ -1437,44 +1483,131 @@ function ReportTab({ filters }: { filters: Filters }) {
         subtitle="Come il foglio GESTIONE CASSA: vinte, perse, tempo, guadagno orario e rendimento."
         rows={report.months.map((r) => ({ key: r.month, first: monthLabel(r.month), row: r }))}
         firstLabel="Mese"
-        showMoney
+        showMoney={euro}
       />
       <ReportTable
         title="Analista contro tool"
-        subtitle="Resa reale delle giocate scelte contro la probabilità che il tool dava a quelle stesse giocate, per pagina di origine."
+        subtitle="Resa reale delle giocate scelte contro la probabilità che il tool dava a quelle stesse giocate, per pagina di origine. Differenza = resa − probabilità del tool."
         rows={report.sources.map((r) => ({ key: r.source, first: r.label, row: r }))}
         firstLabel="Origine"
         showTool
       />
+      <ProbBandsTable bands={report.prob_bands ?? []} />
       <ReportTable
         title="Per pronostico"
-        rows={report.markets.map((r) => ({ key: r.market_key, first: r.label, second: r.group ?? '', row: r }))}
+        rows={report.markets.map((r) => ({ key: r.market_key, first: commaLabel(r.label), second: r.group ?? '', row: r }))}
         firstLabel="Pronostico"
         secondLabel="Tipo"
-        showMoney
+        showMoney={euro}
       />
       <ReportTable
-        title="Scheda pronostico"
-        subtitle="Per ogni voce: come sono andate le giocate quando l'hai segnata favorevole, neutra o contraria."
+        title="Scheda pronostico (giocate fino al 26/11/2026)"
+        subtitle="Per ogni voce della vecchia checklist: come sono andate le giocate quando l'hai segnata favorevole, neutra o contraria."
         rows={report.checklist.map((r) => ({ key: `${r.key}-${r.value}`, first: r.label, second: CHECKLIST_LABELS[r.value], row: r }))}
         firstLabel="Voce"
         secondLabel="Valutazione"
       />
       <ReportTable
-        title="Dentro e fuori dalle regole · in euro"
-        subtitle="Le stesse giocate del riquadro «Quanto vale ogni regola», con puntate, profitto e ore: eccezioni comprese le giocate «fuori regola» di prima del 26/11."
+        title="Dentro e fuori dalle regole"
+        subtitle="Le stesse giocate del riquadro «Quanto vale ogni regola» (che separa anche copertura e fuori perimetro): eccezioni comprese le giocate «fuori regola» di prima del 26/11."
         rows={(report.rules ?? []).map((r) => ({ key: r.key, first: r.key === 'fuori' ? 'Eccezioni (fuori regola)' : r.label, row: r }))}
         firstLabel="Giocate"
-        showMoney
+        showMoney={euro}
       />
       <ReportTable
         title="Errori ricorrenti"
         subtitle="Motivi visti dal tool (quota, squilibrio, checklist) e scelti nelle revisioni: quante giocate, quante perse e quanto sono costate."
         rows={(report.errors ?? []).map((r) => ({ key: r.code, first: r.label, row: r }))}
         firstLabel="Motivo"
-        showMoney
+        showMoney={euro}
       />
     </div>
+  )
+}
+
+function dec1(v: number | null | undefined): string {
+  return v == null ? '—' : v.toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+}
+
+function dec2(v: number | null | undefined): string {
+  return v == null ? '—' : v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function points(v: number): string {
+  const t = Math.abs(v).toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  return `${v > 0 ? '+' : v < 0 ? '−' : ''}${t} punti`
+}
+
+/** Termometro dell'analista (03/12/2026, prompt 14): resa contro pareggio, vinte contro attese, prezzo preso. */
+function AnalystThermometer({ t }: { t: ReportRow }) {
+  const margin = t.win_pct != null && t.breakeven_pct != null ? t.win_pct - t.breakeven_pct : null
+  const expDiff = t.expected_wins != null && t.won_with_closing != null ? t.won_with_closing - t.expected_wins : null
+  const tone = (v: number | null) => (v == null ? 'text-slate-500' : v > 0 ? 'text-emerald-700' : v < 0 ? 'text-rose-700' : 'text-slate-700')
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`}>
+      <h3 className={todaySectionTitle}>Termometro dell&apos;analista · {t.settled} giocate chiuse</h3>
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+        <div className="rounded-xl border border-slate-200 px-3 py-2">
+          <p className="text-[11px] uppercase tracking-wide text-slate-500">Resa contro quota di pareggio</p>
+          <p className={`text-[20px] font-semibold tabular-nums ${tone(margin)}`}>
+            {pct(t.win_pct)} <span className="text-[13px] text-slate-500">vs {pct(t.breakeven_pct)}</span>
+          </p>
+          <p className="text-[12px] text-slate-500">
+            quota media {dec2(t.avg_quota)}: per pareggiare serve vincere il {pct(t.breakeven_pct)}. Margine {margin == null ? 'n.d.' : points(margin)}.
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 px-3 py-2">
+          <p className="text-[11px] uppercase tracking-wide text-slate-500">Vinte contro attese dal mercato</p>
+          <p className={`text-[20px] font-semibold tabular-nums ${tone(expDiff)}`}>
+            {t.expected_n ? `${t.won_with_closing}` : 'n.d.'} <span className="text-[13px] text-slate-500">vs {t.expected_wins == null ? 'n.d.' : dec1(t.expected_wins)} attese</span>
+          </p>
+          <p className="text-[12px] text-slate-500">
+            Somma delle probabilità di chiusura senza margine delle {t.expected_n ?? 0} giocate chiuse con la chiusura letta. Sopra = vedi più del mercato; sotto =
+            fortuna o niente vantaggio.
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 px-3 py-2">
+          <p className="text-[11px] uppercase tracking-wide text-slate-500">Prezzo preso</p>
+          <p className={`text-[20px] font-semibold tabular-nums ${tone(t.clv_avg_pct ?? null)}`}>{t.clv_avg_pct == null ? 'n.d.' : `${t.clv_avg_pct > 0 ? '+' : ''}${pct(t.clv_avg_pct)}`}</p>
+          <p className="text-[12px] text-slate-500">
+            Valore contro la chiusura senza margine (media); positive {pct(t.clv_pos_pct ?? null)}. Con la quota ferma vale circa −5%, cioè il margine del book.
+          </p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** Resa reale per fascia della probabilità del tool (03/12/2026, prompt 18). */
+function ProbBandsTable({ bands }: { bands: NonNullable<JournalReport['prob_bands']> }) {
+  if (!bands.some((b) => b.settled)) return null
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`}>
+      <h3 className={todaySectionTitle}>Analista contro tool · per fascia di probabilità del tool</h3>
+      <table className="mt-2 w-full max-w-xl text-[13px] tabular-nums">
+        <thead>
+          <tr className="border-b border-slate-200 text-[12px] text-slate-500">
+            <th className="py-1 text-left font-medium">Probabilità del tool</th>
+            <th className="py-1 text-right font-medium">Giocate</th>
+            <th className="py-1 text-right font-medium">Resa reale</th>
+            <th className="py-1 text-right font-medium">Unità</th>
+          </tr>
+        </thead>
+        <tbody>
+          {bands.map((b) => (
+            <tr key={b.band} className="border-b border-slate-100">
+              <td className="py-1.5">{b.band}%</td>
+              <td className="py-1.5 text-right">
+                {b.settled}
+                {b.settled && b.settled < 30 ? <span className="ml-1 text-[11px] text-amber-700">campione piccolo</span> : null}
+              </td>
+              <td className="py-1.5 text-right">{pct(b.win_pct)}</td>
+              <td className={`py-1.5 text-right ${b.units > 0 ? 'text-emerald-700' : b.units < 0 ? 'text-rose-700' : ''}`}>{b.settled ? unitsText(b.units) : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   )
 }
 
@@ -1482,6 +1615,8 @@ function monthLabel(m: string): string {
   const [y, mm] = m.split('-').map(Number)
   return new Date(y, mm - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })
 }
+
+const SMALL_SAMPLE = 30
 
 function ReportTable({
   title,
@@ -1516,8 +1651,16 @@ function ReportTable({
               <th className="px-3 py-2 text-right font-medium">Prese</th>
               <th className="px-3 py-2 text-right font-medium">Sbagliate</th>
               <th className="px-3 py-2 text-right font-medium">Resa</th>
+              <th className="px-3 py-2 text-right font-medium" title="1 ÷ quota media: la resa che serve per andare in pari">
+                Pareggio
+              </th>
               <th className="px-3 py-2 text-right font-medium">Quota media</th>
-              {showTool ? <th className="px-3 py-2 text-right font-medium">Prob. tool</th> : null}
+              {showTool ? (
+                <>
+                  <th className="px-3 py-2 text-right font-medium">Prob. tool</th>
+                  <th className="px-3 py-2 text-right font-medium">Differenza</th>
+                </>
+              ) : null}
               <th className="px-3 py-2 text-right font-medium">A 1 unità</th>
               {showMoney ? (
                 <>
@@ -1530,28 +1673,41 @@ function ReportTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {rows.map(({ key, first, second, row }) => (
-              <tr key={key}>
-                <td className="px-4 py-2 capitalize text-slate-800">{first}</td>
-                {secondLabel ? <td className="px-3 py-2 text-slate-600">{second}</td> : null}
-                <td className="px-3 py-2 text-right tabular-nums">{row.won}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{row.lost}</td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold">{pct(row.win_pct)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{row.avg_quota ?? '—'}</td>
-                {showTool ? <td className="px-3 py-2 text-right tabular-nums">{pct(row.tool_prob_pct)}</td> : null}
-                <td className={`px-3 py-2 text-right tabular-nums ${row.profit_units > 0 ? 'text-emerald-700' : row.profit_units < 0 ? 'text-rose-700' : ''}`}>
-                  {row.settled ? `${row.profit_units > 0 ? '+' : ''}${row.profit_units} u` : '—'}
-                </td>
-                {showMoney ? (
-                  <>
-                    <td className="px-3 py-2 text-right tabular-nums">{row.staked ? money(row.profit) : '—'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{pct(row.roi_pct)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{row.hours}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{row.profit_per_hour !== null ? money(row.profit_per_hour) : '—'}</td>
-                  </>
-                ) : null}
-              </tr>
-            ))}
+            {rows.map(({ key, first, second, row }) => {
+              const above = row.win_pct != null && row.breakeven_pct != null ? row.win_pct > row.breakeven_pct : null
+              const diff = row.win_pct != null && row.tool_prob_pct != null ? row.win_pct - row.tool_prob_pct : null
+              return (
+                <tr key={key}>
+                  <td className="px-4 py-2 capitalize text-slate-800">
+                    {first}
+                    {row.settled && row.settled < SMALL_SAMPLE ? <span className="ml-1.5 text-[11px] normal-case text-amber-700">campione piccolo</span> : null}
+                  </td>
+                  {secondLabel ? <td className="px-3 py-2 text-slate-600">{second}</td> : null}
+                  <td className="px-3 py-2 text-right tabular-nums">{row.won}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{row.lost}</td>
+                  <td className={`px-3 py-2 text-right font-semibold tabular-nums ${above == null ? '' : above ? 'text-emerald-700' : 'text-rose-700'}`}>{pct(row.win_pct)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-slate-500">{pct(row.breakeven_pct)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{dec2(row.avg_quota)}</td>
+                  {showTool ? (
+                    <>
+                      <td className="px-3 py-2 text-right tabular-nums">{pct(row.tool_prob_pct)}</td>
+                      <td className={`px-3 py-2 text-right tabular-nums ${diff == null ? '' : diff >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{diff == null ? '—' : points(diff)}</td>
+                    </>
+                  ) : null}
+                  <td className={`px-3 py-2 text-right tabular-nums ${row.profit_units > 0 ? 'text-emerald-700' : row.profit_units < 0 ? 'text-rose-700' : ''}`}>
+                    {row.settled ? unitsText(row.profit_units) : '—'}
+                  </td>
+                  {showMoney ? (
+                    <>
+                      <td className="px-3 py-2 text-right tabular-nums">{row.staked ? money(row.profit) : '—'}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{pct(row.roi_pct)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{dec1(row.hours)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{row.profit_per_hour !== null ? money(row.profit_per_hour) : '—'}</td>
+                    </>
+                  ) : null}
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
@@ -1578,6 +1734,8 @@ type BlockDraft = {
   r2_pt_block: boolean
   r2_pt_zero_min: string
   anomaly_pct: string
+  advice_day: string
+  advice_slot: string
 }
 const BLOCK_DEFAULTS: BlockDraft = {
   r1_block: true,
@@ -1587,6 +1745,8 @@ const BLOCK_DEFAULTS: BlockDraft = {
   r2_pt_block: true,
   r2_pt_zero_min: '3',
   anomaly_pct: '30',
+  advice_day: '3',
+  advice_slot: '2',
 }
 
 /** Quote minime e massime per segno (PDF di Giovanni): tutti le leggono, gli amministratori le cambiano. */
@@ -1612,6 +1772,8 @@ function RulesTab() {
       r2_pt_block: r.r2_pt_block ?? true,
       r2_pt_zero_min: String(r.r2_pt_zero_min ?? 3),
       anomaly_pct: String(r.anomaly_pct ?? 30),
+      advice_day: String(r.advice_day ?? 3),
+      advice_slot: String(r.advice_slot ?? 2),
     })
     const d: Record<string, Record<string, string>> = {}
     const a: Record<string, boolean> = {}
@@ -1662,6 +1824,8 @@ function RulesTab() {
         r2_pt_block: blocks.r2_pt_block,
         r2_pt_zero_min: Number(blocks.r2_pt_zero_min) || 3,
         anomaly_pct: Number(blocks.anomaly_pct) || 30,
+        advice_day: Number(blocks.advice_day) || 3,
+        advice_slot: Number(blocks.advice_slot) || 2,
       })
       apply(r.rules)
       toast.success('Regole salvate')
@@ -1746,6 +1910,15 @@ function RulesTab() {
         <label className="flex flex-wrap items-center gap-2">
           Da verificare · valore secondo il Cecchino oltre
           <input className={cell} value={blocks.anomaly_pct} disabled={!canEdit} onChange={(e) => setBlocks((b) => ({ ...b, anomaly_pct: e.target.value.replace(/\D/g, '') }))} />%
+        </label>
+        <p className="pt-2 text-[13px] font-semibold text-slate-700">Consigli (solo informazione: non bloccano la giocata)</p>
+        <label className="flex flex-wrap items-center gap-2">
+          Soglia consigliata di giocate al giorno
+          <input className={cell} value={blocks.advice_day} disabled={!canEdit} onChange={(e) => setBlocks((b) => ({ ...b, advice_day: e.target.value.replace(/\D/g, '') }))} />
+        </label>
+        <label className="flex flex-wrap items-center gap-2">
+          Soglia consigliata nello stesso orario (entro 15 minuti)
+          <input className={cell} value={blocks.advice_slot} disabled={!canEdit} onChange={(e) => setBlocks((b) => ({ ...b, advice_slot: e.target.value.replace(/\D/g, '') }))} />
         </label>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

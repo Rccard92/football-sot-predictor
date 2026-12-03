@@ -19,7 +19,7 @@ import { getCecchinoTodayDetail, type CecchinoTodayDetailResponse } from '../../
 import { CecchinoTodayKpiPanel } from '../cecchino/CecchinoTodayKpiPanel'
 import { todayCard, todayCardPadding } from '../cecchino/cecchinoTodayStyles'
 import { JournalDialog } from './AddToJournalButton'
-import { ClassPill, ContextSection, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, SaveButton, SignsTable } from './DiarioScheda'
+import { ClassPill, ContextSection, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, SaveButton, SignsTable } from './DiarioScheda'
 import { C, OUTCOME_FILL } from './diarioFormat'
 
 /** Tabella analisi (bozza di Giovanni, 05/11/2026; grafica rifatta il 05/11): lista compatta delle partite con
@@ -155,6 +155,12 @@ function RankWithPenalty({ rank, penalty, size }: { rank: number | null; penalty
   )
 }
 
+/** +2,1%, −0,8% (CLV della giocata in testata, prompt 12) */
+function signedPctValue(v: number): string {
+  const t = Math.abs(v * 100).toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  return `${v > 0 ? '+' : v < 0 ? '−' : ''}${t}%`
+}
+
 /** −4, +2 con il segno meno tipografico */
 function penaltyText(p: number): string {
   return p < 0 ? `−${Math.abs(p)}` : `+${p}`
@@ -201,22 +207,76 @@ function RemainingLine({ row }: { row: MatchTableRow }) {
   )
 }
 
-/** Forma nella lista (modifica 14): 5 quadratini colorati dall'esito e i punti; le cifre ±forza sono nella scheda. */
-function ListSquares({ block }: { block: TableBlock }) {
-  if (!block.enough) return <span className="text-[12px] text-slate-400" title={`Solo ${block.games} gare`}>—</span>
+const FORCE_WORD = { strong: 'DURO', even: 'MEDIO', weak: 'FACILE' } as const
+const FORCE_STYLE = {
+  strong: { color: '#FFFFFF', background: '#1F7A45' },
+  even: { color: '#46506A', background: '#EEF0F5' },
+  weak: { color: '#FFFFFF', background: '#B03030' },
+} as const
+
+/** Una riga di forma nell'elenco (03/12/2026, prompt 9): 5 caselle con il finale grande e il PT piccolo sotto,
+ *  colore dall'esito finale, bordo scuro se l'avversaria era più forte alla data; poi punti, gol del finale e del PT
+ *  e la forza delle avversarie (DURO/MEDIO/FACILE dalla forza di oggi: verde da +0,3, rosso da −0,3). */
+function ListFormRow({ label, block }: { label: string; block: TableBlock }) {
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      <span className="inline-flex gap-0.5">
-        {block.results.map((g, i) => (
-          <span
-            key={i}
-            title={gameTitle(g, 'FT')}
-            className="inline-block h-3 w-3 rounded-[3px]"
-            style={{ background: g.ft_outcome ? OUTCOME_FILL[g.ft_outcome] : '#E5E7EB' }}
-          />
-        ))}
-      </span>
-      <span className="w-5 text-[13px] font-semibold tabular-nums text-slate-900">{block.points}</span>
+    <span className="grid grid-cols-[52px_auto_auto] items-center gap-x-2">
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</span>
+      {!block.enough ? (
+        <span className="col-span-2 text-[12px] text-slate-400" title={`Solo ${block.games} gare`}>
+          meno di 3 gare
+        </span>
+      ) : (
+        <>
+          <span className="inline-flex gap-0.5">
+            {block.results.map((g, i) => (
+              <span
+                key={i}
+                title={gameTitle(g, 'FT')}
+                className="inline-flex w-[30px] flex-col items-center rounded-[4px] py-px leading-none text-white"
+                style={{
+                  background: g.ft_outcome ? OUTCOME_FILL[g.ft_outcome] : '#E5E7EB',
+                  boxShadow: g.level === 'strong' ? 'inset 0 0 0 2px #1E293B' : undefined,
+                }}
+              >
+                <span className="text-[11px] font-semibold tabular-nums">{g.ft ?? '·'}</span>
+                <span className="text-[9px] tabular-nums opacity-90">{g.ht ?? '·'}</span>
+              </span>
+            ))}
+          </span>
+          <span className="inline-flex flex-wrap items-center gap-x-2 whitespace-nowrap text-[12px] tabular-nums text-slate-600">
+            <span>
+              <b className="text-slate-900">{block.points}</b>/{block.max_points}
+            </span>
+            <span title="gol fatti-subiti del finale">{block.scored}-{block.conceded}</span>
+            <span className="text-slate-400" title="gol fatti-subiti del primo tempo">
+              PT {block.ht_scored}-{block.ht_conceded}
+            </span>
+            {block.strength_level ? (
+              <span
+                className="rounded px-1 text-[10px] font-semibold"
+                style={FORCE_STYLE[block.strength_level]}
+                title="Forza delle avversarie: media dei punti a partita in più o in meno alla data delle gare"
+              >
+                {FORCE_WORD[block.strength_level]} {block.strength != null ? ppgText(block.strength) : ''}
+              </span>
+            ) : null}
+          </span>
+        </>
+      )}
+    </span>
+  )
+}
+
+/** Forma della gara nell'elenco: casa (IN CASA e TOTALE) e ospite (FUORI e TOTALE). */
+function ListForm({ row }: { row: MatchTableRow }) {
+  return (
+    <span className="flex flex-col gap-0.5">
+      <span className="text-[11px] font-semibold text-slate-700">{row.home_team}</span>
+      <ListFormRow label="in casa" block={row.blocks.forma_casa} />
+      <ListFormRow label="totale" block={row.blocks.forma_totale_casa} />
+      <span className="mt-1 text-[11px] font-semibold text-slate-700">{row.away_team}</span>
+      <ListFormRow label="fuori" block={row.blocks.forma_fuori} />
+      <ListFormRow label="totale" block={row.blocks.forma_totale_fuori} />
     </span>
   )
 }
@@ -228,7 +288,7 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
     <button
       type="button"
       onClick={onSelect}
-      className={`grid w-full grid-cols-[48px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-b border-slate-100 px-3 py-2.5 text-left text-[13px] transition sm:grid-cols-[48px_minmax(0,1fr)_auto_64px_110px] ${
+      className={`grid w-full grid-cols-[48px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-b border-slate-100 px-3 py-2.5 text-left text-[13px] transition 2xl:grid-cols-[48px_minmax(0,1fr)_auto_64px_110px] ${
         selected ? 'border-l-4 border-l-[#2457B3] bg-[#E3EDFF]/60' : 'hover:bg-slate-50'
       } ${row.started ? 'opacity-70' : ''}`}
       aria-pressed={selected}
@@ -268,11 +328,10 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
           {row.moved ? <span className="rounded bg-slate-100 px-1.5 text-[12px] text-slate-600">{movedLabel(row.moved)}</span> : null}
         </span>
       </span>
-      <span className="col-start-2 flex flex-col gap-1 sm:col-start-auto">
-        <ListSquares block={row.blocks.forma_casa} />
-        <ListSquares block={row.blocks.forma_fuori} />
+      <span className="col-start-2 flex flex-col gap-1 2xl:col-start-auto">
+        <ListForm row={row} />
       </span>
-      <span className="col-start-2 self-center whitespace-nowrap text-[13px] font-semibold tabular-nums sm:col-start-auto" title="Segni giocabili o da verificare ✓ · bloccati ✕">
+      <span className="col-start-2 self-center whitespace-nowrap text-[13px] font-semibold tabular-nums 2xl:col-start-auto" title="Segni giocabili o da verificare ✓ · bloccati ✕">
         {counts ? (
           <>
             <span style={{ color: C.win.text }}>{counts.playable + counts.check} ✓</span>{' '}
@@ -282,7 +341,7 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
           <span className="text-slate-400">n.d.</span>
         )}
       </span>
-      <span className="col-start-2 self-center whitespace-nowrap text-right tabular-nums text-slate-700 sm:col-start-auto" title={main.map(quoteTitle).filter(Boolean).join(' · ') || undefined}>
+      <span className="col-start-2 self-center whitespace-nowrap text-right tabular-nums text-slate-700 2xl:col-start-auto" title={main.map(quoteTitle).filter(Boolean).join(' · ') || undefined}>
         {main.map((q) => quoteText(q?.quota)).join(' · ')}
       </span>
     </button>
@@ -696,6 +755,33 @@ function RecentGamesBox({ team, kind, games }: { team: string | null; kind: Stan
   )
 }
 
+/** Indice in cima alla scheda (03/12/2026, prompt 6): un clic porta alla sezione. */
+function SectionIndex({ fixtureId }: { fixtureId: number }) {
+  const items: [string, string][] = [
+    ['segni', 'Segni'],
+    ['forma', 'Forma'],
+    ['medie', 'Medie'],
+    ['contesto', 'Contesto'],
+    ['note', 'Note'],
+  ]
+  return (
+    <nav className="flex flex-wrap items-center gap-x-1.5 text-[13px]" aria-label="Indice della scheda">
+      {items.map(([key, label], i) => (
+        <span key={key} className="inline-flex items-center gap-1.5">
+          {i ? <span className="text-slate-300">·</span> : null}
+          <button
+            type="button"
+            className="font-medium text-[#2457B3] hover:underline"
+            onClick={() => document.getElementById(`sez-${key}-${fixtureId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            {label}
+          </button>
+        </span>
+      ))}
+    </nav>
+  )
+}
+
 /** Scheda della partita (capitolato di Giovanni del 24/11/2026), dall'alto: testata con «Salva giocata», tipo partita,
  *  equilibrio e avvisi; cinque riquadri; «Segni · decidi qui»; forma con la striscia delle medie; contesto chiuso; note. */
 function MatchDetail({
@@ -776,13 +862,36 @@ function MatchDetail({
           </p>
         ) : null}
         <RemainingLine row={row} />
+        {(row.my_entries ?? []).map((e) => (
+          <p key={e.id} className="mt-1 text-[13px] text-slate-700">
+            Tua giocata: <b>{e.market_label.replace(/(d).(d)/g, '$1,$2')}</b> a <b>{quoteText(e.quota)}</b>
+            {' · '}
+            {e.clv != null ? (
+              <span className={e.clv > 0 ? 'font-semibold text-emerald-700' : e.clv < 0 ? 'font-semibold text-rose-700' : ''}>CLV {signedPctValue(e.clv)}</span>
+            ) : e.closing_status === 'nd' ? (
+              'CLV n.d.'
+            ) : (
+              'CLV dopo la chiusura'
+            )}
+          </p>
+        ))}
       </div>
 
+      <SectionIndex fixtureId={row.today_fixture_id} />
+      <EntryReminder row={row} />
       <FiveBoxes row={row} />
-      <SignsTable evaluation={row.evaluation} selectedKey={picked} onPick={(k) => setPicked((p) => (p === k ? null : k))} />
-      <FormBlock row={row} />
-      <ContextSection row={row} legend={<FormNotes />} />
-      <NoteEditor key={row.today_fixture_id} row={row} canWrite={canWrite} onSaved={onNoteSaved} />
+      <div id={`sez-segni-${row.today_fixture_id}`} className="scroll-mt-2">
+        <SignsTable evaluation={row.evaluation} selectedKey={picked} onPick={(k) => setPicked((p) => (p === k ? null : k))} />
+      </div>
+      <div id={`sez-forma-${row.today_fixture_id}`} className="scroll-mt-2">
+        <FormBlock row={row} averagesId={`sez-medie-${row.today_fixture_id}`} />
+      </div>
+      <div id={`sez-contesto-${row.today_fixture_id}`} className="scroll-mt-2">
+        <ContextSection row={row} legend={<FormNotes />} />
+      </div>
+      <div id={`sez-note-${row.today_fixture_id}`} className="scroll-mt-2">
+        <NoteEditor key={row.today_fixture_id} row={row} canWrite={canWrite} onSaved={onNoteSaved} />
+      </div>
 
       {saving && sign ? <JournalDialog todayFixtureId={row.today_fixture_id} source="tabella" marketKey={sign.key} onClose={() => setSaving(false)} /> : null}
     </div>
@@ -811,6 +920,17 @@ export function MatchTable() {
   const [standingsRow, setStandingsRow] = useState<MatchTableRow | null>(null)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const wide = useIsWide()
+  // 03/12/2026 (Giovanni, prompt 5-6): filtri fermi in alto, scheda con la sua barra sotto i filtri
+  const filtersRef = useRef<HTMLDivElement | null>(null)
+  const [filtersH, setFiltersH] = useState(0)
+  useEffect(() => {
+    const el = filtersRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setFiltersH(el.offsetHeight))
+    ro.observe(el)
+    setFiltersH(el.offsetHeight)
+    return () => ro.disconnect()
+  }, [])
 
   const load = useCallback(
     () =>
@@ -874,7 +994,7 @@ export function MatchTable() {
 
   return (
     <div className="space-y-4">
-      <div className={`${todayCard} ${todayCardPadding} space-y-3`}>
+      <div ref={filtersRef} className={`${todayCard} sticky top-0 z-30 px-3 py-2.5`}>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex overflow-hidden rounded-lg border border-slate-200" role="group" aria-label="Giorno">
             {[
@@ -942,15 +1062,24 @@ export function MatchTable() {
           <span className='text-[13px]' style={{ color: C.cmd.text }}>
             quote delle {data?.odds_at ? kickoffTime(data.odds_at) : 'n.d.'}
           </span>
+          {data?.my_day ? (
+            <span
+              className="text-[13px] font-medium"
+              style={{ color: data.my_day.count >= data.my_day.threshold ? '#8A6400' : '#5B6478' }}
+              title="Soglia consigliata di giocate al giorno: solo un consiglio, non blocca"
+            >
+              tue giocate: {data.my_day.count}/{data.my_day.threshold} {day === today ? 'oggi' : 'nel giorno'}
+            </span>
+          ) : null}
         </div>
-        <p className="text-[13px] text-slate-500">
+      </div>
+      <p className="-mt-2 px-1 text-[13px] text-slate-500">
           <span className="capitalize">{dayLabel(day)}</span>
           {data ? ` · ${data.total} partite${upcoming ? ' da giocare' : ''} su ${data.total_day}` : ''}
           {pages > 1 ? ` · pagina ${page} di ${pages}` : ''}. Pallino = affidabilità dei dati · icona = meteo al via · etichetta = tipo partita dalle
           quote Bet365, numero = indice di equilibrio Cecchino (0-100) · ✓ segni giocabili o da verificare, ✕ bloccati. Le cifre ±forza si leggono nella
           scheda. Solo le partite calcolate da Cecchino.
-        </p>
-      </div>
+      </p>
 
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
       {loading && !data ? <p className="text-sm text-slate-500">Preparo la tabella…</p> : null}
@@ -964,13 +1093,13 @@ export function MatchTable() {
       ) : null}
 
       {data && rows.length > 0 ? (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+        <div className="grid gap-4 xl:grid-cols-[46%_minmax(0,1fr)]">
           <div className="space-y-3">
             <div className={`${todayCard} overflow-hidden`}>
-              <div className="hidden grid-cols-[48px_minmax(0,1fr)_auto_64px_110px] gap-x-3 border-b border-slate-200 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 sm:grid">
+              <div className="hidden grid-cols-[48px_minmax(0,1fr)_auto_64px_110px] gap-x-3 border-b border-slate-200 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 2xl:grid">
                 <span>Ora</span>
                 <span>Partita</span>
-                <span>Forma casa · fuori</span>
+                <span>Forma · ultime 5 (finale grande, PT sotto)</span>
                 <span>Segni</span>
                 <span className="text-right">1 · X · 2</span>
               </div>
@@ -1021,7 +1150,11 @@ export function MatchTable() {
           </div>
 
           {selected && wide ? (
-            <aside className={`${todayCard} ${todayCardPadding} self-start xl:sticky xl:top-4`}>
+            <aside
+              className={`${todayCard} ${todayCardPadding} self-start overflow-y-auto overscroll-contain xl:sticky`}
+              style={{ top: filtersH + 12, maxHeight: `calc(100vh - ${filtersH + 32}px)` }}
+              data-testid="scheda-gara"
+            >
               <MatchDetail
                 key={selected.today_fixture_id}
                 row={selected}

@@ -209,11 +209,14 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
 
   it('forma: PT e finale, cornice quando cambia, forza a parole, punti contro le avversarie (modifica 6)', async () => {
     const d = await detail()
-    expect(within(d).getByText('in casa · 7 punti su 15')).toBeTruthy()
+    expect(
+      within(d).getByText((_, el) => el?.tagName === 'P' && /in casa · 7 punti su 15/.test(el.textContent ?? '')),
+    ).toBeTruthy()
+    // 03/12/2026 (prompt 8): la cornice tratteggiata sta sulla casella intera della gara
     const cesenaPt = within(d).getAllByTitle(/PT 0-1/)[1]
-    expect(cesenaPt.style.outline).toContain('dashed')
+    expect(cesenaPt.closest('[style*="dashed"]')).not.toBeNull()
     const pisaPt = within(d).getAllByTitle(/PT 0-1/)[0]
-    expect(pisaPt.style.outline).toBe('')
+    expect(pisaPt.closest('[style*="dashed"]')).toBeNull()
     expect(within(d).getAllByText('▲ più forte').length).toBe(2)
     expect(within(d).getAllByText('▼ più debole').length).toBe(1)
     expect(within(d).getByText('4 su 6')).toBeTruthy()
@@ -221,7 +224,18 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     expect(within(d).getByText('0 su 3')).toBeTruthy()
     expect(within(d).getByText('1 gara')).toBeTruthy()
     expect(within(d).getAllByText('2,2').length).toBeGreaterThan(0)
-    expect(within(d).getByText('90%')).toBeTruthy()
+    expect(within(d).getAllByText('90%').length).toBeGreaterThan(0)
+  })
+
+  it('prompt del 03/12/2026: forma a 4 righe con DURO/MEDIO/FACILE, promemoria di ingresso, indice della scheda', async () => {
+    render(<MatchTable />)
+    await screen.findAllByText('Juve Stabia')
+    const list = screen.getAllByRole('button', { pressed: true })[0]
+    expect(within(list).getAllByText(/MEDIO/).length).toBeGreaterThan(0)
+    const d = screen.getByRole('heading', { level: 2 }).closest('aside')!
+    const reminder = within(d).getByTestId('promemoria')
+    expect(within(reminder).getByText(/^(ENTRA|VALUTA|NO)$/)).toBeTruthy()
+    expect(within(d).getByRole('button', { name: 'Forma' })).toBeTruthy()
   })
 
   it('contesto chiuso: movimento n.d. prima della seconda lettura, rosa n.d. mai 0 (modifiche 7, 9, 13)', async () => {

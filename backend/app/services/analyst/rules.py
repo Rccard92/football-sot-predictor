@@ -46,6 +46,9 @@ DEFAULT_RULES: dict[str, Any] = {
     "r2_pt_zero_min": 3,
     "r2_pt_block": True,
     "anomaly_pct": 30,
+    # 03/12/2026 (Giovanni, prompt 21): soglie CONSIGLIATE, solo avviso (mai eccezione o fuori regola)
+    "advice_day": 3,
+    "advice_slot": 2,
     "markets": {
         "UNDER_3_5": {"min": 1.50, "cecchino_mult": 1.15},
         "UNDER_2_5": {"min": 2.00, "cecchino_mult": 1.15},
@@ -136,7 +139,7 @@ def load_rules(db: Session) -> dict[str, Any]:
     return rules
 
 
-BLOCK_KEYS = ("r1_pct", "r1_block", "r2_home_points_min", "r2_home_block", "r2_pt_zero_min", "r2_pt_block", "anomaly_pct")
+BLOCK_KEYS = ("r1_pct", "r1_block", "r2_home_points_min", "r2_home_block", "r2_pt_zero_min", "r2_pt_block", "anomaly_pct", "advice_day", "advice_slot")
 
 
 def rules_version(rules: dict[str, Any]) -> str:
@@ -162,7 +165,14 @@ def clean_rules(raw: Any, market_keys: set[str]) -> dict[str, Any]:
     out["under_no_squilibrio"] = bool(raw.get("under_no_squilibrio", True))
     for key in ("r1_block", "r2_home_block", "r2_pt_block"):
         out[key] = bool(raw.get(key, DEFAULT_RULES[key]))
-    for key, low, high in (("r1_pct", 1, 50), ("r2_home_points_min", 0, 15), ("r2_pt_zero_min", 1, 5), ("anomaly_pct", 5, 200)):
+    for key, low, high in (
+        ("r1_pct", 1, 50),
+        ("r2_home_points_min", 0, 15),
+        ("r2_pt_zero_min", 1, 5),
+        ("anomaly_pct", 5, 200),
+        ("advice_day", 1, 30),
+        ("advice_slot", 1, 30),
+    ):
         try:
             value = int(raw.get(key, DEFAULT_RULES[key]))
         except (TypeError, ValueError):

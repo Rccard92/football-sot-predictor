@@ -18,6 +18,7 @@ const ROADMAP_PATH = '/roadmap'
 const MODELS_GUIDE_PATH = '/guida-modelli'
 const LIVE_OBSERVATION_PATH = '/osservazione-live'
 const ENGINES_COMPARE_PATH = '/confronto-motori'
+const DIARIO_PATH = '/diario-analisi' // 03/12/2026 (Giovanni, prompt 5): tutta larghezza solo nel Diario
 
 export function Layout() {
   const location = useLocation()
@@ -36,7 +37,8 @@ export function Layout() {
     location.pathname === LIVE_OBSERVATION_PATH ||
     location.pathname === ENGINES_COMPARE_PATH ||
     location.pathname === ROADMAP_PATH ||
-    location.pathname === MODELS_GUIDE_PATH
+    location.pathname === MODELS_GUIDE_PATH ||
+    location.pathname === DIARIO_PATH
 
   const contentClass = isFullWidthWorkspace
     ? 'w-full max-w-none px-3 py-4 sm:px-4 lg:px-5'
