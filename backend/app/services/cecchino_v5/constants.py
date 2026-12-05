@@ -158,6 +158,10 @@ LEAGUE_LEADS: tuple[LeagueLead, ...] = (
 COMBO_KEY = "combo"
 COMBO_LABEL = "Combo"
 COMBO_FROM = date(2026, 10, 25)
+# Combo delle giocabili (05/12/2026, in prova): 2-4 giocabili della stessa partita, probabilita' congiunta >= 40%.
+COMBO_GIOC_KEY = "combo_gioc"
+COMBO_GIOC_LABEL = "Combo giocabili"
+COMBO_KEYS = (COMBO_KEY, COMBO_GIOC_KEY)
 
 
 # --- Fase 2 (docs/v5/esami/FASE2_FORZA_DINAMICA_RISULTATO.md) -------------------------------------------------
@@ -265,5 +269,15 @@ SPECIALIST_LABELS: dict[str, str] = {
     VALORE_KEY: VALORE_LABEL,
     **{lead.key: lead.label for lead in LEAGUE_LEADS},
     COMBO_KEY: COMBO_LABEL,
+    COMBO_GIOC_KEY: COMBO_GIOC_LABEL,
     **_playable_labels(),
 }
+
+
+# --- Verdetto della scheda partita (05/12/2026, in prova; docs/v5/esami/FASE2_DIAGNOSI.md) -------------------------
+# Quali giocabili diventano "consigliate" nel verdetto: tutte, solo con il bollino valore, nessuna.
+VERDICT_STATS: dict[str, str] = {"shots": "tutte", "sot": "tutte", "corners": "valore", "cards": "no"}
+VERDICT_MAX = 3
+COMBO_GIOC_STATS = frozenset({"shots", "sot", "corners"})
+COMBO_GIOC_MIN_P = 0.40
+COMBO_GIOC_MAX_LEGS = 4

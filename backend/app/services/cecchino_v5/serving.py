@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 from app.services.audit.models_compare import load_plays, summarize
 from app.services.cecchino.cecchino_bet_builder_results import roi_stats
 from app.services.cecchino_v5.constants import (
+    COMBO_GIOC_KEY,
+    COMBO_GIOC_LABEL,
     COMBO_KEY,
     COMBO_LABEL,
     LEAGUE_LEADS,
@@ -51,6 +53,7 @@ ENGINE_LABELS: dict[str, tuple[str, str]] = {
     f"v5_{VALORE_KEY}": (f"V5 {VALORE_LABEL}", "V5"),
     **{f"v5_{lead.key}": (f"V5 {lead.label} (osservazione)", "V5") for lead in LEAGUE_LEADS},
     f"v5_{COMBO_KEY}": ("V5 Combo (quota = prodotto delle singole)", "V5"),
+    f"v5_{COMBO_GIOC_KEY}": ("V5 Combo giocabili (quota = prodotto delle singole)", "V5"),
     **{f"v5_gioc_{key}": (f"V5 Giocabili {label.lower()}", "V5") for key, label in PLAYABLE_STATS.values()},
     "tutti_i_mercati": ("Tutti i mercati (riferimento)", "Riferimento"),
 }
@@ -194,6 +197,8 @@ def v5_day(db: Session, day: date) -> dict[str, Any]:
     ] + [{"key": VALORE_KEY, "label": VALORE_LABEL, "status": "osservazione"}] + [
         {"key": lead.key, "label": lead.label, "status": "osservazione"} for lead in LEAGUE_LEADS
     ] + [{"key": COMBO_KEY, "label": COMBO_LABEL, "status": "osservazione"}] + [
+        {"key": COMBO_GIOC_KEY, "label": COMBO_GIOC_LABEL, "status": "osservazione"}
+    ] + [
         {"key": f"gioc_{key}", "label": f"Giocabili {label.lower()}", "status": STATUS_PLAYABLE} for key, label in PLAYABLE_STATS.values()
     ]
     out = []
