@@ -1,0 +1,127 @@
+"""Correttivi di Giovanni del 04/12/2026: calendario ufficiale (prompt 10 e 2) e conteggio delle voci (prompt 0)."""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+
+os.environ.setdefault("DATABASE_URL", "postgresql://user:pass@localhost:5432/test")
+
+from app.services.analyst.field_counts import compare, field_counts
+from app.services.analyst.season_calendar import SeasonCalendar, parse_calendar
+
+START = datetime(2026, 8, 1, 15, 0, tzinfo=timezone.utc)
+
+
+def _round_robin(teams: list[int], start: datetime, *, legs: int = 2, label: str = "Regular Season", gap_after: int | None = None, gap_days: int = 0) -> list[dict]:
+    """Calendario all'italiana (metodo del cerchio): una giornata a settimana."""
+    ts = list(teams)
+    if len(ts) % 2:
+        ts.append(-1)
+    n = len(ts)
+    out, rnd = [], 0
+    for leg in range(legs):
+        order = list(ts)
+        for _ in range(n - 1):
+            rnd += 1
+            day = start + timedelta(days=7 * (rnd - 1))
+            if gap_after is not None and rnd > gap_after:
+                day += timedelta(days=gap_days)
+            for i in range(n // 2):
+                h, a = order[i], order[n - 1 - i]
+                if -1 in (h, a):
+                    continue
+                if leg % 2:
+                    h, a = a, h
+                out.append({"d": day.isoformat(), "r": f"{label} - {rnd}", "h": h, "a": a, "s": "NS"})
+            order = [order[0], order[-1], *order[1:-1]]
+    return out
+
+
+def test_parse_calendar_keeps_every_game_with_both_teams():
+    response = [
+        {"fixture": {"date": "2026-12-13T06:00:00+00:00", "status": {"short": "TBD"}}, "league": {"round": "Regular Season - 19"}, "teams": {"home": {"id": 1}, "away": {"id": 2}}},
+        {"fixture": {"date": None, "status": {"short": "NS"}}, "league": {"round": "Regular Season - 20"}, "teams": {"home": {"id": 2}, "away": {"id": None}}},
+    ]
+    games = parse_calendar(response)
+    assert games == [{"d": "2026-12-13T06:00:00+00:00", "r": "Regular Season - 19", "h": 1, "a": 2, "s": "TBD"}]
+
+
+def test_twenty_teams_give_thirty_eight_rounds_never_less_than_the_current_one():
+    # Giappone J1 (prompt 2): 20 squadre, giornata 18 -> 18 di 38, mai "fine"
+    games = _round_robin(list(range(1, 21)), START)
+    cal = SeasonCalendar(games)
+    kickoff = START + timedelta(days=7 * 17)
+    view = cal.team_view(1, kickoff, "Regular Season - 18")
+    assert view["season_games"] == 38
+    assert view["round"] == 18
+    assert view["games"] == 21
+    assert view["exact"] is True
+    assert view["group_teams"] == 20
+
+
+def test_ten_teams_four_rounds_slovenia():
+    games = _round_robin(list(range(1, 11)), START, legs=4)
+    view = SeasonCalendar(games).team_view(3, START + timedelta(days=7 * 9), "Regular Season - 10")
+    assert view["season_games"] == 36
+    assert view["round"] == 10 and view["games"] == 27 and view["exact"] is True
+
+
+def test_two_groups_are_counted_separately_turkey():
+    white = _round_robin(list(range(1, 19)), START)  # 18 squadre: 34 giornate
+    red = _round_robin(list(range(101, 120)), START)  # 19 squadre: 36 giornate con il turno di riposo
+    cal = SeasonCalendar(white + red)
+    a = cal.team_view(1, START + timedelta(days=7 * 13), "Regular Season - 14")
+    b = cal.team_view(101, START + timedelta(days=7 * 13), "Regular Season - 14")
+    assert a["group_teams"] == 18 and a["season_games"] == 34 and a["exact"] is True
+    assert b["group_teams"] == 19 and b["season_games"] == 36 and b["exact"] is True
+    assert cal.groups()[1] != cal.groups()[101]
+
+
+def test_partial_calendar_is_only_an_estimate():
+    # Segunda: il fornitore ha pubblicato solo l'andata
+    games = _round_robin(list(range(1, 23)), START, legs=1)
+    view = SeasonCalendar(games).team_view(1, START + timedelta(days=7 * 14), "Regular Season - 15")
+    assert view["season_games"] == 21 and view["exact"] is False
+
+
+def test_winter_break_after_this_game():
+    games = _round_robin(list(range(1, 11)), START, gap_after=15, gap_days=60)
+    kickoff = START + timedelta(days=7 * 14)  # giornata 15, poi due mesi di pausa
+    view = SeasonCalendar(games).team_view(2, kickoff, "Regular Season - 15")
+    assert view["break_until"] is not None
+    assert view["games"] == 4  # 15, 16, 17, 18 (comprese quelle dopo la pausa)
+    assert SeasonCalendar(games).team_view(2, START + timedelta(days=7 * 10), "Regular Season - 11").get("break_until") is None
+
+
+def test_postponed_game_stays_to_play_and_knockout_has_no_view():
+    games = _round_robin([1, 2, 3, 4], START)
+    games[0]["s"] = "PST"
+    cal = SeasonCalendar(games)
+    late = START + timedelta(days=7 * 4)
+    assert cal.team_view(games[0]["h"], late, "Regular Season - 5")["games"] == 3
+    assert cal.team_view(1, late, "Final") is None
+    assert not SeasonCalendar([])
+
+
+def test_field_counts_and_compare():
+    row = {
+        "today_fixture_id": 1,
+        "season_end": {"home": {"status": "lotta"}, "away": None, "alerts": [{"code": "p27"}]},
+        "remaining": {"home": {"games": 3, "exact": True}, "away": {"games": 3, "exact": True}},
+        "penalties": {"home": -4},
+        "squads": {"home": {"missing_starters": None}, "away": {"missing_starters": 2}},
+        "match_type": "Equilibrio",
+        "blocks": {b: {"enough": True, "strength_level": "even", "results": [{"ht_outcome": "N", "ft_outcome": "V"}]} for b in ("forma_casa", "forma_fuori", "forma_totale_casa", "forma_totale_fuori")},
+        "reliability": {"level": "green"},
+    }
+    ev = {1: {"signs": [{"state": "blocked", "reasons": [{"code": "r1"}], "notes": ["avviso"]}]}}
+    before = field_counts([row], ev)
+    assert before["fine_campionato"] == 1 and before["stato_squadre"] == 1 and before["avviso_p27"] == 1
+    assert before["giornate_esatte"] == 1 and before["penalita"] == 1
+    assert before["titolari_nd"] == 1 and before["titolari_noti"] == 1
+    assert before["cornici"] == 4 and before["forza"] == 4 and before["motivo_r1"] == 1
+    assert before["turnover"] == 0  # le voci a zero ci sono lo stesso
+    after = field_counts([{**row, "season_end": None}], ev)
+    diff = compare(before, after)
+    assert "fine_campionato" in diff["scese"] and "avviso_p27" in diff["scese"]

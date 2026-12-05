@@ -122,3 +122,21 @@ class AnalystLeagueZones(Base, TimestampMixin):
     # dal 03/12/2026: punti ufficiali per squadra del fornitore (id squadra -> points, win, draw, played, penalty)
     points_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AnalystSeasonCalendar(Base, TimestampMixin):
+    """Calendario ufficiale della stagione dal fornitore (correttivi del 04/12/2026, prompt 10): tutte le gare del
+    campionato, anche quelle ancora senza data, per le giornate totali, le gare rimaste e la pausa invernale.
+    Una chiamata per campionato a settimana."""
+
+    __tablename__ = "analyst_season_calendars"
+    __table_args__ = (UniqueConstraint("league_id", "season_id", name="uq_analyst_season_calendars_league_season"),)
+
+    id: Mapped[int] = mapped_column(_PK, primary_key=True, autoincrement=True)
+    league_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    season_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # ok | nd
+    games: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # [{"d": data ISO, "r": giornata, "h": id squadra casa del fornitore, "a": ospite, "s": stato}]
+    games_json: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

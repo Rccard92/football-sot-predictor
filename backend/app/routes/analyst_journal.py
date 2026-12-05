@@ -879,6 +879,19 @@ def remove_photo(entry_id: int, photo_id: int, principal: Principal = Depends(jo
     return {"removed": photo_id}
 
 
+@router.get("/field-counts")
+def get_field_counts(day: date | None = None, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Conteggio voce per voce del Diario di una giornata (correttivi del 04/12/2026, prompt 0): si confronta prima e
+    dopo ogni modifica sulla stessa giornata; se una voce scende senza volerlo, la modifica non si pubblica."""
+    from app.services.analyst.field_counts import field_counts
+
+    day = day or _rome_today()
+    rows = day_rows(db, day)
+    rules = load_rules(db)
+    evaluations = {r["today_fixture_id"]: evaluate_row(rules, r) for r in rows}
+    return {"day": day.isoformat(), "computed_at": _now().isoformat(), "counts": field_counts(rows, evaluations)}
+
+
 @router.get("/answer-stats")
 def get_answer_stats(principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Storico delle tre domande di "Prima di salvare" dell'analista (prompt 15): per domanda e risposta."""

@@ -255,6 +255,7 @@ def run_extra_jobs(db: Session, client: Any) -> dict[str, Any]:
     from app.services.analyst.lineups import refresh_injuries, refresh_lineups
     from app.services.analyst.odds_reads import run_second_read
     from app.services.analyst.paper import record_hypotheses
+    from app.services.analyst.season_calendar import refresh_season_calendar
     from app.services.analyst.weather import refresh_weather
     from app.services.analyst.zones import refresh_zones
 
@@ -267,6 +268,7 @@ def run_extra_jobs(db: Session, client: Any) -> dict[str, Any]:
         ("lineups", refresh_lineups),
         ("injuries", refresh_injuries),
         ("zones", refresh_zones),
+        ("season_calendar", refresh_season_calendar),
         ("weather", refresh_weather),
         ("paper", record_hypotheses),
     ):
