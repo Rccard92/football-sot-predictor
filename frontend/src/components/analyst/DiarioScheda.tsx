@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type {
   DiffLevel,
   EvaluatedSign,
@@ -217,7 +217,10 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
   const w = row.weather
   const second = ev ? (ev.second_read.done ? `2ª lettura ${hhmm(ev.second_read.at)}` : `2ª lettura ${hhmm(ev.second_read.due)}`) : '2ª lettura n.d.'
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+    // 05/12/2026: colonne dalla larghezza della scheda (contenitore), non dello schermo: 2 su telefono e scheda accanto
+    // alla lista, 3 da 576 px, 6 solo quando la scheda e' larghissima
+    <div className="@container">
+    <div className="grid grid-cols-2 gap-2 @xl:grid-cols-3 @5xl:grid-cols-6">
       <Box title="Affidabilità" sub={r ? ([...r.red, ...r.yellow][0] ?? 'tutto a posto') : 'n.d.'} time={`quote ${hhmm(row.odds_checked_at)} · ${second}`}>
         {r ? (
           <span className="inline-flex items-center gap-1.5">
@@ -252,8 +255,8 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
             <span className="block" style={{ color: C.win.text }}>
               <b>{ev.counts.playable}</b> giocabili
             </span>
-            <span className="block" style={{ color: C.warn.text }}>
-              <b>{ev.counts.check}</b> da verificare
+            <span className="block text-slate-600">
+              <b>{ev.counts.out}</b> fuori fascia
             </span>
             <span className="block" style={{ color: C.loss.text }}>
               <b>{ev.counts.blocked}</b> bloccati
@@ -263,6 +266,7 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
           'n.d.'
         )}
       </Box>
+    </div>
     </div>
   )
 }
@@ -319,27 +323,90 @@ function MoveArrow({ s }: { s: EvaluatedSign }) {
   )
 }
 
-function SignRow({ s, selected, onPick }: { s: EvaluatedSign; selected: boolean; onPick?: () => void }) {
-  const live = s.state === 'playable' || s.state === 'check'
-  const reasons = s.state === 'playable' ? [] : s.reasons
+/** Un segno della tabella. 05/12/2026: motivi, avvisi e «compra come eccezione» su una riga propria sotto il segno,
+ *  larga quanto tutta la tabella, cosi' su schermi stretti il nome del segno non si schiaccia e i motivi non vanno a capo
+ *  una parola per riga. Su schermi stretti spariscono quota Cecchino e valore (restano nel computer). */
+/** Vero quando il riquadro e' piu' stretto di `px` (telefono, scheda in un riquadro stretto). Senza ResizeObserver: largo. */
+function useNarrow(ref: { current: HTMLElement | null }, px: number): boolean {
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(() => setNarrow(el.clientWidth < px))
+    ro.observe(el)
+    setNarrow(el.clientWidth < px)
+    return () => ro.disconnect()
+  }, [ref, px])
+  return narrow
+}
+
+function SignRow({ s, selected, onPick, narrow }: { s: EvaluatedSign; selected: boolean; onPick?: () => void; narrow: boolean }) {
+  const live = s.state === "playable" || s.state === "check"
+  const reasons = s.state === "playable" ? [] : s.reasons
+  const detail = reasons.length > 0 || s.notes.length > 0 || (!live && !!onPick)
+  const bg = selected ? "bg-[#E3EDFF]" : ""
   return (
-    <tr className={`border-b border-slate-100 align-top ${selected ? 'bg-[#E3EDFF]' : ''}`}>
-      <td className="py-1.5 pl-2 pr-1">
-        <span className="flex items-start gap-1.5">
-          <span className="inline-flex w-5 shrink-0 justify-center pt-px">
-            {live && onPick ? (
-              <input type="radio" name="segno-scelto" checked={selected} onChange={onPick} aria-label={`Scegli ${s.label}`} />
-            ) : s.state === 'blocked' ? (
-              <span aria-hidden>🔒</span>
-            ) : null}
+    <>
+      <tr className={`align-top ${detail ? "" : "border-b border-slate-100"} ${bg}`}>
+        <td className="py-1.5 pl-2 pr-1">
+          <span className="flex items-start gap-1.5">
+            <span className="inline-flex w-5 shrink-0 justify-center pt-px">
+              {live && onPick ? (
+                <input type="radio" name="segno-scelto" checked={selected} onChange={onPick} aria-label={`Scegli ${s.label}`} />
+              ) : s.state === "blocked" ? (
+                <span aria-hidden>🔒</span>
+              ) : null}
+            </span>
+            <span className={`min-w-0 ${live ? "font-semibold text-slate-900" : "text-slate-700"}`}>{signLabel(s.label)}</span>
           </span>
-          <span className="min-w-0">
-            <span className={`block ${live ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{signLabel(s.label)}</span>
-            {reasons.length ? (
-              <span className="block text-[11px] leading-4" style={{ color: s.state === 'check' ? C.warn.text : s.state === 'out' ? C.even.text : C.loss.text }}>
-                {reasons.map((r) => r.text).join(' · ')}
+        </td>
+        <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums" style={{ background: C.market.bg }}>
+          <b className="text-slate-900">{q2(s.q)}</b>
+          <MoveArrow s={s} />
+        </td>
+        <td className="px-1 py-1.5 text-right tabular-nums text-slate-600" style={{ background: C.market.bg }}>
+          {pct0(s.prob_book)}
+        </td>
+        {narrow ? null : (
+          <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
+            {q2(s.quota_cecchino)}
+          </td>
+        )}
+        <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
+          {pct0(s.prob_cecchino)}
+        </td>
+        {narrow ? null : (
+          <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
+            {signedPct(s.value)}
+          </td>
+        )}
+        {narrow ? null : (
+        <td className="py-1.5 pl-1.5 pr-1 text-center">
+          <span className="inline-block rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-4" style={TAG_STYLE[s.state]} title={s.reasons.map((r) => r.text).join(" · ") || undefined}>
+            {stateTag(s)}
+          </span>
+        </td>
+        )}
+      </tr>
+      {detail ? (
+        <tr className={`border-b border-slate-100 ${bg}`} data-testid="segno-motivi">
+          <td colSpan={narrow ? 4 : 7} className="pb-1.5 pl-[34px] pr-2">
+            {/* su schermi stretti lo stato sta qui, davanti ai motivi */}
+            {narrow ? (
+              <span className="mr-1.5 inline-block rounded-md px-1.5 text-[11px] font-semibold leading-4" style={TAG_STYLE[s.state]}>
+                {stateTag(s)}
               </span>
             ) : null}
+            {reasons.length ? (
+              <span className={`${narrow ? "inline" : "block"} text-[11px] leading-4`} style={{ color: s.state === "check" ? C.warn.text : s.state === "out" ? C.even.text : C.loss.text }}>
+                {reasons.map((r) => r.text).join(" · ")}
+              </span>
+            ) : null}
+            {s.notes.map((n) => (
+              <span key={n.code} className="block text-[11px] leading-4" style={{ color: C.warn.text }} title="Solo un avviso: non blocca (prova storica del 26/11/2026)">
+                avviso · {n.text}
+              </span>
+            ))}
             {/* correttivi del 04/12/2026 (prompt 11): ogni segno fuori o bloccato si puo' comprare come eccezione */}
             {!live && onPick ? (
               <button
@@ -347,49 +414,23 @@ function SignRow({ s, selected, onPick }: { s: EvaluatedSign; selected: boolean;
                 onClick={onPick}
                 aria-pressed={selected}
                 aria-label={`Compra ${s.label} come eccezione`}
-                className="mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
-                style={{ color: C.cmd.text, background: '#E3EDFF' }}
+                className="mt-1 block rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
+                style={{ color: C.cmd.text, background: "#E3EDFF" }}
               >
                 compra come eccezione
               </button>
             ) : null}
-            {s.notes.map((n) => (
-              <span key={n.code} className="block text-[11px] leading-4" style={{ color: C.warn.text }} title="Solo un avviso: non blocca (prova storica del 26/11/2026)">
-                avviso · {n.text}
-              </span>
-            ))}
-          </span>
-        </span>
-      </td>
-      <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums" style={{ background: C.market.bg }}>
-        <b className="text-slate-900">{q2(s.q)}</b>
-        <MoveArrow s={s} />
-      </td>
-      <td className="px-1 py-1.5 text-right tabular-nums text-slate-600" style={{ background: C.market.bg }}>
-        {pct0(s.prob_book)}
-      </td>
-      <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
-        {q2(s.quota_cecchino)}
-      </td>
-      <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
-        {pct0(s.prob_cecchino)}
-      </td>
-      <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
-        {signedPct(s.value)}
-      </td>
-      <td className="py-1.5 pl-1.5 pr-1 text-center">
-        <span className="inline-block whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold" style={TAG_STYLE[s.state]} title={s.reasons.map((r) => r.text).join(' · ') || undefined}>
-          {stateTag(s)}
-        </span>
-      </td>
-    </tr>
+          </td>
+        </tr>
+      ) : null}
+    </>
   )
 }
 
-function GroupRow({ label }: { label: string }) {
+function GroupRow({ label, cols }: { label: string; cols: number }) {
   return (
     <tr className="bg-slate-50">
-      <td colSpan={7} className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+      <td colSpan={cols} className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
         {label}
       </td>
     </tr>
@@ -405,6 +446,9 @@ export function SignsTable({
   selectedKey: string | null
   onPick?: (key: string) => void
 }) {
+  // 05/12/2026: sotto 448 px (telefono) restano Segno, Bet365, prob. e prob. Cecchino; lo stato va sulla riga dei motivi
+  const boxRef = useRef<HTMLElement | null>(null)
+  const narrow = useNarrow(boxRef, 448)
   if (!evaluation || !evaluation.signs.length) {
     return (
       <section className="rounded-xl border border-slate-200 p-3">
@@ -421,64 +465,61 @@ export function SignsTable({
   if (extra.length) groups.push({ g: 'ALTRI', rows: extra })
   const pick = onPick ? (key: string) => () => onPick(key) : undefined
   return (
-    <section className="rounded-xl border border-slate-200 p-3">
+    <section ref={boxRef} className="rounded-xl border border-slate-200 p-3">
       <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Segni · decidi qui</p>
       <DisagreementBanner evaluation={evaluation} />
       {/* 03/12/2026 (prompt 7): colonne a larghezza fissa che entrano nella scheda, niente barra orizzontale */}
       <table className="mt-1.5 w-full table-fixed text-[13px]">
-        <colgroup>
-          <col />
-          <col className="w-[60px]" />
-          <col className="w-[44px]" />
-          <col className="w-[60px]" />
-          <col className="w-[44px]" />
-          <col className="w-[50px]" />
-          <col className="w-[64px]" />
-        </colgroup>
         <thead>
           <tr className="border-b border-slate-200 text-[11px] text-slate-400">
             <th className="py-1 pl-2 text-left font-medium">Segno</th>
-            <th className="px-1 py-1 text-right font-medium" style={{ background: C.market.bg }}>
+            <th className="w-[56px] px-1 py-1 text-right font-medium" style={{ background: C.market.bg }}>
               Bet365
             </th>
-            <th className="px-1 py-1 text-right font-medium" style={{ background: C.market.bg }} title="Probabilità del book senza margine">
+            <th className="w-[40px] px-1 py-1 text-right font-medium" style={{ background: C.market.bg }} title="Probabilità del book senza margine">
               prob.
             </th>
-            <th className="px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }}>
-              Cecchino
+            {narrow ? null : (
+              <th className="w-[56px] px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }}>
+                Cecchino
+              </th>
+            )}
+            <th className="w-[44px] px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }} title="Probabilità Cecchino">
+              {narrow ? "Cecch." : "prob."}
             </th>
-            <th className="px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }}>
-              prob.
-            </th>
-            <th className="px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }} title="Valore secondo il Cecchino: quota ÷ quota Cecchino − 1">
-              valore
-            </th>
-            <th className="py-1 pl-1.5 text-center font-medium">stato</th>
+            {narrow ? null : (
+              <>
+                <th className="w-[50px] px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }} title="Valore secondo il Cecchino: quota ÷ quota Cecchino − 1">
+                  valore
+                </th>
+                <th className="w-[72px] py-1 pl-1.5 text-center font-medium">stato</th>
+              </>
+            )}
           </tr>
         </thead>
         <tbody>
           {groups.map(({ g, rows }) => (
-            <SignGroup key={g} label={g} rows={rows} selectedKey={selectedKey} pick={pick} />
+            <SignGroup key={g} label={g} rows={rows} selectedKey={selectedKey} pick={pick} narrow={narrow} />
           ))}
           {/* correttivi del 04/12/2026 (prompt 9): due sottotitoli, sempre visibili, con «compra come eccezione» */}
-          {out.length ? <SignGroup label="FUORI FASCIA" rows={out} selectedKey={selectedKey} pick={pick} /> : null}
-          {blocked.length ? <SignGroup label="BLOCCATI · R1, anomalia, da evitare, squilibrio, R2 PT" rows={blocked} selectedKey={selectedKey} pick={pick} /> : null}
+          {out.length ? <SignGroup label="FUORI FASCIA" rows={out} selectedKey={selectedKey} pick={pick} narrow={narrow} /> : null}
+          {blocked.length ? <SignGroup label="BLOCCATI · R1, anomalia, da evitare, squilibrio, R2 PT" rows={blocked} selectedKey={selectedKey} pick={pick} narrow={narrow} /> : null}
         </tbody>
       </table>
       <p className="mt-1 text-[12px] text-slate-500">
-        Grigio = mercato (il dato più affidabile). Azzurro = modello Cecchino (solo controllo). Quote Bet365 delle {readTime(evaluation)}. ▲ ▼ = movimento
+        Grigio = mercato (il dato più affidabile). Azzurro = modello Cecchino (solo controllo; su schermi stretti solo la probabilità). Quote Bet365 delle {readTime(evaluation)}. ▲ ▼ = movimento
         della quota dal mattino (dettaglio al passaggio del mouse).
       </p>
     </section>
   )
 }
 
-function SignGroup({ label, rows, selectedKey, pick }: { label: string; rows: EvaluatedSign[]; selectedKey: string | null; pick?: (key: string) => () => void }) {
+function SignGroup({ label, rows, selectedKey, pick, narrow }: { label: string; rows: EvaluatedSign[]; selectedKey: string | null; pick?: (key: string) => () => void; narrow: boolean }) {
   return (
     <>
-      <GroupRow label={label} />
+      <GroupRow label={label} cols={narrow ? 4 : 7} />
       {rows.map((s) => (
-        <SignRow key={s.key} s={s} selected={selectedKey === s.key} onPick={pick ? pick(s.key) : undefined} />
+        <SignRow key={s.key} s={s} selected={selectedKey === s.key} onPick={pick ? pick(s.key) : undefined} narrow={narrow} />
       ))}
     </>
   )
@@ -535,7 +576,7 @@ function GameCard({ g }: { g: TableGame }) {
       <ScoreBox outcome={g.ht_outcome} score={g.ht} framed={framed} title={`${ddmm(g.date)} PT ${g.ht ?? 'n.d.'}`} />
       <p className="mt-0.5 text-[10px] uppercase text-slate-400">Finale</p>
       <ScoreBox outcome={g.ft_outcome} score={g.ft} framed={framed} title={`${ddmm(g.date)} finale ${g.ft ?? 'n.d.'}`} />
-      <p className="mt-1 break-words text-[12px] font-semibold leading-4 text-slate-800">{g.opponent ?? '?'}</p>
+      <p className="mt-1 truncate text-[12px] font-semibold leading-4 text-slate-800" title={g.opponent ?? undefined}>{g.opponent ?? '?'}</p>
       <p className="text-[11px] leading-4 text-slate-500">
         {g.opponent_rank ? `${g.opponent_rank}ª · ` : ''}
         {ddmm(g.date)}
@@ -840,15 +881,15 @@ export function ContextSection({ row, legend, extra }: { row: MatchTableRow; leg
   return (
     <section className="rounded-xl border border-slate-200 p-3">
       <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Contesto · si apre a richiesta</p>
-      <div className="mt-1">
+      <div className="@container mt-1">
         <Row title="Calendario" summary={calendarSummary(row)}>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 @lg:grid-cols-2">
             <TeamCalendar team={row.home_team} s={row.schedule?.home} />
             <TeamCalendar team={row.away_team} s={row.schedule?.away} />
           </div>
         </Row>
         <Row title="Indisponibili e formazioni" summary={squadsSummary}>
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid gap-3 @2xl:grid-cols-2">
             <SquadHistory team={row.home_team} s={sq?.home} />
             <SquadHistory team={row.away_team} s={sq?.away} />
           </div>

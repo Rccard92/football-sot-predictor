@@ -51,6 +51,11 @@ function quoteTitle(q: TableQuote | undefined): string | undefined {
   return [why, cecchino].filter(Boolean).join(' — ') || undefined
 }
 
+const LIST_LEGEND =
+  "Pallino = affidabilità dei dati · icona = meteo al via · etichetta = tipo partita dalle quote Bet365, numero = indice di equilibrio Cecchino (0-100) · " +
+  "✓ segni giocabili, ✕ bloccati (i fuori fascia sono nella scheda) · forma: finale grande, primo tempo piccolo sotto, bordo scuro = avversaria più forte. " +
+  "Solo le partite calcolate da Cecchino."
+
 type Order = 'time' | 'league'
 const WIDE_QUERY = '(min-width: 1280px)'
 
@@ -226,11 +231,16 @@ const FORCE_STYLE = {
 
 /** Una riga di forma nell'elenco (03/12/2026, prompt 9): 5 caselle con il finale grande e il PT piccolo sotto,
  *  colore dall'esito finale, bordo scuro se l'avversaria era più forte alla data; poi punti, gol del finale e del PT
- *  e la forza delle avversarie (DURO/MEDIO/FACILE dalla forza di oggi: verde da +0,3, rosso da −0,3). */
-function ListFormRow({ label, block }: { label: string; block: TableBlock }) {
+ *  e la forza delle avversarie (DURO/MEDIO/FACILE dalla forza di oggi: verde da +0,3, rosso da −0,3).
+ *  05/12/2026: etichetta, caselle e numeri su tre colonne fisse; i numeri vanno a capo dentro la loro colonna,
+ *  mai sotto le caselle, cosi' le quattro righe restano allineate anche sul telefono. */
+function ListFormRow({ label, short, block }: { label: string; short: string; block: TableBlock }) {
   return (
-    <span className="grid grid-cols-[52px_auto_auto] items-center gap-x-2">
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</span>
+    <span className="grid grid-cols-[34px_auto_minmax(0,1fr)] items-center gap-x-1.5 @lg:grid-cols-[46px_auto_minmax(0,1fr)] @lg:gap-x-2">
+      <span className="text-[10px] font-semibold uppercase leading-3 tracking-wide text-slate-400" title={label}>
+        <span className="@lg:hidden">{short}</span>
+        <span className="hidden @lg:inline">{label}</span>
+      </span>
       {!block.enough ? (
         <span className="col-span-2 text-[12px] text-slate-400" title={`Solo ${block.games} gare`}>
           meno di 3 gare
@@ -242,7 +252,7 @@ function ListFormRow({ label, block }: { label: string; block: TableBlock }) {
               <span
                 key={i}
                 title={gameTitle(g, 'FT')}
-                className="inline-flex w-[30px] flex-col items-center rounded-[4px] py-px leading-none text-white"
+                className="inline-flex w-[28px] flex-col items-center rounded-[4px] py-px leading-none text-white @lg:w-[30px]"
                 style={{
                   background: g.ft_outcome ? OUTCOME_FILL[g.ft_outcome] : '#E5E7EB',
                   boxShadow: g.level === 'strong' ? 'inset 0 0 0 2px #1E293B' : undefined,
@@ -253,17 +263,19 @@ function ListFormRow({ label, block }: { label: string; block: TableBlock }) {
               </span>
             ))}
           </span>
-          <span className="inline-flex flex-wrap items-center gap-x-2 whitespace-nowrap text-[12px] tabular-nums text-slate-600">
-            <span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] tabular-nums text-slate-600 @lg:gap-x-2">
+            <span className="whitespace-nowrap">
               <b className="text-slate-900">{block.points}</b>/{block.max_points}
             </span>
-            <span title="gol fatti-subiti del finale">{block.scored}-{block.conceded}</span>
-            <span className="text-slate-400" title="gol fatti-subiti del primo tempo">
+            <span className="whitespace-nowrap" title="gol fatti-subiti del finale">
+              {block.scored}-{block.conceded}
+            </span>
+            <span className="whitespace-nowrap text-slate-400" title="gol fatti-subiti del primo tempo">
               PT {block.ht_scored}-{block.ht_conceded}
             </span>
             {block.strength_level ? (
               <span
-                className="rounded px-1 text-[10px] font-semibold"
+                className="whitespace-nowrap rounded px-1 text-[10px] font-semibold"
                 style={FORCE_STYLE[block.strength_level]}
                 title="Forza delle avversarie: media dei punti a partita in più o in meno alla data delle gare"
               >
@@ -277,20 +289,24 @@ function ListFormRow({ label, block }: { label: string; block: TableBlock }) {
   )
 }
 
-/** Forma della gara nell'elenco: casa (IN CASA e TOTALE) e ospite (FUORI e TOTALE). */
+/** Forma della gara nell'elenco: casa (IN CASA e TOTALE) e ospite (FUORI e TOTALE), due gruppi separati da una riga sottile. */
 function ListForm({ row }: { row: MatchTableRow }) {
   return (
     // correttivi del 04/12/2026 (prompt 8): il nome delle squadre e' gia' nella colonna PARTITA, qui non si ripete
-    <span className="flex flex-col gap-0.5">
-      <ListFormRow label="in casa" block={row.blocks.forma_casa} />
-      <ListFormRow label="totale" block={row.blocks.forma_totale_casa} />
-      <span className="mt-1.5" aria-hidden />
-      <ListFormRow label="fuori" block={row.blocks.forma_fuori} />
-      <ListFormRow label="totale" block={row.blocks.forma_totale_fuori} />
+    <span className="flex flex-col gap-1" data-testid="forma-elenco">
+      <ListFormRow label="in casa" short="casa" block={row.blocks.forma_casa} />
+      <ListFormRow label="totale" short="tot" block={row.blocks.forma_totale_casa} />
+      <span className="my-0.5 border-t border-dashed border-slate-200" aria-hidden />
+      <ListFormRow label="fuori" short="fuori" block={row.blocks.forma_fuori} />
+      <ListFormRow label="totale" short="tot" block={row.blocks.forma_totale_fuori} />
     </span>
   )
 }
 
+/** Una partita dell'elenco (05/12/2026): una scheda a strati invece di cinque colonne strette.
+ *  In alto ora, squadre con la posizione e a destra quote 1·X·2 e segni; sotto il campionato con tipo partita
+ *  e avvisi; poi la forma su tutta la larghezza. Si adatta alla larghezza dell'elenco (contenitore), non dello
+ *  schermo: con la scheda aperta accanto e sul telefono resta leggibile allo stesso modo. */
 function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; selected: boolean; onSelect: () => void; showLeague: boolean }) {
   const main = MAIN_QUOTES.map((k) => row.quotes.find((q) => q.key === k))
   const counts = row.evaluation?.counts
@@ -298,36 +314,52 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
     <button
       type="button"
       onClick={onSelect}
-      className={`grid w-full grid-cols-[48px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-b border-slate-100 px-3 py-2.5 text-left text-[13px] transition 2xl:grid-cols-[48px_minmax(190px,1fr)_auto_64px_110px] ${
+      className={`grid w-full grid-cols-[44px_minmax(0,1fr)_auto] gap-x-3 gap-y-2 border-b border-slate-100 px-3 py-3 text-left text-[13px] transition ${
         selected ? 'border-l-4 border-l-[#2457B3] bg-[#E3EDFF]/60' : 'hover:bg-slate-50'
       } ${row.started ? 'opacity-70' : ''}`}
       aria-pressed={selected}
     >
-      <span className="pt-0.5 text-[15px] font-semibold tabular-nums text-slate-900">{kickoffTime(row.kickoff)}</span>
-      {/* correttivi del 04/12/2026 (prompt 8): casa e ospite su righe proprie con la posizione accanto, mai sopra il
-          blocco forma; campionato per intero; «indice 49»; niente punto isolato prima del meteo */}
-      <span className="min-w-0 break-words">
-        <span className="flex items-start gap-1.5 font-semibold leading-5 text-slate-900">
-          <span className="pt-1.5">
-            <ReliabilityDot r={row.reliability} />
+      <span className="text-[15px] font-semibold leading-5 tabular-nums text-slate-900">{kickoffTime(row.kickoff)}</span>
+      {/* correttivi del 04/12/2026 (prompt 8): casa e ospite su righe proprie con la posizione accanto */}
+      <span className="flex min-w-0 items-start gap-1.5 font-semibold leading-5 text-slate-900">
+        <span className="pt-1.5">
+          <ReliabilityDot r={row.reliability} />
+        </span>
+        <span className="min-w-0 break-words">
+          <span className="block" data-testid="partita-casa">
+            {row.home_team}
+            <RankWithPenalty rank={row.home_rank} penalty={row.penalties?.home} size="sm" />
           </span>
-          <span className="min-w-0">
-            <span className="block" data-testid="partita-casa">
-              {row.home_team}
-              <RankWithPenalty rank={row.home_rank} penalty={row.penalties?.home} size="sm" />
-            </span>
-            <span className="block" data-testid="partita-ospite">
-              {row.away_team}
-              <RankWithPenalty rank={row.away_rank} penalty={row.penalties?.away} size="sm" />
-            </span>
+          <span className="block" data-testid="partita-ospite">
+            {row.away_team}
+            <RankWithPenalty rank={row.away_rank} penalty={row.penalties?.away} size="sm" />
           </span>
         </span>
+      </span>
+      <span className="flex flex-col items-end gap-1 text-right">
+        <span className="whitespace-nowrap tabular-nums text-slate-700" title={main.map(quoteTitle).filter(Boolean).join(' · ') || undefined}>
+          <span className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">1X2</span>
+          {main.map((q) => quoteText(q?.quota)).join(' · ')}
+        </span>
+        <span className="whitespace-nowrap text-[13px] font-semibold tabular-nums" title="Segni giocabili ✓ · bloccati ✕ (i fuori fascia si vedono nella scheda)">
+          {counts ? (
+            <>
+              <span style={{ color: C.win.text }}>{counts.playable + counts.check} ✓</span>{' '}
+              <span style={{ color: C.loss.text }}>{counts.blocked} ✕</span>
+            </>
+          ) : (
+            <span className="text-slate-400">segni n.d.</span>
+          )}
+        </span>
+      </span>
+      {/* correttivi del 04/12/2026 (prompt 8): campionato per intero; «indice 49»; niente punto isolato prima del meteo */}
+      <span className="col-span-3 min-w-0 @lg:col-span-2 @lg:col-start-2">
         {showLeague ? (
-          <span className="mt-0.5 block text-[12px] leading-4 text-slate-500" data-testid="partita-campionato">
+          <span className="block text-[12px] leading-4 text-slate-500" data-testid="partita-campionato">
             {[row.country, row.league].filter(Boolean).join(' · ')}
           </span>
         ) : null}
-        <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+        <span className="mt-1 flex flex-wrap items-center gap-1.5">
           {row.match_type ? (
             <ClassPill cls={row.match_type} title="Tipo partita dalle quote Bet365 e indice di equilibrio Cecchino (0-100)">
               {row.match_type}
@@ -354,21 +386,8 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
         </span>
         <PhaseLine row={row} round={roundText(row)} />
       </span>
-      <span className="col-start-2 flex flex-col gap-1 2xl:col-start-auto">
+      <span className="col-span-3 min-w-0 @lg:col-span-2 @lg:col-start-2">
         <ListForm row={row} />
-      </span>
-      <span className="col-start-2 self-center whitespace-nowrap text-[13px] font-semibold tabular-nums 2xl:col-start-auto" title="Segni giocabili o da verificare ✓ · bloccati ✕">
-        {counts ? (
-          <>
-            <span style={{ color: C.win.text }}>{counts.playable + counts.check} ✓</span>{' '}
-            <span style={{ color: C.loss.text }}>{counts.blocked} ✕</span>
-          </>
-        ) : (
-          <span className="text-slate-400">n.d.</span>
-        )}
-      </span>
-      <span className="col-start-2 self-center whitespace-nowrap text-right tabular-nums text-slate-700 2xl:col-start-auto" title={main.map(quoteTitle).filter(Boolean).join(' · ') || undefined}>
-        {main.map((q) => quoteText(q?.quota)).join(' · ')}
       </span>
     </button>
   )
@@ -383,8 +402,8 @@ function FormNotes() {
         valore e conteggi si calcolano su Q; le giocate già salvate non cambiano.
       </li>
       <li>
-        <b>Quattro stati</b>: giocabile (quota nella fascia, nessuna regola di blocco); da verificare (valore Cecchino sopra +30%: di solito è un errore del
-        modello); bloccato (R1, R2 o regole del sito, sempre con il motivo); fuori fascia (nascosto dietro «altri N segni»).
+        <b>Tre stati</b>: giocabile (quota nella fascia, nessuna regola di blocco); fuori fascia (quota fuori dalla fascia); bloccato (R1, R2 PT, anomalia
+        oltre +30%, segno da evitare o squilibrio, sempre con tutti i motivi). Fuori fascia e bloccati si comprano solo come eccezione, con il motivo.
       </li>
       <li>
         <b>R1</b> = Q sotto la quota Cecchino × 0,90. <b>R2</b> = su Over PT 0,5 almeno 3 volte 0-0 al PT nelle ultime 5 in casa (blocca); su 1 e 1X casa
@@ -1012,6 +1031,9 @@ export function MatchTable() {
   }, [])
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
+  // 05/12/2026: sul telefono i filtri stanno dietro un bottone, cosi' la lista si vede subito
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const activeFilters = [country, league, playable, matchType, order !== "time", !upcoming].filter(Boolean).length
   const resetTo = (next: () => void) => {
     next()
     setPage(1)
@@ -1020,7 +1042,7 @@ export function MatchTable() {
 
   return (
     <div className="space-y-4">
-      <div ref={filtersRef} className={`${todayCard} sticky top-0 z-30 px-3 py-2.5`}>
+      <div ref={filtersRef} className={`${todayCard} z-30 px-3 py-2.5 md:sticky md:top-0`}>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex overflow-hidden rounded-lg border border-slate-200" role="group" aria-label="Giorno">
             {[
@@ -1044,6 +1066,16 @@ export function MatchTable() {
             onChange={(e) => resetTo(() => setDay(e.target.value || today))}
             aria-label="Giorno"
           />
+          <input className={`${selectClass} min-w-[160px] flex-1`} placeholder="Cerca squadra" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Cerca squadra" />
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((v) => !v)}
+            aria-expanded={filtersOpen}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 md:hidden"
+          >
+            Filtri{activeFilters ? ` (${activeFilters})` : ""} {filtersOpen ? "▴" : "▾"}
+          </button>
+          <div className={`${filtersOpen ? "flex" : "hidden"} w-full flex-wrap items-center gap-2 md:contents`} data-testid="filtri-altri">
           <select className={selectClass} value={country} onChange={(e) => resetTo(() => { setCountry(e.target.value); setLeague('') })} aria-label="Nazione">
             <option value="">Tutte le nazioni</option>
             {(data?.countries ?? []).map((c) => (
@@ -1060,7 +1092,6 @@ export function MatchTable() {
               </option>
             ))}
           </select>
-          <input className={`${selectClass} min-w-[180px] flex-1`} placeholder="Cerca squadra" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Cerca squadra" />
           <select className={selectClass} value={order} onChange={(e) => setOrder(e.target.value as Order)} aria-label="Ordine">
             <option value="time">Per orario</option>
             <option value="league">Per campionato</option>
@@ -1085,6 +1116,7 @@ export function MatchTable() {
             <input type='checkbox' checked={upcoming} onChange={(e) => resetTo(() => setUpcoming(e.target.checked))} />
             Solo da giocare
           </label>
+          </div>
           <span className='text-[13px]' style={{ color: C.cmd.text }}>
             quote delle {data?.odds_at ? kickoffTime(data.odds_at) : 'n.d.'}
           </span>
@@ -1099,13 +1131,17 @@ export function MatchTable() {
           ) : null}
         </div>
       </div>
+      {/* 05/12/2026: la legenda resta aperta sul computer; sul telefono si apre a richiesta */}
       <p className="-mt-2 px-1 text-[13px] text-slate-500">
-          <span className="capitalize">{dayLabel(day)}</span>
-          {data ? ` · ${data.total} partite${upcoming ? ' da giocare' : ''} su ${data.total_day}` : ''}
-          {pages > 1 ? ` · pagina ${page} di ${pages}` : ''}. Pallino = affidabilità dei dati · icona = meteo al via · etichetta = tipo partita dalle
-          quote Bet365, numero = indice di equilibrio Cecchino (0-100) · ✓ segni giocabili o da verificare, ✕ bloccati. Le cifre ±forza si leggono nella
-          scheda. Solo le partite calcolate da Cecchino.
+        <span className="capitalize">{dayLabel(day)}</span>
+        {data ? ` · ${data.total} partite${upcoming ? " da giocare" : ""} su ${data.total_day}` : ""}
+        {pages > 1 ? ` · pagina ${page} di ${pages}` : ""}
+        <span className="hidden md:inline">. {LIST_LEGEND}</span>
       </p>
+      <details className="-mt-3 px-1 text-[13px] text-slate-500 md:hidden">
+        <summary className="cursor-pointer select-none font-medium text-slate-600">Come leggere l&apos;elenco</summary>
+        <p className="mt-1">{LIST_LEGEND}</p>
+      </details>
 
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
       {loading && !data ? <p className="text-sm text-slate-500">Preparo la tabella…</p> : null}
@@ -1121,14 +1157,8 @@ export function MatchTable() {
       {data && rows.length > 0 ? (
         <div className="grid gap-4 xl:grid-cols-[46%_minmax(0,1fr)]">
           <div className="space-y-3">
-            <div className={`${todayCard} overflow-hidden`}>
-              <div className="hidden grid-cols-[48px_minmax(0,1fr)_auto_64px_110px] gap-x-3 border-b border-slate-200 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 2xl:grid">
-                <span>Ora</span>
-                <span>Partita</span>
-                <span>Forma · ultime 5 (finale grande, PT sotto)</span>
-                <span>Segni</span>
-                <span className="text-right">1 · X · 2</span>
-              </div>
+            <div className={`${todayCard} @container overflow-hidden`}>
+              {/* 05/12/2026: niente intestazione a colonne, ogni partita e' una scheda a strati */}
               {groups.map((g) => (
                 <div key={g.key || 'all'}>
                   {g.label ? (
@@ -1196,7 +1226,7 @@ export function MatchTable() {
 
       {selected && drawerOpen && !wide && data ? (
         <div className="fixed inset-0 z-[65] flex justify-end bg-slate-900/40" role="dialog" aria-modal="true" onClick={() => setDrawerOpen(false)}>
-          <aside className="h-full w-full max-w-xl overflow-y-auto bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <aside className="h-full w-full max-w-xl overflow-y-auto bg-white p-3 shadow-xl sm:p-5" onClick={(e) => e.stopPropagation()}>
             <MatchDetail
               key={`m-${selected.today_fixture_id}`}
               row={selected}

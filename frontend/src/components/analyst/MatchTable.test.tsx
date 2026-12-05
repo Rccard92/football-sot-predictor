@@ -339,6 +339,27 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     expect(within(d).getByText(/calcolati su Casa\/Fuori/)).toBeTruthy()
   })
 
+  it('telefono e scheda stretta: filtri dietro «Filtri», forma a 4 righe, stato dei segni sulla riga dei motivi (05/12/2026)', async () => {
+    render(<MatchTable />)
+    await screen.findAllByText('Juve Stabia')
+    // i filtri secondari stanno nel gruppo che il bottone apre (su computer il gruppo non conta: md:contents)
+    const group = screen.getByTestId('filtri-altri')
+    expect(group.className).toContain('hidden')
+    expect(within(group).getByLabelText('Nazione')).toBeTruthy()
+    const toggle = screen.getByRole('button', { name: /^Filtri/ })
+    await userEvent.click(toggle)
+    expect(screen.getByTestId('filtri-altri').className).not.toMatch(/(^| )hidden( |$)/)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    // ogni partita dell'elenco ha le 4 righe di forma, senza intestazione a colonne
+    const list = screen.getAllByRole('button', { pressed: true })[0]
+    expect(within(list).getByTestId('forma-elenco').children.length).toBe(5)
+    expect(screen.queryByText('Forma · ultime 5 (finale grande, PT sotto)')).toBeNull()
+    // motivi, avvisi e «compra come eccezione» su una riga propria sotto il segno
+    const d = screen.getByRole('heading', { level: 2 }).closest('aside')!
+    expect(within(d).getAllByTestId('segno-motivi').length).toBeGreaterThan(0)
+    expect(within(d).queryByText(/da verificare/)).toBeNull()
+  })
+
   it('classifica e giorno dopo restano', async () => {
     const api = await import('../../lib/analystJournalApi')
     render(<MatchTable />)
