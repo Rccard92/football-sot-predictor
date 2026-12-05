@@ -153,6 +153,22 @@ def get_m1_player_engine_exam(start: bool = Query(default=False)) -> JSONRespons
     return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
 
 
+@router.get("/v5/m1b-f1-p1-exam")
+def get_m1b_f1_p1_exam(start: bool = Query(default=False)) -> JSONResponse:
+    """Esami M1b (stima), F1 falli, P1 parate (docs/v5/esami/M1B_F1_P1_PREREGISTRAZIONE.md): `start=true` li avvia."""
+    from app.services.cecchino_v5.player_markets import exam_state
+
+    return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
+
+
+@router.get("/v5/m1b-forward")
+def get_m1b_forward(start: bool = Query(default=False)) -> JSONResponse:
+    """M1b in avanti (partite dal 06/12/2026, parametri congelati): `start=true` lo ricalcola."""
+    from app.services.cecchino_v5.player_markets import forward_state
+
+    return JSONResponse(content=jsonable_encoder(forward_state(start=start)))
+
+
 @router.get("/v5/fase2-diag")
 def get_fase2_diag(start: bool = Query(default=False)) -> JSONResponse:
     """Diagnosi delle giocabili su quote V4 (app/services/cecchino_v5/fase2_diag.py): `start=true` la avvia in sottofondo."""
