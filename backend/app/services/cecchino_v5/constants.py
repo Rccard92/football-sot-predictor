@@ -191,7 +191,7 @@ PLAYABLE_R: dict[str, tuple[float, float]] = {  # dispersione (squadra, totale) 
     "cards": (26.24, 17.21),
 }
 PLAYABLE_THRESHOLD = 0.70
-# Esame 2025/26 con le quote V4 del mattino: giocabili scelte (giocate, % vinte). Le linee scelte vincono meno della
+# Partite V4 dal 20/09 al 04/12/2026 con le quote del mattino: giocabili scelte (giocate, % vinte). Le linee scelte vincono meno della
 # probabilita' tarata (si prende la quota piu' alta, dove il book e' meno d'accordo): il dato si mostra accanto.
 PLAYABLE_EXAM_HIT: dict[str, tuple[int, float]] = {
     "shots": (59, 66.1),

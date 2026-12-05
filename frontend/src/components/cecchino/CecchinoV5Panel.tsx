@@ -10,6 +10,7 @@ import {
   type V5FixtureView,
   type V5SpecialistView,
   type V5Status,
+  type V5Verdict,
 } from '../../lib/cecchinoV5Api'
 import {
   todayBadgeActive,
@@ -162,7 +163,7 @@ function DynamicStat({ s, home, away }: { s: V5DynamicStat; home: string; away: 
           </ul>
           {s.exam_hit ? (
             <p className={`${LABEL} mt-1.5`}>
-              Esame 2025/26: le giocabili di questa statistica hanno vinto il{' '}
+              Dal 20/09 al 04/12/2026, con le quote del mattino, le giocabili di questa statistica hanno vinto il{' '}
               <b className="text-slate-800">{num(s.exam_hit.win_pct, 0)}%</b> ({s.exam_hit.plays} giocate).
             </p>
           ) : null}
@@ -413,6 +414,79 @@ function SealedPlays({ plays, labels }: { plays: V5FixturePlay[]; labels: Record
   )
 }
 
+/** Il verdetto in cima: cosa giocare, senza muro di numeri (richiesta del 05/12/2026). */
+function VerdictHero({ v }: { v: V5Verdict }) {
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-verdict">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h3 className={todaySectionTitle}>Cosa ti propone la V5</h3>
+        <span className={todayBadgeMuted}>in prova</span>
+      </div>
+      {v.advised.length ? (
+        <ul className="divide-y divide-slate-100">
+          {v.advised.map((leg) => (
+            <li key={leg.market_key} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+              <div className="min-w-0 flex-1">
+                <div className="text-[15px] font-semibold leading-snug text-slate-900">{leg.label}</div>
+                <div className={LABEL}>
+                  probabilità <b className="text-slate-800">{pct(leg.probability)}</b> · {leg.bookmaker}
+                  {leg.valore ? (
+                    <>
+                      {' '}
+                      · <span className="font-medium text-emerald-700">anche valore</span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+              <div className="shrink-0 text-right">
+                <div className="text-xl font-semibold tabular-nums text-slate-900">{num(leg.quota)}</div>
+                <div className="text-[11px] text-slate-500">quota</div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div>
+          <p className="text-[15px] font-semibold text-slate-800">Nessuna giocata consigliata per questa partita</p>
+          {v.reason ? <p className={`${LABEL} mt-0.5`}>{v.reason}</p> : null}
+        </div>
+      )}
+
+      {v.combo ? (
+        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium uppercase tracking-wide text-slate-500">Combo della partita</div>
+              <ul className="mt-1 space-y-0.5">
+                {v.combo.legs.map((leg) => (
+                  <li key={leg.market_key} className="flex gap-2 text-sm text-slate-800">
+                    <span className="min-w-0 flex-1">{leg.label}</span>
+                    <span className="shrink-0 tabular-nums text-slate-500">{num(leg.quota)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="shrink-0 text-right">
+              <div className="text-xl font-semibold tabular-nums text-slate-900">{num(v.combo.quota)}</div>
+              <div className="text-[11px] text-slate-500">quota combo</div>
+            </div>
+          </div>
+          <div className={`${LABEL} mt-2`}>
+            probabilità <b className="text-slate-800">{pct(v.combo.probability)}</b> · giocala se la quota della combo è almeno{' '}
+            <b className="text-slate-800">{num(v.combo.min_quota)}</b>
+            {v.combo.valore ? ' · anche valore' : ''}
+          </div>
+        </div>
+      ) : null}
+
+      <p className="mt-3 text-[12px] leading-snug text-slate-400">
+        Consigliate: tiri e tiri in porta; angoli solo con valore; cartellini esclusi finché non si chiarisce perché perdono.
+        Quota della combo = prodotto delle singole (il book può pagare meno).
+      </p>
+    </section>
+  )
+}
+
 export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) {
   const { data, error, loading } = useV5Fixture(todayFixtureId)
   if (loading) return <div className={`${todayCard} ${todayCardPadding} h-48 animate-pulse`} aria-busy="true" />
@@ -421,7 +495,7 @@ export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) 
     return (
       <section className={`${todayCard} ${todayCardPadding}`}>
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className={todaySectionTitle}>Cecchino V5 · specialisti</h3>
+          <h3 className={todaySectionTitle}>Cosa ti propone la V5</h3>
           <span className={todayBadgeMuted}>Non disponibile</span>
         </div>
         <p className="mt-2 text-sm text-slate-600">{data?.message ?? 'V5 non disponibile per questa partita.'}</p>
@@ -434,6 +508,14 @@ export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) 
   const la = data.fixture?.lambda_away
   return (
     <div className="space-y-5">
+      {data.verdict ? <VerdictHero v={data.verdict} /> : null}
+
+      <details className="group space-y-5">
+        <summary className={`${todayCard} cursor-pointer list-none px-4 py-3 text-sm font-medium text-slate-700 sm:px-5`}>
+          <span className="group-open:hidden">Mostra statistiche e dettagli della V5</span>
+          <span className="hidden group-open:inline">Nascondi statistiche e dettagli</span>
+        </summary>
+        <div className="mt-5 space-y-5">
       <section className={`${todayCard} ${todayCardPadding}`}>
         <h3 className={todaySectionTitle}>Cecchino V5 · specialisti</h3>
         <p className={`${todaySectionSubtitle} mt-1`}>
@@ -464,6 +546,8 @@ export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) 
           <StatSpecialist key={s.key} s={s} minEdge={rules.min_edge} />
         ),
       )}
+        </div>
+      </details>
     </div>
   )
 }

@@ -32,6 +32,8 @@ Quando il Cecchino dice "70-75%" su una linea qualsiasi, nel 2025/26 quella line
 
 ## Misura con le quote V4 del mattino (solo misura, non criterio)
 
+Partite V4 dal 20/09 al 04/12/2026 (stagione 2026/27): le quote del mattino esistono solo da lì, non per il 2025/26.
+
 Una giocabile per mercato: la linea più alta in quota con probabilità tarata ≥ 70% e quota ≥ 1,20.
 
 | Statistica | Giocate | Vinte | Quota media | Profitto (u) | ROI |
