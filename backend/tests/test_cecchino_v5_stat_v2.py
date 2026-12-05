@@ -138,7 +138,12 @@ def test_cap_per_day_keeps_best_scores():
     assert min(p["score"] for p in out if p["day"] == d1) == 1.03
 
 
-def test_tiri_is_new_and_others_unchanged():
-    assert "tiri" not in STAT_SPECIALIST_BY_KEY
-    assert exam.TIRI_TEMPLATE.stat == "shots"
-    assert STAT_SPECIALIST_BY_KEY["tiri_porta"].main_line_only is False
+def test_live_config_follows_exam_v2():
+    from app.services.cecchino_v5.constants import HISTORY_WITH_V4, STAT_SPECIALISTS, STATUS_OBSERVATION
+
+    assert HISTORY_WITH_V4 is True
+    tiri = STAT_SPECIALIST_BY_KEY["tiri"]
+    assert tiri.stat == "shots" and (tiri.r_team, tiri.r_total) == (17.5, 76.54)
+    assert all(s.status == STATUS_OBSERVATION for s in STAT_SPECIALISTS)  # nessuno ha passato l'esame v2
+    assert STAT_SPECIALIST_BY_KEY["cartellini"].main_line_only is True
+    assert not any(STAT_SPECIALIST_BY_KEY[k].main_line_only for k in ("tiri", "tiri_porta", "angoli"))

@@ -16,7 +16,7 @@ Motori (fonti nella mappa dati dell'audit):
 - tutti_i_mercati: riferimento, ogni mercato valutato di ogni partita Today (quanto costa giocare tutto);
 - v4: shortlist Cecchino V4 (giocate chiuse o regolate);
 - v32_evidenza / v25_evidenza_senza_v3: osservazione V3.2 dal 26/10/2026 (giocata in evidenza C; V2.5 solo senza V3);
-- v5_<specialista>: liste sigillate della V5 dal vivo (tiri_porta, angoli, cartellini, valore; dal 22/10/2026).
+- v5_<specialista>: liste sigillate della V5 dal vivo (tiri, tiri_porta, angoli, cartellini, valore; dal 22/10/2026, tiri dal 05/12/2026).
 Quote: quelle registrate prima della partita (non di chiusura), tranne la V4 che misura anche il CLV.
 """
 
