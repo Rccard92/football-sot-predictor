@@ -270,9 +270,20 @@ export type V5ProbableLine = {
   min_quota: number
 }
 
+/** Giocatore titolare, almeno 1 tiro (esame C2): solo con la formazione ufficiale. */
+export type V5PlayerLine = {
+  name: string
+  team: string | null
+  label: string
+  probability: number
+  min_quota: number
+  result: string | null
+}
+
 export type V5Verdict = {
   advised: V5VerdictLeg[]
   probable?: V5ProbableLine[]
+  players?: V5PlayerLine[]
   reason: string | null
   combo: V5VerdictCombo | null
 }

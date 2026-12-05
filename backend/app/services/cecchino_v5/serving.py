@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.services.audit.models_compare import load_plays, summarize
 from app.services.cecchino.cecchino_bet_builder_results import roi_stats
+from app.services.cecchino_v5.players_live import PLAYER_GROUP_KEY, PLAYER_LABEL
 from app.services.cecchino_v5.constants import (
     COMBO_GIOC_KEY,
     COMBO_GIOC_LABEL,
@@ -204,7 +205,7 @@ def v5_day(db: Session, day: date) -> dict[str, Any]:
     ] + [
         {"key": f"prob_{PLAYABLE_STATS[stat][0]}", "label": f"Linee probabili {PLAYABLE_STATS[stat][1].lower()} (senza quota, profitto alla quota minima)", "status": "osservazione"}
         for stat in PROB_STATS
-    ]
+    ] + [{"key": PLAYER_GROUP_KEY, "label": PLAYER_LABEL, "status": "osservazione"}]
     out = []
     for s in specialists:
         items = groups.get(s["key"], [])

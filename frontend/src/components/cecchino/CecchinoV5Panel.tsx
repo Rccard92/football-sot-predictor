@@ -10,6 +10,7 @@ import {
   type V5FixtureView,
   type V5SpecialistView,
   type V5Status,
+  type V5PlayerLine,
   type V5ProbableLine,
   type V5Verdict,
 } from '../../lib/cecchinoV5Api'
@@ -444,6 +445,33 @@ function ProbableLines({ lines, withTitle }: { lines: V5ProbableLine[]; withTitl
   )
 }
 
+/** Titolari con almeno 1 tiro probabile (esame C2 passato il 05/12/2026), dalla formazione ufficiale. */
+function PlayerLines({ players }: { players: V5PlayerLine[] }) {
+  return (
+    <div className="mt-4" data-testid="v5-players">
+      <div className="mb-1 text-[13px] font-medium uppercase tracking-wide text-slate-500">Giocatori: almeno 1 tiro</div>
+      <ul className="divide-y divide-slate-100">
+        {players.map((x) => (
+          <li key={x.label} className="flex items-center gap-3 py-2.5 last:pb-0">
+            <div className="min-w-0 flex-1">
+              <div className="text-[15px] font-semibold leading-snug text-slate-900">{x.name}</div>
+              <div className={LABEL}>
+                {x.team ? <>{x.team} · </> : null}probabilità <b className="text-slate-800">{pct(x.probability)}</b>
+                {x.result === 'vinta' ? <> · <span className="font-medium text-emerald-700">vinta</span></> : null}
+                {x.result === 'persa' ? <> · <span className="font-medium text-rose-700">persa</span></> : null}
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <div className="text-xl font-semibold tabular-nums text-slate-900">≥ {num(x.min_quota)}</div>
+              <div className="text-[11px] text-slate-500">quota minima</div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function VerdictHero({ v }: { v: V5Verdict }) {
   const probable = v.probable ?? []
   return (
@@ -483,6 +511,8 @@ function VerdictHero({ v }: { v: V5Verdict }) {
       )}
 
       {probable.length ? <ProbableLines lines={probable} withTitle={v.advised.length > 0} /> : null}
+
+      {v.players?.length ? <PlayerLines players={v.players} /> : null}
 
       {v.combo ? (
         <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">

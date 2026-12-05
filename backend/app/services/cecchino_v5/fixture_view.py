@@ -190,6 +190,29 @@ def _verdict_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str
     return verdict(legs_from_picks(picks, f.home_team, f.away_team), has_odds=bool(books), probable=probable)
 
 
+def _players_block(plays: list[CecchinoV5Play]) -> list[dict[str, Any]]:
+    """Giocatori sigillati con la formazione ufficiale (almeno 1 tiro, esame C2), dal piu' probabile."""
+    from app.services.cecchino_v5.players_live import PLAYER_KEY_PREFIX
+
+    out = []
+    for p in plays:
+        if not p.specialist.startswith(PLAYER_KEY_PREFIX):
+            continue
+        legs = p.legs_json or {}
+        out.append(
+            {
+                "name": legs.get("name") or p.label,
+                "team": legs.get("team"),
+                "label": p.label,
+                "probability": p.probability,
+                "min_quota": p.quota,
+                "result": p.result,
+            }
+        )
+    out.sort(key=lambda x: x["probability"] or 0.0, reverse=True)
+    return out
+
+
 def _exam_hit(stat: str) -> dict[str, Any] | None:
     hit = PLAYABLE_EXAM_HIT.get(stat)
     return {"plays": hit[0], "win_pct": hit[1]} if hit else None
@@ -292,7 +315,9 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
     odds = latest_pre_odds(db, [f.id]).get(f.id, {})
     taken = max((t for _, t in odds.values()), default=None)
     hist = cached_history(db)
-    plays = db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id == f.id).order_by(CecchinoV5Play.id)).scalars()
+    plays = list(db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id == f.id).order_by(CecchinoV5Play.id)).scalars())
+    verdict_block = _verdict_block(hist, f, odds)
+    verdict_block["players"] = _players_block(plays)
     return {
         "status": "ok",
         "version": VERSION,
@@ -315,7 +340,7 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
         },
         "specialists": [_stat_block(s, hist, f, goals, odds) for s in STAT_SPECIALISTS] + [_valore_block(f, goals, odds)],
         "specialist_labels": SPECIALIST_LABELS,
-        "verdict": _verdict_block(hist, f, odds),
+        "verdict": verdict_block,
         "dynamic": _dynamic_block(hist, f, odds),
         "combos": _combos_block(hist, f, goals),
         "plays": [
