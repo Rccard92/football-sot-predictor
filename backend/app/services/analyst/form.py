@@ -102,6 +102,9 @@ class LeagueSeason:
         self.games = sorted(games, key=_key)
         # gare di campionato per squadra nella stagione precedente, per torneo ("" / apertura / clausura)
         self.season_length: dict[str, int] = dict(season_length or {})
+        # dal 05/12/2026: calendario ufficiale della stagione (SeasonCalendar) e id del fornitore delle squadre
+        self.calendar: Any = None
+        self.api_of: dict[int, int] = {}
         self._round_of: dict[int, str | None] = {int(g["id"]): g.get("round") for g in self.games}
         self.finished = [g for g in self.games if g["gh"] is not None and g["ga"] is not None]
         # gare di ogni squadra (in ordine di data): il sabato le partite del giorno sono centinaia
@@ -225,37 +228,38 @@ class LeagueSeason:
         """Gare di campionato che mancano alla squadra, compresa questa.
 
         - gara a eliminazione diretta (quarti, semifinali, play-off): "fase finale", nessun numero;
-        - calendario nel nostro archivio: numero esatto;
-        - altrimenti stima con la lunghezza della stagione precedente dello stesso campionato (mediana delle
-          gare di campionato per squadra, separata per Apertura e Clausura); senza stagione precedente: nulla.
-          Non si stima piu' con "andata e ritorno": sbaglia nei campionati a conference o a gironi."""
-        cutoff = _key(before)
+        - dal 05/12/2026 (correttivi di Giovanni, prompt 10 e 2): con il calendario ufficiale della stagione
+          (analyst_season_calendars) giornate totali per girone, giocate e rimaste; "esatto" solo se il calendario
+          copre tutto il girone; pausa invernale se la prossima gara di campionato e' oltre 21 giorni;
+        - senza calendario ufficiale: stima con la lunghezza della stagione precedente (o (squadre - 1) x 2), mai
+          minore della giornata in corso: se la giornata in corso la supera, "giornate n.d." (games None).
+          Mai piu' "stagione finita" da una stima (Giappone J1 "giornata 18 di 14")."""
         if is_knockout(self._round_of.get(int(before["id"]))):
             return {"games": 0, "exact": True, "phase": "knockout"}
+        api = self.api_of.get(int(team))
+        if self.calendar and api is not None:
+            view = self.calendar.team_view(int(api), before.get("kickoff"), self._round_of.get(int(before["id"])))
+            if view:
+                return view
         tour = self.tournament_at(before)
         total = self.expected_games(tour)
         played = sum(1 for g in self.table_games_before(before) if int(team) in (int(g["home"]), int(g["away"])))
-        if self.calendar_known(now):
-            league = [
-                g
-                for g in self._by_team.get(int(team), [])
-                if not (g["gh"] is None and g.get("void")) and not is_knockout(g.get("round")) and tournament_of(g.get("round")) == tour
-            ]
-            # 03/12/2026 (Giovanni, prompt 1): "esatto" solo se il calendario copre tutta la stagione. Una pausa
-            # invernale non e' la fine: se il calendario scaricato si ferma prima della pausa, il numero e' una stima.
-            if total is None or len(league) >= total:
-                left = [g for g in league if _key(g) >= cutoff or int(g["id"]) == int(before["id"])]
-                out: dict[str, Any] = {"games": len(left), "exact": True}
-                if total:
-                    out.update({"season_games": total, "round": played + 1})
-                return out
-        if not total:
+        if not total or played + 1 > total:
+            return {"games": None, "exact": False, "season_games": None, "round": played + 1, "source": "stima"}
+        return {"games": total - played, "exact": False, "season_games": total, "round": played + 1, "source": "stima"}
+
+    def group_teams(self, team: int, before: dict[str, Any]) -> set[int] | None:
+        """Squadre (id nostri) del girone della squadra, se il campionato ha piu' gironi separati (Turchia 2. Lig,
+        05/12/2026): la classifica, le zone e la motivazione si fanno sul girone. None con un girone solo."""
+        api = self.api_of.get(int(team))
+        if not self.calendar or api is None:
             return None
-        left_n = max(total - played, 0)
-        out = {"games": left_n, "exact": False, "season_games": total, "round": played + 1}
-        if left_n == 0:
-            out["phase"] = "end"  # stagione regolare finita (o quasi): play-off o ultime gare non nel calendario
-        return out
+        groups = self.calendar.groups(self.tournament_at(before))
+        members = groups.get(int(api))
+        if not members or len(set(groups.values())) <= 1:
+            return None
+        local_of = {int(a): int(loc) for loc, a in self.api_of.items()}
+        return {local_of[a] for a in members if a in local_of}
 
     def expected_games(self, tour: str) -> int | None:
         """Giornate della stagione regolare per squadra: quelle della stagione precedente; senza, (squadre - 1) x 2 per

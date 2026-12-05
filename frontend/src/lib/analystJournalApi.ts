@@ -472,6 +472,8 @@ export type MatchTableRow = {
   computed_at?: string | null
   weather?: WeatherView | null
   close_games?: { code: string; label: string; text: string } | null
+  /** possibile turnover per coppa entro 4 giorni, in ogni giornata (05/12/2026, correttivi prompt 1) */
+  turnover?: { code: string; label: string; text: string } | null
   season_end?: SeasonEnd | null
   /** penalita' in classifica (punti tolti, negativi), dal 03/12/2026 */
   penalties?: { home: number | null; away: number | null } | null
@@ -510,7 +512,7 @@ export type WeatherHour = { at: string; temperature: number | null; precipitatio
 export type WeatherView = { status: 'ok' | 'nd'; fetched_at: string | null; kickoff?: WeatherHour; hours?: WeatherHour[] }
 export type HeaderAlert = { code: string; text: string }
 export type TeamMotivation = { status: 'decisa' | 'lotta' | 'salvezza' | 'senza'; text: string; best: number; worst: number; rank: number }
-export type SeasonEnd = { code: string; label: string; text: string; home: TeamMotivation | null; away: TeamMotivation | null; alerts: HeaderAlert[] }
+export type SeasonEnd = { code: string; label: string; text: string; home: TeamMotivation | null; away: TeamMotivation | null; alerts: HeaderAlert[]; exact?: boolean }
 export type OddsMoveMarket = {
   key: string
   morning_quota: number | null
@@ -573,9 +575,19 @@ export type OddsMovesSummary = {
   }[]
 }
 export const getOddsMoves = () => request<OddsMovesSummary>('/odds-moves')
-/** gare che mancano: esatte dal calendario, o stima con la lunghezza della stagione precedente (season_games);
- *  phase "knockout" = gara a eliminazione diretta, "end" = stagione regolare finita */
-export type Remaining = { games: number; exact: boolean; season_games?: number; phase?: 'knockout' | 'end'; round?: number }
+/** gare che mancano, compresa questa. Dal 05/12/2026 (correttivi, prompt 10): dal calendario ufficiale della stagione
+ *  (source "calendario": exact solo se copre tutto il girone) o stima (source "stima"); games null = giornate n.d.;
+ *  break_until = pausa invernale (prossima gara di campionato oltre 21 giorni); phase "knockout" = eliminazione diretta */
+export type Remaining = {
+  games: number | null
+  exact: boolean
+  season_games?: number | null
+  phase?: 'knockout' | 'end'
+  round?: number
+  source?: 'calendario' | 'stima'
+  group_teams?: number
+  break_until?: string
+}
 export type MatchTableResponse = {
   day: string
   total: number

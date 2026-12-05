@@ -228,21 +228,30 @@ def test_more_games_than_the_median_plus_four_is_a_data_error():
 
 
 def test_remaining_games_exact_with_calendar_or_estimated():
-    # calendario completo nel nostro archivio (stagione precedente: 4 gare a squadra): numero esatto
+    # dal 05/12/2026 (correttivi, prompt 10): "esatto" solo dal calendario ufficiale; il nostro archivio da' una stima
     now = T0 + timedelta(days=8)
     games = [game(1, 0, A, B, 1, 0), game(2, 0, C, D, 0, 0), game(3, 7, A, C), game(4, 14, D, A), game(5, 21, A, B)]
-    season = LeagueSeason(games, {"": 4})
     target = {"id": 3, "kickoff": games[2]["kickoff"]}
-    assert season.remaining(A, target, now=now) == {"games": 3, "exact": True, "season_games": 4, "round": 2}
-    # 03/12/2026: calendario che si ferma prima della fine (pausa invernale) = stima, non numero esatto
-    winter = LeagueSeason(games, {"": 30}).remaining(A, target, now=now)
-    assert winter == {"games": 29, "exact": False, "season_games": 30, "round": 2}
+    est = {"games": 29, "exact": False, "season_games": 30, "round": 2, "source": "stima"}
+    assert LeagueSeason(games, {"": 30}).remaining(A, target, now=now) == est
     # senza calendario: lunghezza della stagione precedente (30 gare), A ne ha giocata 1
-    season = LeagueSeason(games[:3], {"": 30})
-    est = season.remaining(A, target, now=now)
-    assert est == {"games": 29, "exact": False, "season_games": 30, "round": 2}
+    assert LeagueSeason(games[:3], {"": 30}).remaining(A, target, now=now) == est
     # senza stagione precedente: girone all'italiana, (4 squadre - 1) x 2 = 6 giornate
-    assert LeagueSeason(games[:3]).remaining(A, target, now=now) == {"games": 5, "exact": False, "season_games": 6, "round": 2}
+    assert LeagueSeason(games[:3]).remaining(A, target, now=now) == {"games": 5, "exact": False, "season_games": 6, "round": 2, "source": "stima"}
+    # calendario ufficiale: 4 squadre, 6 giornate, A alla 2a
+    from app.services.analyst.season_calendar import SeasonCalendar
+
+    cal_games = [
+        {"d": (T0 + timedelta(days=7 * k)).isoformat(), "r": f"Regular Season - {k + 1}", "h": h, "a": a, "s": "NS"}
+        for k, pairs in enumerate([((1, 2), (3, 4)), ((1, 3), (2, 4)), ((4, 1), (2, 3)), ((2, 1), (4, 3)), ((3, 1), (4, 2)), ((1, 4), (3, 2))])
+        for h, a in pairs
+    ]
+    official = LeagueSeason(games, {"": 30})
+    official.calendar = SeasonCalendar(cal_games)
+    official.api_of = {A: 1, B: 2, C: 3, D: 4}
+    view = official.remaining(A, target, now=now)
+    assert view["season_games"] == 6 and view["round"] == 2 and view["games"] == 5 and view["exact"] is True
+    assert official.group_teams(A, target) is None  # un girone solo
     # Apertura: la lunghezza dell'Apertura dell'anno prima
     ap = LeagueSeason(
         [game(1, 0, A, B, 1, 0, rnd="Apertura - 1"), game(2, 0, C, D, 0, 0, rnd="Apertura - 1"), game(3, 7, A, C, rnd="Apertura - 2")],
@@ -255,9 +264,9 @@ def test_remaining_games_exact_with_calendar_or_estimated():
     # gara a eliminazione diretta: fase finale
     ko = LeagueSeason(games[:2] + [game(3, 7, A, C, rnd="Quarter-finals")], {"": 30})
     assert ko.remaining(A, target, now=now) == {"games": 0, "exact": True, "phase": "knockout"}
-    # stagione regolare finita
-    done = LeagueSeason(games[:3], {"": 1})
-    assert done.remaining(A, target, now=now)["phase"] == "end"
+    # giornata in corso oltre il totale stimato (Giappone J1 "18 di 14"): giornate n.d., mai "stagione finita"
+    done = LeagueSeason(games[:3], {"": 1}).remaining(A, target, now=now)
+    assert done == {"games": None, "exact": False, "season_games": None, "round": 2, "source": "stima"}
 
 
 def test_season_lengths_from_the_previous_season():

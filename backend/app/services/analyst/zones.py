@@ -41,7 +41,16 @@ def parse_standings(response: list[dict[str, Any]]) -> tuple[str, int | None, di
     if not groups:
         return "nd", None, None
     if len(groups) > 1:
-        return "groups", None, None
+        # 05/12/2026 (correttivi, prompt 10): zone di ogni girone con le sue squadre (Turchia 2. Lig a due gironi)
+        return "groups", None, {
+            "groups": [
+                {
+                    "teams": [int((e.get("team") or {}).get("id")) for e in g if (e.get("team") or {}).get("id") is not None],
+                    "zones": {str(int(e["rank"])): (e.get("description") or None) for e in g if e.get("rank") is not None},
+                }
+                for g in groups
+            ]
+        }
     zones = {str(int(e["rank"])): (e.get("description") or None) for e in groups[0] if e.get("rank") is not None}
     return "ok", len(groups[0]), zones
 
@@ -119,6 +128,22 @@ def zones_for(db: Session, pairs: set[tuple[int, int]]) -> dict[tuple[int, int],
                 "fetched_at": z.fetched_at.isoformat() if z.fetched_at else None,
             }
     return out
+
+
+def zone_of_group(db: Session, zones_row: dict[str, Any] | None, local_team_id: int) -> dict[str, Any] | None:
+    """Con piu' gironi: le zone del girone della squadra, se uno solo la contiene (05/12/2026). Altrimenti la riga com'e'."""
+    if not zones_row or zones_row.get("status") != "groups":
+        return zones_row
+    groups = (zones_row.get("zones") or {}).get("groups") or []
+    if not groups:
+        return zones_row
+    from app.services.analyst.lineups import api_team_ids
+
+    api = api_team_ids(db, {int(local_team_id)}).get(int(local_team_id))
+    mine = [g for g in groups if api is not None and int(api) in {int(t) for t in g.get("teams") or []}]
+    if len(mine) != 1:
+        return zones_row
+    return {**zones_row, "status": "ok", "teams": len(mine[0].get("teams") or []), "zones": mine[0].get("zones") or {}}
 
 
 def penalties_for(db: Session, zones_row: dict[str, Any] | None, team_ids: set[int]) -> dict[int, int]:

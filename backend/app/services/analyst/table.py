@@ -56,10 +56,10 @@ from app.services.analyst.form import (
     strength_ppg,
 )
 from app.services.analyst.leagues import league_admitted
-from app.services.analyst.motivation import LAST_ROUNDS, close_games, end_of_season
+from app.services.analyst.motivation import LAST_ROUNDS, close_games, end_of_season, turnover_alert
 from app.services.analyst.table_extras import compute_extras
 from app.services.analyst.weather import weather_for, weather_view
-from app.services.analyst.zones import penalties_for, zones_for
+from app.services.analyst.zones import penalties_for, zone_of_group, zones_for
 from app.services.analyst.journal import MARKETS, odds_read_at
 from app.services.analyst.rules import match_type
 
@@ -334,7 +334,35 @@ def league_seasons(db: Session, pairs: set[tuple[int, int]]) -> dict[tuple[int, 
             }
         )
     lengths = _previous_season_lengths(db, pairs)
-    return {p: LeagueSeason(games.get(p, []), lengths.get(p)) for p in pairs}
+    out = {p: LeagueSeason(games.get(p, []), lengths.get(p)) for p in pairs}
+    _attach_calendars(db, out)
+    return out
+
+
+def _attach_calendars(db: Session, seasons: dict[tuple[int, int], LeagueSeason]) -> None:
+    """Calendario ufficiale della stagione (correttivi del 04/12/2026, prompt 10): giornate totali per girone, gare
+    rimaste esatte, pausa invernale. Senza calendario resta la stima."""
+    try:
+        from app.services.analyst.lineups import api_team_ids
+        from app.services.analyst.season_calendar import calendars_for
+
+        cals = calendars_for(db, set(seasons))
+        if not cals:
+            return
+        teams = {int(t) for p in cals for g in seasons[p].games for t in (g["home"], g["away"])}
+        api = api_team_ids(db, teams)
+        for p, cal in cals.items():
+            seasons[p].calendar = cal
+            seasons[p].api_of = api
+    except Exception:  # noqa: BLE001 - senza calendario si usa la stima
+        db.rollback()
+
+
+def _in_group(games: list[dict[str, Any]], group: set[int] | None) -> list[dict[str, Any]]:
+    """Solo le gare del girone (piu' gironi separati, 05/12/2026); con un girone solo tutte."""
+    if not group:
+        return games
+    return [g for g in games if int(g["home"]) in group and int(g["away"]) in group]
 
 
 def _previous_season_lengths(db: Session, pairs: set[tuple[int, int]]) -> dict[tuple[int, int], dict[str, int]]:
@@ -495,10 +523,11 @@ def league_tables(db: Session, today_fixture_id: int) -> dict[str, Any] | None:
     pair = (int(loc.league_id), int(loc.season_id))
     season = league_seasons(db, {pair})[pair]
     target = {"id": int(loc.id), "kickoff": match_cutoff(fx.kickoff, loc.kickoff_at)}
-    rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in season.table_games_before(target)]
+    group = season.group_teams(int(loc.home_team_id), target)
+    rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in _in_group(season.table_games_before(target), group)]
     team_ids = {r[0] for r in rows} | {r[1] for r in rows} | {int(loc.home_team_id), int(loc.away_team_id)}
     names = {int(i): n for i, n in db.execute(select(Team.id, Team.name).where(Team.id.in_(team_ids))).all()}
-    zones_row = zones_for(db, {pair}).get(pair)
+    zones_row = zone_of_group(db, zones_for(db, {pair}).get(pair), int(loc.home_team_id))
     penalties = penalties_for(db, zones_row, team_ids)
     total = _table(rows, names, "total", penalties)
     played = [r["played"] for r in total]
@@ -637,8 +666,10 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
         home, away = int(loc.home_team_id), int(loc.away_team_id)
         target = targets[int(f.id)]
         # classifica alla data della gara (dal 18/11/2026; prima era quella di oggi)
-        table_games = season.table_games_before(target)
-        penalties = penalties_for(db, zones.get(pair), {int(g["home"]) for g in table_games} | {int(g["away"]) for g in table_games} | {home, away})
+        group = season.group_teams(home, target)
+        table_games = _in_group(season.table_games_before(target), group)
+        zones_row = zone_of_group(db, zones.get(pair), home)
+        penalties = penalties_for(db, zones_row, {int(g["home"]) for g in table_games} | {int(g["away"]) for g in table_games} | {home, away})
         ranks, complete = standings([(g["home"], g["away"], int(g["gh"]), int(g["ga"])) for g in table_games], penalties)
         games = picked[int(f.id)]
         blocks = {
@@ -686,7 +717,7 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
         season_end = None
         try:
             season_end = _season_end(
-                season, target, f, home, away, remaining, names, zones.get(pair), extra.get("schedule"), {q["key"]: q["quota"] for q in _quotes(f)}, now, penalties
+                season, target, f, home, away, remaining, names, zones_row, extra.get("schedule"), {q["key"]: q["quota"] for q in _quotes(f)}, now, penalties, group
             )
         except Exception:  # noqa: BLE001 - un avviso non deve mai togliere la gara dalla Tabella
             season_end = None
@@ -741,6 +772,8 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
                 "weather": weather_view(weather.get(int(loc.id)), loc.kickoff_at),
                 "close_games": close_games(f.home_team_name or "Casa", f.away_team_name or "Trasferta", extra.get("schedule")),
                 "season_end": season_end,
+                # 05/12/2026 (correttivi, prompt 1): possibile turnover per coppa entro 4 giorni in OGNI giornata
+                "turnover": turnover_alert(f.home_team_name or "Casa", f.away_team_name or "Trasferta", extra.get("schedule")),
                 # 03/12/2026: penalita' in classifica (punti tolti), solo una nota: la gara resta giocabile
                 "penalties": {"home": penalties.get(home), "away": penalties.get(away)} if (penalties.get(home) or penalties.get(away)) else None,
             }
@@ -761,19 +794,23 @@ def _season_end(
     main: dict[str, Any],
     now: datetime,
     penalties: dict[int, int] | None = None,
+    group: set[int] | None = None,
 ) -> dict[str, Any] | None:
-    """Fine campionato e motivazione (modifica 17): solo quando a una delle due squadre restano 8 gare o meno."""
+    """Fine campionato e motivazione (modifica 17): solo quando a una delle due squadre restano 8 gare o meno.
+
+    Dal 05/12/2026 (correttivi di Giovanni, prompt 1): esce anche con il conteggio "circa" (solo etichetta e stato
+    delle squadre, nessun avviso: vedi end_of_season), mai con una pausa invernale davanti; classifica del girone."""
     games = [x["games"] for x in remaining.values() if x and not x.get("phase") and x.get("games") is not None]
     if not games or min(games) > LAST_ROUNDS:
         return None
-    if not all(x.get("exact") for x in remaining.values() if x):
-        return None  # 03/12/2026: con una stima (pausa invernale, calendario incompleto) niente avvisi di fine campionato
-    rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in season.table_games_before(target)]
+    if any(x.get("break_until") for x in remaining.values() if x):
+        return None  # pausa invernale: la stagione non finisce qui
+    rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in _in_group(season.table_games_before(target), group)]
     table = _table(rows, names, "total", penalties)  # motivazione con i punti ufficiali (03/12/2026)
     left: dict[int, int] = {}
     for r in table:
         rem = season.remaining(int(r["team_id"]), target, now=now)
-        if rem is None or rem.get("phase") == "knockout":
+        if rem is None or rem.get("phase") == "knockout" or rem.get("games") is None:
             left = {}
             break
         left[int(r["team_id"])] = int(rem.get("games") or 0)

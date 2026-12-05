@@ -19,6 +19,7 @@ from app.services.analyst.motivation import (
     fasce,
     motivation_alerts,
     team_status,
+    turnover_alert,
 )
 from app.services.analyst.rules import DEFAULT_RULES, clean_rules, rules_version
 from app.services.analyst.signs import (
@@ -206,8 +207,12 @@ def test_close_games_and_turnover_alerts():
         schedule=schedule,
     )
     codes = [x["code"] for x in alerts]
-    assert codes == ["senza_motivazioni", "turnover"]
-    assert alerts[1]["text"] == "⚠ possibile turnover: Palmeiras gioca CONMEBOL Libertadores tra 4 giorni"
+    assert codes == ["senza_motivazioni"]
+    # 05/12/2026 (correttivi, prompt 1): il turnover vale in ogni giornata, anche per una squadra in lotta
+    t = turnover_alert("Chapecoense", "Palmeiras", schedule)
+    assert t["label"] == "⚠ turnover: Palmeiras"
+    assert t["text"] == "⚠ possibile turnover: Palmeiras gioca CONMEBOL Libertadores tra 4 giorni"
+    assert turnover_alert("A", "B", None) is None
     assert close_games("A", "B", {"home": {"last": {"days": 3}, "next": {"days": 4}, "games_7": 1}, "away": None}) is None
 
 
@@ -224,9 +229,13 @@ def test_p27_and_hypothesis_two():
 def test_end_of_season_only_in_the_last_eight_rounds_and_nd_without_zones():
     remaining = {"home": {"games": 26, "exact": False}, "away": {"games": 26, "exact": False}}
     assert end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=remaining, table=_table([10, 9]), left={1: 26, 2: 26}, zones_row=None, country=None, favorite=None, schedule=None) is None
-    # 03/12/2026 (prompt 1): con una stima (calendario incompleto, pausa invernale) niente avvisi
+    # 05/12/2026 (risposte di Giovanni): con il conteggio "circa" solo etichetta e stato, nessun avviso
     near = {"home": {"games": 6, "exact": False}, "away": {"games": 6, "exact": False}}
-    assert end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=near, table=_table([10, 9]), left={1: 6, 2: 6}, zones_row=None, country=None, favorite=None, schedule=None) is None
+    circa = end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=near, table=_table([10, 9]), left={1: 6, 2: 6}, zones_row=None, country=None, favorite=None, schedule=None)
+    assert circa["label"] == "⚑ ultime circa 6 giornate" and circa["alerts"] == [] and circa["exact"] is False
+    last = {"home": {"games": 1, "exact": True, "season_games": 38}, "away": {"games": 1, "exact": True, "season_games": 38}}
+    out = end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=last, table=_table([10, 9]), left={1: 1, 2: 1}, zones_row=None, country=None, favorite=None, schedule=None)
+    assert out["label"] == "⚑ ultima giornata · 38 di 38"
     exact = {"home": {"games": 6, "exact": True}, "away": {"games": 6, "exact": True}}
     out = end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=exact, table=_table([10, 9]), left={1: 6, 2: 6}, zones_row=None, country=None, favorite=None, schedule=None)
     assert out["label"] == "⚑ ultime 6 giornate" and out["text"] == "motivazione n.d."

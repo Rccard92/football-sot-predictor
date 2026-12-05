@@ -245,11 +245,22 @@ def motivation_alerts(
         out.append({"code": "ipotesi_2", "text": "⚠ non giocare 1 né 1X · ipotesi in prova: 2 (storico +8,9%, non provata)"})
     if hs in (STATUS_NONE, STATUS_DECIDED) and as_ in (STATUS_NONE, STATUS_DECIDED):
         out.append({"code": "senza_motivazioni", "text": "⚠ gara senza motivazioni: risultato poco prevedibile, la X rende meno della quota (storico −9,0%)"})
-    for name, st, side in ((home, hs, "home"), (away, as_, "away")):
-        nxt = ((schedule or {}).get(side) or {}).get("next") or {}
-        if st in (STATUS_NONE, STATUS_DECIDED) and nxt and not nxt.get("league_match") and nxt.get("days") is not None and nxt["days"] <= CUP_TURNOVER_DAYS:
-            out.append({"code": "turnover", "text": f"⚠ possibile turnover: {name} gioca {nxt.get('competition') or 'una coppa'} tra {nxt['days']} giorni"})
+    # dal 05/12/2026 il turnover non e' piu' qui: vale in ogni giornata (turnover_alert)
     return out
+
+
+def turnover_alert(home: str, away: str, schedule: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Possibile turnover: la squadra gioca una coppa entro 4 giorni (correttivi del 04/12/2026, prompt 1: in OGNI
+    giornata, non solo nella fase finale del campionato). None se non scatta o se il calendario manca."""
+    names, lines = [], []
+    for name, side in ((home, "home"), (away, "away")):
+        nxt = ((schedule or {}).get(side) or {}).get("next") or {}
+        if nxt and not nxt.get("league_match") and nxt.get("days") is not None and nxt["days"] <= CUP_TURNOVER_DAYS:
+            names.append(name)
+            lines.append(f"{name} gioca {nxt.get('competition') or 'una coppa'} tra {nxt['days']} giorni")
+    if not names:
+        return None
+    return {"code": "turnover", "label": f"⚠ turnover: {' e '.join(names)}", "text": "⚠ possibile turnover: " + " · ".join(lines)}
 
 
 def end_of_season(
@@ -266,21 +277,26 @@ def end_of_season(
     favorite: str | None,
     schedule: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """B + C. None se a nessuna delle due squadre restano 8 gare o meno."""
+    """B + C. None se a nessuna delle due squadre restano 8 gare o meno.
+
+    Dal 05/12/2026 (risposte di Giovanni ai correttivi): con il conteggio "circa" escono solo l'etichetta e lo stato
+    delle squadre, nessun avviso; P27, ipotesi 2, "gara senza motivazioni" e "casa motivata" solo con il conteggio
+    esatto dal calendario ufficiale. Il turnover e' fuori da qui (turnover_alert, in ogni giornata)."""
     rh, ra = (remaining or {}).get("home"), (remaining or {}).get("away")
     games = [x["games"] for x in (rh, ra) if x and not x.get("phase") and x.get("games") is not None]
     if not games or min(games) > LAST_ROUNDS:
         return None
-    # 03/12/2026 (Giovanni, prompt 1): con un numero stimato (calendario incompleto, pausa invernale) niente
-    # "ultime giornate", niente P27 e niente "gara senza motivazioni"
-    if not all(x.get("exact") for x in (rh, ra) if x):
-        return None
     n = (rh or {}).get("games") if rh and rh.get("games") is not None else min(games)
-    exact = bool((rh or {}).get("exact"))
-    label = f"⚑ ultime {n if exact else f'circa {n}'} giornate"
+    exact = all(x.get("exact") for x in (rh, ra) if x)
+    if exact and n == 1 and (rh or {}).get("season_games"):
+        label = f"⚑ ultima giornata · {rh['season_games']} di {rh['season_games']}"
+    elif exact:
+        label = "⚑ ultima giornata" if n == 1 else f"⚑ ultime {n} giornate"
+    else:
+        label = f"⚑ ultime circa {n} giornate"
     zones = fasce((zones_row or {}).get("zones"), len(table)) if (zones_row or {}).get("status") == "ok" and (zones_row or {}).get("teams") == len(table) else None
     if zones is None or not left:
-        return {"code": "fine", "label": label, "text": "motivazione n.d.", "home": None, "away": None, "alerts": []}
+        return {"code": "fine", "label": label, "text": "motivazione n.d.", "home": None, "away": None, "exact": exact, "alerts": []}
     brazil = (country or "").strip().lower() == "brazil"
     desc = (zones_row or {}).get("zones") or {}
     hs = team_status(home_id, table, left, zones, descriptions=desc, wins_tiebreak=brazil)
@@ -292,5 +308,6 @@ def end_of_season(
         "text": text,
         "home": hs,
         "away": as_,
-        "alerts": motivation_alerts(home=home, away=away, home_status=hs, away_status=as_, remaining=remaining, favorite=favorite, schedule=schedule),
+        "exact": exact,
+        "alerts": motivation_alerts(home=home, away=away, home_status=hs, away_status=as_, remaining=remaining, favorite=favorite, schedule=schedule) if exact else [],
     }

@@ -571,6 +571,9 @@ def header_alerts(row: dict[str, Any]) -> list[dict[str, Any]]:
     if end:
         out.append({"code": "fine", "text": f"{end.get('label')} · {end.get('text')}"})
         out += [{"code": a["code"], "text": a["text"]} for a in end.get("alerts") or []]
+    # 05/12/2026 (correttivi, prompt 1): turnover in ogni giornata
+    if row.get("turnover"):
+        out.append({"code": "turnover", "text": row["turnover"]["text"]})
     return out
 
 

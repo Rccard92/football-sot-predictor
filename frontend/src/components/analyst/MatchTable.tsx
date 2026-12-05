@@ -19,7 +19,7 @@ import { getCecchinoTodayDetail, type CecchinoTodayDetailResponse } from '../../
 import { CecchinoTodayKpiPanel } from '../cecchino/CecchinoTodayKpiPanel'
 import { todayCard, todayCardPadding } from '../cecchino/cecchinoTodayStyles'
 import { JournalDialog } from './AddToJournalButton'
-import { ClassPill, ContextSection, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, SaveButton, SignsTable } from './DiarioScheda'
+import { ClassPill, ContextSection, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, PhaseLine, SaveButton, SignsTable } from './DiarioScheda'
 import { C, OUTCOME_FILL } from './diarioFormat'
 
 /** Tabella analisi (bozza di Giovanni, 05/11/2026; grafica rifatta il 05/11): lista compatta delle partite con
@@ -130,17 +130,27 @@ function remainingText(team: string, r: Remaining | null | undefined): string | 
   if (!r) return null
   if (r.phase === 'knockout') return null
   if (r.phase === 'end') return `${team}: stagione regolare finita`
+  // 05/12/2026 (correttivi, prompt 2 e 10): senza calendario e con la giornata oltre la stima, niente numero
+  if (r.games == null) return `${team}: giornate n.d.`
+  if (r.break_until) return `${team}: pausa invernale fino al ${ddmmIso(r.break_until)}`
   if (r.exact) return `${team}: ${r.games === 1 ? 'manca 1 gara' : `mancano ${r.games} gare`}`
   // 03/12/2026 (prompt 1): stima con le giornate della stagione meno quelle giocate
   const detail = r.season_games && r.round ? ` (${r.season_games} giornate − ${r.round - 1} giocate)` : ''
   return `${team}: circa ${r.games} ${r.games === 1 ? 'gara' : 'gare'}${detail}`
 }
 
-/** «giornata X di Y» della squadra di casa (03/12/2026, prompt 1) */
+/** «giornata X di Y» della squadra di casa (03/12/2026, prompt 1); «giornate n.d.» senza calendario (05/12/2026) */
 function roundText(row: MatchTableRow): string | null {
   const r = row.remaining?.home
-  if (!r || r.phase || !r.round || !r.season_games) return null
+  if (!r || r.phase || !r.round) return null
+  if (!r.season_games) return `giornata ${r.round} · giornate n.d.`
   return `giornata ${r.round} di ${r.season_games}${r.exact ? '' : ' (stima)'}`
+}
+
+/** «2026-12-13» -> «13/12» */
+function ddmmIso(iso: string): string {
+  const [, m, d] = iso.split('-')
+  return d && m ? `${d}/${m}` : iso
 }
 
 /** posizione con la penalità: «17ª* −4 pt» (03/12/2026, prompt 4) */
@@ -166,7 +176,7 @@ function penaltyText(p: number): string {
   return p < 0 ? `−${Math.abs(p)}` : `+${p}`
 }
 
-const ESTIMATE_NOTE = 'Stima: gare di campionato per squadra nella stagione precedente meno quelle giocate (nel nostro archivio manca il calendario)'
+const ESTIMATE_NOTE = 'Stima: il calendario ufficiale non copre tutta la stagione (o manca): giornate della stagione precedente meno quelle giocate'
 
 function RemainingInfo({
   homeTeam,
@@ -186,9 +196,9 @@ function RemainingInfo({
   }
   const texts = [remainingText(homeTeam, home), remainingText(awayTeam, away)].filter(Boolean)
   if (!texts.length) return null
-  const estimated = [home, away].some((x) => x && !x.exact && !x.phase)
+  const estimated = [home, away].some((x) => x && !x.exact && !x.phase && x.games != null)
   return (
-    <p className={className} title={estimated ? ESTIMATE_NOTE : 'Dal calendario del campionato'}>
+    <p className={className} title={estimated ? ESTIMATE_NOTE : 'Dal calendario ufficiale del campionato'}>
       Fine campionato · {texts.join(' · ')}
       {estimated ? ' (stima)' : ''}
     </p>
@@ -327,6 +337,7 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
           ) : null}
           {row.moved ? <span className="rounded bg-slate-100 px-1.5 text-[12px] text-slate-600">{movedLabel(row.moved)}</span> : null}
         </span>
+        <PhaseLine row={row} round={roundText(row)} />
       </span>
       <span className="col-start-2 flex flex-col gap-1 2xl:col-start-auto">
         <ListForm row={row} />

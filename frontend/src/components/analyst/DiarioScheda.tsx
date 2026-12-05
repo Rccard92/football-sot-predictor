@@ -119,12 +119,46 @@ export function HeaderTypeLine({ row }: { row: MatchTableRow }) {
   )
 }
 
+/** Fase del campionato nell'elenco (05/12/2026, correttivi prompt 1, 2 e 10): fine campionato o «giornata X di Y»,
+ *  pausa invernale e turnover per coppa entro 4 giorni. */
+export function PhaseLine({ row, round }: { row: MatchTableRow; round: string | null }) {
+  const end = row.season_end
+  const brk = row.remaining?.home?.break_until ?? row.remaining?.away?.break_until
+  const tv = row.turnover
+  if (!end && !round && !brk && !tv) return null
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px]" data-testid="fase-campionato">
+      {end ? (
+        <Pill style={END_PILL} title={end.text}>
+          {end.label}
+        </Pill>
+      ) : round ? (
+        <span className="rounded bg-slate-100 px-1.5 text-slate-600">{round}</span>
+      ) : null}
+      {brk ? <span className="text-slate-500">pausa invernale</span> : null}
+      {tv ? (
+        <Pill style={WARN_PILL} title={tv.text}>
+          {tv.label}
+        </Pill>
+      ) : null}
+    </span>
+  )
+}
+
+const END_PILL = { color: '#9F1D1D', background: '#FDE8E8', borderColor: '#F5B5B5' }
+
 export function HeaderAlerts({ row }: { row: MatchTableRow }) {
   const close = row.close_games
   const end = row.season_end
-  if (!close && !end) return null
+  const tv = row.turnover
+  if (!close && !end && !tv) return null
   return (
     <div className="mt-1.5 space-y-1 text-[12px] text-slate-700">
+      {tv ? (
+        <p>
+          <Pill style={WARN_PILL}>{tv.label}</Pill> <span>{tv.text}</span>
+        </p>
+      ) : null}
       {close ? (
         <p>
           <Pill style={WARN_PILL}>{close.label}</Pill> <span>{close.text}</span>
@@ -836,6 +870,7 @@ const ENTRY_STYLE = {
 function openAlerts(row: MatchTableRow): string[] {
   const out: string[] = []
   if (row.close_games) out.push('gara ravvicinata')
+  if (row.turnover) out.push('turnover')
   for (const a of row.season_end?.alerts ?? []) out.push(a.code === 'p27' || a.code === 'p27_senza' ? 'P27' : a.code.replace('_', ' '))
   if (row.season_end && !(row.season_end.alerts ?? []).length) out.push('fine campionato')
   if (row.goal_form?.alert) out.push('avviso Under')

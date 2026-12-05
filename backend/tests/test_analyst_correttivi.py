@@ -9,6 +9,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql://user:pass@localhost:5432/tes
 
 from app.services.analyst.field_counts import compare, field_counts
 from app.services.analyst.season_calendar import SeasonCalendar, parse_calendar
+from app.services.analyst.zones import parse_standings
 
 START = datetime(2026, 8, 1, 15, 0, tzinfo=timezone.utc)
 
@@ -102,6 +103,14 @@ def test_postponed_game_stays_to_play_and_knockout_has_no_view():
     assert cal.team_view(games[0]["h"], late, "Regular Season - 5")["games"] == 3
     assert cal.team_view(1, late, "Final") is None
     assert not SeasonCalendar([])
+
+
+def test_standings_with_two_groups_keep_the_zones_of_each_group():
+    white = [{"rank": 1, "team": {"id": 1}, "description": "Promotion"}, {"rank": 2, "team": {"id": 2}, "description": None}]
+    red = [{"rank": 1, "team": {"id": 101}, "description": "Promotion"}, {"rank": 2, "team": {"id": 102}, "description": "Relegation"}]
+    status, teams, zones = parse_standings([{"league": {"standings": [white, red]}}])
+    assert status == "groups" and teams is None
+    assert zones["groups"][1] == {"teams": [101, 102], "zones": {"1": "Promotion", "2": "Relegation"}}
 
 
 def test_field_counts_and_compare():

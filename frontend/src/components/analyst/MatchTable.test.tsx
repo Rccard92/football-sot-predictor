@@ -288,6 +288,24 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     expect(within(d).getByText(/circa 28 gare \(42 giornate − 14 giocate\)/)).toBeTruthy()
   })
 
+  it('fase del campionato nell elenco, turnover in ogni giornata, giornate n.d. (correttivi del 04/12/2026)', async () => {
+    const api = await import('../../lib/analystJournalApi')
+    const r = {
+      ...row,
+      turnover: { code: 'turnover', label: '⚠ turnover: Catanzaro', text: '⚠ possibile turnover: Catanzaro gioca Coppa Italia tra 3 giorni' },
+      remaining: { home: { games: null, exact: false, season_games: null, round: 18 }, away: { games: null, exact: false, season_games: null, round: 18 } },
+    }
+    vi.mocked(api.getMatchTable).mockResolvedValueOnce({ ...response, rows: [r] })
+    render(<MatchTable />)
+    await screen.findAllByText('Juve Stabia')
+    const phase = screen.getByTestId('fase-campionato')
+    expect(within(phase).getByText('giornata 18 · giornate n.d.')).toBeTruthy()
+    expect(within(phase).getByText('⚠ turnover: Catanzaro')).toBeTruthy()
+    const d = screen.getByRole('heading', { level: 2 }).closest('aside')!
+    expect(within(d).getByText(/possibile turnover: Catanzaro gioca Coppa Italia/)).toBeTruthy()
+    expect(within(d).queryByText(/stagione regolare finita/)).toBeNull()
+  })
+
   it('classifica e giorno dopo restano', async () => {
     const api = await import('../../lib/analystJournalApi')
     render(<MatchTable />)
