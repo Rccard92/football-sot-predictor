@@ -65,3 +65,27 @@ def test_verdict_follows_rules_and_explains_empty():
     out = v.verdict(legs, has_odds=True)
     assert [x["stat"] for x in out["advised"]] == ["sot"] and out["reason"] is None
     assert v.verdict([], has_odds=False)["reason"].startswith("Quote")
+
+
+def test_best_line_takes_most_demanding_line_above_threshold():
+    from app.services.cecchino_v5.playable import best_line, line_table
+
+    direction, line, _p, p_cal = best_line("sot", "away", 7.24)  # Inter a Frosinone, 05/12/2026
+    assert p_cal >= 0.70
+    assert direction == "over"
+    # la linea successiva nello stesso verso scende sotto il 70%
+    assert line_table("sot", "away", 7.24, [line + 1.0])[(line + 1.0, "over")][1] < 0.70
+
+
+def test_probable_lines_shown_with_min_quota_and_explained():
+    from app.services.cecchino_v5.playable import ProbLine
+
+    lines = [
+        ProbLine("sot", "away", "STAT:sot:away:over:5.5", 5.5, "over", 7.24, 0.70, 0.75),
+        ProbLine("shots", "away", "STAT:shots:away:over:16.5", 16.5, "over", 20.3, 0.71, 0.72),
+    ]
+    block = v.probable_block(lines, "Frosinone", "Inter")
+    assert block[0]["min_quota"] == pytest.approx(1.40, abs=0.01)
+    assert "Inter" in block[0]["label"]
+    out = v.verdict([], has_odds=True, probable=block)
+    assert out["advised"] == [] and out["probable"] == block and "bookmaker" in out["reason"]

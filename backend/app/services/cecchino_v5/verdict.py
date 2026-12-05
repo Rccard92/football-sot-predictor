@@ -26,6 +26,7 @@ from app.services.cecchino_v5.constants import (
     COMBO_GIOC_MIN_P,
     COMBO_GIOC_STATS,
     MIN_EDGE,
+    PROB_MAX,
     VERDICT_MAX,
     VERDICT_STATS,
 )
@@ -172,7 +173,26 @@ def best_combo(legs: list[VLeg]) -> dict[str, Any] | None:
     }
 
 
-def verdict(legs: list[VLeg], *, has_odds: bool) -> dict[str, Any]:
+def probable_block(lines: list[Any], home: str, away: str) -> list[dict[str, Any]]:
+    """Linee probabili senza quota del book (playable.ProbLine), le piu' probabili, al massimo PROB_MAX."""
+    return [
+        {
+            "stat": x.stat,
+            "side": x.side,
+            "direction": x.direction,
+            "line": x.line,
+            "market_key": x.market_key,
+            "label": market_label(x.market_key, home, away),
+            "probability": x.p_cal,
+            "expected": x.expected,
+            "min_quota": x.min_quota,
+        }
+        for x in lines[:PROB_MAX]
+    ]
+
+
+def verdict(legs: list[VLeg], *, has_odds: bool, probable: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    probable = probable or []
     advised = []
     for leg in legs:
         rule = VERDICT_STATS.get(leg.stat)
@@ -181,6 +201,8 @@ def verdict(legs: list[VLeg], *, has_odds: bool) -> dict[str, Any]:
     advised.sort(key=lambda leg: (leg.p, leg.quota), reverse=True)
     if advised:
         reason = None
+    elif probable:
+        reason = "Nessuna linea quotata da Bet365 o Betfair passa la regola: sotto le linee probabili da cercare sul tuo bookmaker."
     elif not has_odds:
         reason = "Quote del book non ancora disponibili per questa partita."
     else:
@@ -188,6 +210,7 @@ def verdict(legs: list[VLeg], *, has_odds: bool) -> dict[str, Any]:
     return {
         "advised": [leg.as_dict() for leg in advised[:VERDICT_MAX]],
         "reason": reason,
+        "probable": probable,
         "combo": best_combo(legs),
         "rules": {"stats": VERDICT_STATS, "combo_min_p": COMBO_GIOC_MIN_P, "combo_stats": sorted(COMBO_GIOC_STATS)},
     }

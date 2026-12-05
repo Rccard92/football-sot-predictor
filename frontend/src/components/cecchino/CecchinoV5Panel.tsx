@@ -10,6 +10,7 @@ import {
   type V5FixtureView,
   type V5SpecialistView,
   type V5Status,
+  type V5ProbableLine,
   type V5Verdict,
 } from '../../lib/cecchinoV5Api'
 import {
@@ -415,7 +416,36 @@ function SealedPlays({ plays, labels }: { plays: V5FixturePlay[]; labels: Record
 }
 
 /** Il verdetto in cima: cosa giocare, senza muro di numeri (richiesta del 05/12/2026). */
+function ProbableLines({ lines, withTitle }: { lines: V5ProbableLine[]; withTitle: boolean }) {
+  return (
+    <div className={withTitle ? 'mt-4' : ''} data-testid="v5-probable">
+      {withTitle ? (
+        <div className='mb-1 text-[13px] font-medium uppercase tracking-wide text-slate-500'>Da cercare sul tuo bookmaker</div>
+      ) : (
+        <p className="mb-1 text-[15px] font-semibold text-slate-800">Linee probabili da cercare sul tuo bookmaker</p>
+      )}
+      <ul className="divide-y divide-slate-100">
+        {lines.map((x) => (
+          <li key={x.market_key} className="flex items-center gap-3 py-2.5 last:pb-0">
+            <div className="min-w-0 flex-1">
+              <div className="text-[15px] font-semibold leading-snug text-slate-900">{x.label}</div>
+              <div className={LABEL}>
+                probabilità <b className="text-slate-800">{pct(x.probability)}</b> · Bet365 e Betfair non la quotano
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <div className="text-xl font-semibold tabular-nums text-slate-900">≥ {num(x.min_quota)}</div>
+              <div className="text-[11px] text-slate-500">quota minima</div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function VerdictHero({ v }: { v: V5Verdict }) {
+  const probable = v.probable ?? []
   return (
     <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-verdict">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -445,12 +475,14 @@ function VerdictHero({ v }: { v: V5Verdict }) {
             </li>
           ))}
         </ul>
-      ) : (
+      ) : probable.length ? null : (
         <div>
           <p className="text-[15px] font-semibold text-slate-800">Nessuna giocata consigliata per questa partita</p>
           {v.reason ? <p className={`${LABEL} mt-0.5`}>{v.reason}</p> : null}
         </div>
       )}
+
+      {probable.length ? <ProbableLines lines={probable} withTitle={v.advised.length > 0} /> : null}
 
       {v.combo ? (
         <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -481,7 +513,8 @@ function VerdictHero({ v }: { v: V5Verdict }) {
 
       <p className="mt-3 text-[12px] leading-snug text-slate-400">
         Consigliate: tiri e tiri in porta; angoli solo con valore; cartellini esclusi finché non si chiarisce perché perdono.
-        Quota della combo = prodotto delle singole (il book può pagare meno).
+        Linee probabili: giocale solo se la quota del tuo bookmaker è almeno la quota minima. Quota della combo = prodotto
+        delle singole (il book può pagare meno).
       </p>
     </section>
   )

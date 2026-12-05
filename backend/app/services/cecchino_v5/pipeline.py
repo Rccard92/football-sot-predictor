@@ -36,6 +36,9 @@ from app.services.cecchino_v5.constants import (
     LEAGUE_LEADS,
     LEAGUE_LEADS_FROM,
     MIN_EDGE,
+    PLAYABLE_SIDES,
+    PLAYABLE_STATS,
+    PROB_MAX,
     STAT_MAX_PER_DAY,
     STAT_MAX_QUOTA,
     STAT_MIN_QUOTA,
@@ -362,6 +365,7 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
         # linee giocabili (docs/v5/esami/FASE2_FORZA_DINAMICA_RISULTATO.md): prima la probabilita', valore come bollino
         _place_playable(db, fixtures, odds, hist, taken, report, now)
         report.created[COMBO_GIOC_KEY] = _place_combo_gioc(db, fixtures, odds, hist, taken, now)
+        _place_probable(db, fixtures, odds, hist, taken, report, now)
 
     best_valore: list[Candidate] = []
     for f in fixtures:
@@ -411,6 +415,33 @@ def _place_playable(db: Session, fixtures, odds, hist: History, taken, report: V
             c = Candidate(f, p.market_key, p.expected, p.p_cal, p.p_cal, p.quota, p.bookmaker_id, p.taken_at)
             legs = {"kind": "giocabile", "p_model": p.p_model, "valore": p.valore, "side": p.side, "line": p.line, "direction": p.direction}
             _insert(db, key, STATUS_PLAYABLE, c, now, legs)
+            taken.add((key, f.id))
+            report.created[key] = report.created.get(key, 0) + 1
+
+
+def prob_key(stat: str, side: str) -> str:
+    return f"prob_{PLAYABLE_STATS[stat][0]}_{PLAYABLE_SIDES[side]}"
+
+
+def _place_probable(db: Session, fixtures, odds, hist: History, taken, report: V5Report, now: datetime) -> None:
+    """Linee probabili senza quota del book (quelle mostrate nel verdetto): una volta sola per partita, le prime
+    PROB_MAX. Quota = quota minima (1,05 / probabilita'), bookmaker -1: si misura quanto vincono, non il profitto."""
+    from app.services.cecchino_v5.playable import probable_lines
+
+    done_fixtures = {fid for key, fid in taken if key.startswith("prob_")}
+    for f in fixtures:
+        if f.id in done_fixtures:
+            continue
+        try:
+            lines = probable_lines(hist, f, odds.get(f.id, {}))[:PROB_MAX]
+        except Exception as exc:  # noqa: BLE001 - una partita sbagliata non ferma la lista
+            report.errors.append(f"linee probabili {f.id}: {exc.__class__.__name__}: {exc}"[:300])
+            continue
+        for x in lines:
+            key = prob_key(x.stat, x.side)
+            c = Candidate(f, x.market_key, x.expected, x.p_cal, x.p_cal, x.min_quota, -1, None)
+            legs = {"kind": "linea_probabile", "p_model": x.p_model, "side": x.side, "line": x.line, "direction": x.direction, "min_quota": x.min_quota}
+            _insert(db, key, STATUS_OBSERVATION, c, now, legs)
             taken.add((key, f.id))
             report.created[key] = report.created.get(key, 0) + 1
 
@@ -618,7 +649,8 @@ def settle_plays(db: Session, *, now: datetime | None = None) -> int:
         if outcome is None:
             continue
         play.result = outcome
-        play.profit_units = profit_units(outcome, play.quota)
+        # bookmaker -1 = senza quota del book (linee probabili): si misura la vittoria, non il profitto
+        play.profit_units = profit_units(outcome, play.quota) if play.bookmaker_id >= 0 else None
         play.settled_at = now
         done += 1
     db.commit()

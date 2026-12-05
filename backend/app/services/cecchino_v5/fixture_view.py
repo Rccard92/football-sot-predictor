@@ -180,13 +180,14 @@ DYNAMIC_LINES = 5  # linee vicine all'attesa mostrate per mercato, oltre alla gi
 
 def _verdict_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str, Any]:
     """Cosa giocare, in poche righe: giocabili consigliate dalla regola del verdetto e la combo delle giocabili."""
-    from app.services.cecchino_v5.playable import picks_for_fixture
-    from app.services.cecchino_v5.verdict import legs_from_picks, verdict
+    from app.services.cecchino_v5.playable import picks_for_fixture, probable_lines
+    from app.services.cecchino_v5.verdict import legs_from_picks, probable_block, verdict
 
     if not f.home_team_history or not f.away_team_history:
         return {"advised": [], "combo": None, "reason": "Squadre non collegate allo storico: la V5 non puo' stimare."}
     picks = picks_for_fixture(hist, f, books)
-    return verdict(legs_from_picks(picks, f.home_team, f.away_team), has_odds=bool(books))
+    probable = probable_block(probable_lines(hist, f, books), f.home_team, f.away_team)
+    return verdict(legs_from_picks(picks, f.home_team, f.away_team), has_odds=bool(books), probable=probable)
 
 
 def _exam_hit(stat: str) -> dict[str, Any] | None:
