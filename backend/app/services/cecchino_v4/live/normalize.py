@@ -273,6 +273,15 @@ def normalize_players(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "minutes": _int(games.get("minutes")) or 0,
                     "started": not bool(games.get("substitute", True)),
                     "rating": _float(games.get("rating")),
+                    # V5 fase 2: stessa risposta, prima scartate
+                    "shots_total": _int((stats.get("shots") or {}).get("total")),
+                    "shots_on": _int((stats.get("shots") or {}).get("on")),
+                    "fouls_committed": _int((stats.get("fouls") or {}).get("committed")),
+                    "fouls_drawn": _int((stats.get("fouls") or {}).get("drawn")),
+                    "yellow": _int((stats.get("cards") or {}).get("yellow")),
+                    "red": _int((stats.get("cards") or {}).get("red")),
+                    "passes_key": _int((stats.get("passes") or {}).get("key")),
+                    "dribbles_success": _int((stats.get("dribbles") or {}).get("success")),
                 }
             )
     return out

@@ -111,3 +111,11 @@ def get_stat_v2_exam(start: bool = Query(default=False)) -> JSONResponse:
     from app.services.cecchino_v5.stat_v2_exam import exam_state
 
     return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
+
+
+@router.get("/v5/fase2-exam")
+def get_fase2_exam(start: bool = Query(default=False)) -> JSONResponse:
+    """Esame V5 fase 2 (docs/v5/esami/FASE2_FORZA_DINAMICA_PREREGISTRAZIONE.md): `start=true` lo avvia in sottofondo."""
+    from app.services.cecchino_v5.fase2_exam import exam_state
+
+    return JSONResponse(content=jsonable_encoder(exam_state(start=start)))

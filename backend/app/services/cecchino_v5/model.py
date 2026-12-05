@@ -147,6 +147,8 @@ class History:
     matches: list[HistMatch]
     indexes: dict[str, StatIndex]
     goals_index: StatIndex
+    # forza dinamica per statistica (V5 fase 2): se presente sostituisce la media delle ultime 30 partite
+    dynamic: dict[str, Any] = field(default_factory=dict)
 
 
 def _f(v: Any) -> float | None:
@@ -329,8 +331,13 @@ def expected_counts(
     mh, ma, n_league = means
     if n_league < LEAGUE_MIN_MATCHES or mh <= 0 or ma <= 0:
         return None
-    att_h, def_h, _ = _strength(idx.team_entries.get(home, []), day, spec.k)
-    att_a, def_a, _ = _strength(idx.team_entries.get(away, []), day, spec.k)
+    dyn = history.dynamic.get(spec.stat)
+    if dyn is not None:
+        att_h, def_h, _ = dyn.strength(home, day)
+        att_a, def_a, _ = dyn.strength(away, day)
+    else:
+        att_h, def_h, _ = _strength(idx.team_entries.get(home, []), day, spec.k)
+        att_a, def_a, _ = _strength(idx.team_entries.get(away, []), day, spec.k)
     lh = mh * att_h * def_a
     la = ma * att_a * def_h
     if spec.gamma and lambda_home and lambda_away and lambda_home > 0 and lambda_away > 0:
