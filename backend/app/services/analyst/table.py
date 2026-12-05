@@ -48,6 +48,7 @@ from app.models.season import Season
 from app.services.analyst.form import (
     LeagueSeason,
     goal_form,
+    phase_group_of,
     ppg_level,
     pt_form,
     season_lengths,
@@ -55,6 +56,7 @@ from app.services.analyst.form import (
     strength,
     strength_ppg,
 )
+from app.services.analyst.formats import format_of, is_top_division, phase_group_zones
 from app.services.analyst.leagues import league_admitted
 from app.services.analyst.motivation import LAST_ROUNDS, close_games, end_of_season, turnover_alert
 from app.services.analyst.table_extras import compute_extras
@@ -62,6 +64,7 @@ from app.services.analyst.weather import weather_for, weather_view
 from app.services.analyst.zones import penalties_for, zone_of_group, zones_for
 from app.services.analyst.journal import MARKETS, odds_read_at
 from app.services.analyst.rules import match_type, match_type_reason
+from app.services.reserve_teams import reserve_in
 
 MIN_GAMES = 3
 MAX_GAMES = 5
@@ -440,7 +443,8 @@ def _reliability(
     # 05/12/2026 (correttivi, prompt 3): la seconda lettura prevista e' passata da piu' di 10 minuti e non c'e'
     sr = second_read or {}
     if sr.get("planned") and not sr.get("done") and sr.get("due") and now and kickoff and sr["due"] + SECOND_READ_LATE < now < kickoff:
-        yellow.append("2ª lettura mancante")
+        # 05/12/2026 sera (prompt D): con l'ora prevista, «2ª lettura mancante (prevista 17:15)»
+        yellow.append(f"2ª lettura mancante (prevista {_aware(sr['due']).astimezone(_ROME).strftime('%H:%M')})")
     if not all((c or {}).get("available") for c in cards.values()):
         yellow.append("Ammonizioni mancanti")
     if lineups_known is False:
@@ -518,12 +522,8 @@ def _table(rows: list[tuple[int, int, int, int]], names: dict[int, str], side: s
 
 
 def _second_read_planned(rules: dict[str, Any], f: CecchinoTodayFixture) -> bool:
-    from app.services.analyst.odds_reads import has_sign_in_range
-
-    try:
-        return bool(has_sign_in_range(rules, f))
-    except Exception:  # noqa: BLE001
-        return False
+    """05/12/2026 sera (Giovanni, risposta 2): la seconda lettura e' prevista per tutte le gare del Diario."""
+    return True
 
 
 def league_tables(db: Session, today_fixture_id: int) -> dict[str, Any] | None:
@@ -540,6 +540,7 @@ def league_tables(db: Session, today_fixture_id: int) -> dict[str, Any] | None:
     pair = (int(loc.league_id), int(loc.season_id))
     season = league_seasons(db, {pair})[pair]
     target = {"id": int(loc.id), "kickoff": match_cutoff(fx.kickoff, loc.kickoff_at)}
+    season.format = format_of(fx.country_name, fx.league_name)
     group = season.group_teams(int(loc.home_team_id), target)
     rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in _in_group(season.table_games_before(target), group)]
     team_ids = {r[0] for r in rows} | {r[1] for r in rows} | {int(loc.home_team_id), int(loc.away_team_id)}
@@ -616,7 +617,8 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
         .order_by(CecchinoTodayFixture.kickoff.asc().nulls_last(), CecchinoTodayFixture.id.asc())
     ).scalars().all()
     # dal 18/11/2026: solo i campionati ammessi (campionati_ammessi.txt, decisione di Giovanni)
-    fixtures = [f for f in fixtures if league_admitted(f.country_name, f.league_name)]
+    # 05/12/2026 sera (prompt L, AbbaPadre): le gare con una squadra riserva escono dal Diario come i campionati esclusi
+    fixtures = [f for f in fixtures if league_admitted(f.country_name, f.league_name) and not reserve_in(f.home_team_name, f.away_team_name)]
     if not fixtures:
         return []
     locals_ = {
@@ -733,6 +735,8 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
                 if r is not None:
                     for k in ("home", "opponent_rank", "level", "ft", "ht", "ft_outcome"):
                         h[k] = r.get(k)
+        # 05/12/2026 sera (prompt A, B, C, H): formato del campionato dalla tabella dei formati
+        season.format = format_of(f.country_name, f.league_name)
         remaining = {"home": season.remaining(home, target, now=now), "away": season.remaining(away, target, now=now)}
         season_end = None
         try:
@@ -835,20 +839,49 @@ def _season_end(
 
     Dal 05/12/2026 (correttivi di Giovanni, prompt 1): esce anche con il conteggio "circa" (solo etichetta e stato
     delle squadre, nessun avviso: vedi end_of_season), mai con una pausa invernale davanti; classifica del girone."""
+    ko = next((x for x in remaining.values() if x and x.get("phase") == "knockout"), None)
+    if ko is not None:
+        # 05/12/2026 sera (prompt I): fasi finali e playoff mai vuote
+        return {
+            "code": "fase_finale",
+            "label": ko.get("text") or "fase finale (playoff)",
+            "text": "gara a eliminazione: entrambe motivate" + (f" · formato: {ko['format']}" if ko.get("format") else ""),
+            "home": None,
+            "away": None,
+            "exact": True,
+            "alerts": [],
+        }
     games = [x["games"] for x in remaining.values() if x and not x.get("phase") and x.get("games") is not None]
     if not games or min(games) > LAST_ROUNDS:
         return None
     if any(x.get("break_until") for x in remaining.values() if x):
         return None  # pausa invernale: la stagione non finisce qui
-    rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in _in_group(season.table_games_before(target), group)]
-    table = _table(rows, names, "total", penalties)  # motivazione con i punti ufficiali (03/12/2026)
-    left: dict[int, int] = {}
-    for r in table:
-        rem = season.remaining(int(r["team_id"]), target, now=now)
-        if rem is None or rem.get("phase") == "knockout" or rem.get("games") is None:
-            left = {}
-            break
-        left[int(r["team_id"])] = int(rem.get("games") or 0)
+    fmt = season.format
+    phase = phase_group_of(season._round_of.get(int(target["id"])))
+    if phase:
+        # 05/12/2026 sera (prompt A): gruppi della seconda fase (Corea, Ecuador, quadrangolari della Colombia):
+        # classifica del gruppo, punti portati dalla prima fase o da zero secondo la tabella dei formati
+        members = season.phase_members(home, phase)
+        if fmt is not None and fmt.punti_fase == "da_zero":
+            src = season.phase_games_before(phase, target)
+        else:
+            src = season.table_games_before(target)
+        rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in src if int(g["home"]) in members or int(g["away"]) in members]
+        full = [r for r in _table(rows, names, "total", penalties) if int(r["team_id"]) in members]
+        have = {int(r["team_id"]) for r in full}
+        full += [{"team_id": t, "team": names.get(t), "points": 0, "won": 0, "gf": 0, "ga": 0} for t in members - have]
+        table = [{**r, "rank": i + 1} for i, r in enumerate(full)]
+        left = {t: season.phase_left(t, phase, target) for t in members}
+    else:
+        rows = [(int(g["home"]), int(g["away"]), int(g["gh"]), int(g["ga"])) for g in _in_group(season.table_games_before(target), group)]
+        table = _table(rows, names, "total", penalties)  # motivazione con i punti ufficiali (03/12/2026)
+        left = {}
+        for r in table:
+            rem = season.remaining(int(r["team_id"]), target, now=now)
+            if rem is None or rem.get("phase") == "knockout" or rem.get("games") is None:
+                left = {}
+                break
+            left[int(r["team_id"])] = int(rem.get("games") or 0)
     h, a = main.get("HOME"), main.get("AWAY")
     favorite = ("home" if h < a else "away" if a < h else None) if h and a else None
     return end_of_season(
@@ -863,6 +896,10 @@ def _season_end(
         country=f.country_name,
         favorite=favorite,
         schedule=schedule,
+        fmt=fmt,
+        top=is_top_division(f.country_name, f.league_name),
+        phase=phase,
+        phase_zone=phase_group_zones(fmt, phase),
     )
 
 

@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.services.reserve_teams import reserve_in
 from app.models.cecchino_v4 import CecchinoV4Fixture, CecchinoV4OddsSnapshot, CecchinoV4PlayerMinutes, CecchinoV4Prediction
 from app.models.cecchino_v5 import CecchinoV5Play
 from app.services.analyst.novig import clv_novig, novig_prob, opposite_key
@@ -717,6 +718,9 @@ def plays_for_day(db: Session, day: date) -> list[dict[str, Any]]:
     ).all()
     out = []
     for p, f in rows:
+        # 05/12/2026 sera (prompt L, AbbaPadre): le gare con una squadra riserva escono dal V5
+        if reserve_in(f.home_team, f.away_team):
+            continue
         out.append(
             {
                 "id": p.id,

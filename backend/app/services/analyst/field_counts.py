@@ -51,7 +51,9 @@ def field_counts(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, An
     for r in rows:
         c["gare"] += 1
         se = r.get("season_end")
-        if se:
+        if se and se.get("code") == "fase_finale":
+            c["fase_finale"] += 1  # 05/12/2026 sera (prompt I): fasi finali e playoff, contate a parte
+        elif se:
             c["fine_campionato"] += 1
             for side in ("home", "away"):
                 if se.get(side):

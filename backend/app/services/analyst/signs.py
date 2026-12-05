@@ -67,6 +67,11 @@ def used_quotes(quotes: list[dict[str, Any]], odds_move: dict[str, Any] | None, 
     later: dict[str, dict[str, Any]] = {}
     if (odds_move or {}).get("status") == "ok":
         later = {str(m.get("key")): m for m in (odds_move or {}).get("markets") or [] if m.get("later_quota")}
+        # 05/12/2026 sera (prompt F): la seconda lettura vale per tutti i 19 segni. Prima si usavano solo i 9 mercati del
+        # movimento e doppie chance, Over PT 0,5, 1 PT... restavano sulla quota delle 6 con la scritta «sulla quota delle 17:54».
+        for key, value in ((odds_move or {}).get("quotes") or {}).items():
+            if value and str(key) not in later:
+                later[str(key)] = {"key": str(key), "later_quota": value}
     read_at = (odds_move or {}).get("read_at")
     out: dict[str, dict[str, Any]] = {}
     for q in quotes:
@@ -149,6 +154,11 @@ def sign_state(
         blocked.append({"code": "segno_da_evitare", "rule": "sito", "text": "segno da evitare", "short": "evitare"})
     more, notes = _block_reasons(rules, key, q, qc, home_block, codes)
     blocked += more
+    # 05/12/2026 sera (prompt M): Under 2,5 in equilibrio aperto, solo un avviso giallo (resta giocabile se e' nelle regole)
+    from app.services.analyst.rules import OPEN_BALANCE, OPEN_BALANCE_UNDER_NOTE
+
+    if key == "UNDER_2_5" and match_type == OPEN_BALANCE:
+        notes.append(dict(OPEN_BALANCE_UNDER_NOTE))
     pct = float(rules.get("anomaly_pct", 30))
     if value is not None and value > pct / 100:
         n = half_up(value * 100)
@@ -197,6 +207,10 @@ def evaluate_row(rules: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
                 **st,
             }
         )
+    # 05/12/2026 sera (prompt E): copertura possibile sul segno largo fuori solo per la quota minima
+    from app.services.analyst.report_extras import sign_coverage
+
+    sign_coverage(signs)
     second = row.get("odds_move") or {}
     t75 = second.get("status") == "ok"
     return {

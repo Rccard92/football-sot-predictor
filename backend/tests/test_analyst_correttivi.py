@@ -149,7 +149,7 @@ def test_reliability_uses_latest_read_and_flags_missing_second_read():
     assert fresh["level"] == "green"
     due = ko - SECOND_READ_BEFORE
     late = _reliability(**base, odds_at=ko - timedelta(hours=3), second_read={"planned": True, "done": False, "due": due}, now=due + timedelta(minutes=11))
-    assert "2ª lettura mancante" in late["yellow"]
+    assert any(y.startswith("2ª lettura mancante (prevista ") for y in late["yellow"])
     on_time = _reliability(**base, odds_at=ko - timedelta(hours=3), second_read={"planned": True, "done": False, "due": due}, now=due + timedelta(minutes=9))
     assert on_time["level"] == "green"
     not_planned = _reliability(**base, odds_at=ko - timedelta(hours=3), second_read={"planned": False, "done": False, "due": due}, now=due + timedelta(minutes=30))
@@ -157,22 +157,23 @@ def test_reliability_uses_latest_read_and_flags_missing_second_read():
     done = _reliability(**base, odds_at=ko - timedelta(minutes=70), second_read={"planned": True, "done": True, "due": due}, now=due + timedelta(minutes=30))
     assert done["level"] == "green"
     after_ko = _reliability(**base, odds_at=ko - timedelta(hours=3), second_read={"planned": True, "done": False, "due": due}, now=ko + timedelta(minutes=5))
-    assert "2ª lettura mancante" not in after_ko["yellow"]
+    assert not any(y.startswith("2ª lettura mancante") for y in after_ko["yellow"])
 
 
 def test_coverage_only_when_the_narrow_sign_was_inside_every_rule():
-    # prompt 4: PAU-Nantes 1X oltre il massimo con l'1 fuori fascia non e' copertura; Under stretto in squilibrio nemmeno
+    # prompt 4 del 04/12, regola corretta dal CF il 05/12/2026 sera (prompt E): sul segno stretto conta SOLO book >=
+    # quota Cecchino nella stessa lettura; le fasce e il tipo partita del segno stretto non contano piu'
     from app.services.analyst.report_extras import narrow_inside
     from app.services.analyst.rules import DEFAULT_RULES
 
     rules = {**DEFAULT_RULES, "markets": {"HOME": {"min": 1.5, "max": 2.5}, "DRAW": {"min": 2.8, "max": 3.8}, "UNDER_2_5": {"min": 1.6}}}
-    kpi = {"HOME": {"quota_book": 2.70, "quota_cecchino": 2.40}, "DRAW": {"quota_book": 3.40, "quota_cecchino": 3.60}}
-    assert narrow_inside(rules, "ONE_X", kpi, {}, None) is False  # 1 oltre 2,50, X sotto il Cecchino
-    assert narrow_inside(rules, "ONE_X", {**kpi, "HOME": {"quota_book": 2.10, "quota_cecchino": 2.00}}, {}, None) is True
+    kpi = {"HOME": {"quota_book": 2.30, "quota_cecchino": 2.40}, "DRAW": {"quota_book": 3.40, "quota_cecchino": 3.60}}
+    assert narrow_inside(rules, "ONE_X", kpi, {}, None) is False  # 1 e X sotto il Cecchino
+    assert narrow_inside(rules, "ONE_X", {**kpi, "HOME": {"quota_book": 2.70, "quota_cecchino": 2.40}}, {}, None) is True
     under = {"UNDER_2_5": {"quota_book": 1.80, "quota_cecchino": 1.70}}
     assert narrow_inside(rules, "UNDER_3_5", under, {}, None) is True
-    assert narrow_inside(rules, "UNDER_3_5", under, {}, "Squilibrio") is False
-    assert narrow_inside(None, "UNDER_3_5", under, {}, "Squilibrio") is True  # senza regole: solo book >= Cecchino
+    assert narrow_inside(rules, "UNDER_3_5", under, {}, "Squilibrio") is True  # lo squilibrio blocca il segno LARGO, non lo stretto
+    assert narrow_inside(None, "UNDER_3_5", under, {"UNDER_2_5": 1.65}, None) is False  # stessa lettura: la seconda
 
 
 def test_probability_bands_add_up_to_settled_plays():
@@ -220,11 +221,11 @@ def test_group_summary_has_the_clv():
 
 
 def test_match_without_type_is_not_classified_with_the_reason():
-    # prompt 7: FC Thun-FC Luzern 2,45 · 4,00 · 2,45
+    # prompt 7: FC Thun-FC Luzern 2,45 · 4,00 · 2,45; dal 05/12/2026 sera (prompt M) e' "Equilibrio aperto"
     from app.services.analyst.rules import match_type, match_type_reason
 
-    assert match_type(2.45, 4.00, 2.45) is None
-    assert match_type_reason(2.45, 4.00, 2.45) == "1 e 2 uguali (2,45), X sopra 3,60: nessuna regola del tipo partita la copre"
+    assert match_type(2.45, 4.00, 2.45) == "Equilibrio aperto"
+    assert match_type_reason(2.45, 4.00, 2.45) is None
     assert match_type_reason(2.0, 3.4, 3.6) is None
     assert match_type_reason(None, 3.4, 3.6) == "quote 1X2 n.d."
 

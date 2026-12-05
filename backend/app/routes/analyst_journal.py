@@ -14,7 +14,7 @@ import io
 from datetime import date, datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -298,7 +298,8 @@ def match_table(
     base = filter_rows(rows, now=now, upcoming_only=upcoming, country=None, league=None, query=None)
     countries = sorted({r["country"] for r in base if r["country"]})
     leagues = sorted({r["league"] for r in base if r["league"] and (not country or r["country"] == country)})
-    match_types = sorted({r["match_type"] for r in base if r.get("match_type")})
+    # 05/12/2026 sera (prompt M): nel filtro tutti i tipi partita (Equilibrio aperto compreso), poi quelli in piu'
+    match_types = [*MATCH_TYPES, *sorted({r["match_type"] for r in base if r.get("match_type")} - set(MATCH_TYPES))]
     picked = filter_rows(rows, now=now, upcoming_only=upcoming, country=country, league=league, query=q)
     evaluations = {r["today_fixture_id"]: evaluate_row(rules, r) for r in picked}
     if match_type:
@@ -325,8 +326,8 @@ def match_table(
             if me is not None and e.user_id == me
         ]
         r["others_played"] = sum(1 for e in plays if e.user_id != me)
-        r["expected_goals"] = expected.get(r["today_fixture_id"])
         r["evaluation"] = evaluations[r["today_fixture_id"]]
+        r["expected_goals"] = expected.get(r["today_fixture_id"]) or _expected_from_probs(r["evaluation"])
         # colori delle quote con le regole di acquisto di oggi (07/11/2026)
         r["quotes"] = [
             {
@@ -375,6 +376,18 @@ def match_table(
             "threshold": int(rules.get("advice_day", 3)),
         },
     }
+
+
+def _expected_from_probs(evaluation: dict[str, Any] | None) -> dict[str, Any]:
+    """Prompt J (05/12/2026 sera): senza la lettura V3 i gol attesi si stimano dalle probabilita' Under/Over del
+    Cecchino (Poisson), con l'etichetta «stimati dalle probabilità»; se non si puo', n.d. con il motivo."""
+    from app.services.analyst.report_extras import XG_ESTIMATED, XG_MISSING, expected_goals_from_probs
+
+    probs = {str(s.get("key")): s.get("prob_cecchino") for s in ((evaluation or {}).get("signs") or [])}
+    total = expected_goals_from_probs(probs)
+    if total is None:
+        return {"total": None, "home": None, "away": None, "source": None, "note": XG_MISSING}
+    return {"total": total, "home": None, "away": None, "source": "probabilita", "note": XG_ESTIMATED}
 
 
 def _expected_goals(db: Session, today_fixture_ids: list[int]) -> dict[int, dict[str, Any]]:
@@ -569,7 +582,7 @@ def header_alerts(row: dict[str, Any]) -> list[dict[str, Any]]:
         out.append({"code": "ravvicinata", "text": f"{row['close_games']['label']} · {row['close_games']['text']}"})
     end = row.get("season_end") or {}
     if end:
-        out.append({"code": "fine", "text": f"{end.get('label')} · {end.get('text')}"})
+        out.append({"code": end.get("code") or "fine", "text": f"{end.get('label')} · {end.get('text')}"})
         out += [{"code": a["code"], "text": a["text"]} for a in end.get("alerts") or []]
     # 05/12/2026 (correttivi, prompt 1): turnover in ogni giornata
     if row.get("turnover"):
@@ -909,6 +922,49 @@ def get_field_counts(day: date | None = None, principal: Principal = Depends(jou
     rules = load_rules(db)
     evaluations = {r["today_fixture_id"]: evaluate_row(rules, r) for r in rows}
     return {"day": day.isoformat(), "computed_at": _now().isoformat(), "counts": field_counts(rows, evaluations)}
+
+
+def _health(db: Session, day: date) -> dict[str, Any]:
+    from app.services.analyst.data_health import ERROR, TO_CHECK, data_health
+
+    rows = day_rows(db, day)
+    rules = load_rules(db)
+    evaluations = {r["today_fixture_id"]: evaluate_row(rules, r) for r in rows}
+    checks = data_health(rows, evaluations)
+    return {
+        "day": day.isoformat(),
+        "computed_at": _now().isoformat(),
+        "games": len(rows),
+        "errors": sum(1 for c in checks if c["status"] == ERROR),
+        "to_check": sum(1 for c in checks if c["status"] == TO_CHECK),
+        "checks": checks,
+    }
+
+
+@router.get("/data-health")
+def get_data_health(day: date | None = None, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Riquadro «Salute dei dati» del Report (risposta 5 di Giovanni, 05/12/2026 sera): i controlli permanenti."""
+    return _health(db, day or _rome_today())
+
+
+def _health_token(authorization: str | None = Header(default=None), key: str | None = None) -> None:
+    import hmac
+
+    expected = (get_settings().diario_health_token or "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="Indirizzo non attivo: DIARIO_HEALTH_TOKEN non configurato.")
+    given = ((authorization or "").removeprefix("Bearer ").strip() or (key or "").strip())
+    if not given or not hmac.compare_digest(given.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Chiave mancante o errata.")
+
+
+@router.get("/data-health/guard", dependencies=[Depends(_health_token)])
+def get_data_health_guard(day: date | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Lo stesso, in sola lettura per la guardia del mattino del CF (chiave DIARIO_HEALTH_TOKEN, niente login), con la
+    tabella dei formati da controllare."""
+    from app.services.analyst.formats import all_formats
+
+    return {**_health(db, day or _rome_today()), "formats": all_formats()}
 
 
 @router.get("/answer-stats")

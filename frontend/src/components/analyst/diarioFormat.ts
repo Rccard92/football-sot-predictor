@@ -19,13 +19,20 @@ export const OUTCOME_FILL: Record<TableOutcome, string> = { V: C.win.fill, N: C.
 export const CLASS_STYLE: Record<string, { color: string; background: string; borderColor: string }> = {
   Squilibrio: { color: '#B4500A', background: '#FFF1E6', borderColor: '#F3B27A' },
   Equilibrio: { color: '#1F5FA8', background: '#E8F1FB', borderColor: '#9CC0E8' },
+  // 05/12/2026 sera (prompt M): colore suo, mai verde o rosso
+  'Equilibrio aperto': { color: '#6B3FA0', background: '#F3EEFB', borderColor: '#C9B3E8' },
   'Equilibrio forte': { color: '#FFFFFF', background: '#1F5FA8', borderColor: '#1F5FA8' },
   'Scala 1X': { color: '#46506A', background: '#F4F5F8', borderColor: '#CFD5E2' },
   'Scala X2': { color: '#46506A', background: '#F4F5F8', borderColor: '#CFD5E2' },
   Transizione: { color: '#46506A', background: '#F4F5F8', borderColor: '#CFD5E2' },
 }
 export const MATCH_TYPE_HELP =
-  'Squilibrio: X almeno 4,00 e la quota più alta fra 1 e 2 è almeno il doppio dell’altra. Equilibrio: rapporto fra 1 e 2 sotto 1,5 e X fino a 3,60. Altrimenti Scala 1X o X2, verso la favorita.'
+  'Squilibrio: X almeno 4,00 e la quota più alta fra 1 e 2 è almeno il doppio dell’altra. Equilibrio: rapporto fra 1 e 2 sotto 1,5 e X fino a 3,60. Equilibrio aperto: rapporto sotto 1,5 e X sopra 3,60. Altrimenti Scala 1X o X2, verso la favorita.'
+export const OPEN_BALANCE_HELP = 'quote 1 e 2 vicine, X alta: il book aspetta gol'
+/** Testo al passaggio del mouse sul tipo partita (prompt M: l'equilibrio aperto ha il suo). */
+export function matchTypeTitle(matchType: string | null | undefined, fallback: string): string {
+  return matchType === 'Equilibrio aperto' ? OPEN_BALANCE_HELP : fallback
+}
 export const BALANCE_HELP = 'Indice del Cecchino da 0 a 100. Da 90 Equilibrio forte, da 70 Equilibrio, da 50 Transizione, sotto 50 Squilibrio.'
 
 export function q2(v: number | null | undefined): string {
@@ -80,7 +87,15 @@ export function balanceDisagree(matchType: string | null | undefined, cls: strin
 /** ora della quota usata dalle regole: seconda lettura se c'e', altrimenti quella del mattino */
 export function readTime(ev: RowEvaluation | undefined): string {
   if (!ev) return 'n.d.'
-  return ev.second_read.done ? hhmm(ev.second_read.at) : hhmm(ev.odds_at)
+  if (!ev.second_read.done) return hhmm(ev.odds_at)
+  // 05/12/2026 sera (prompt F): se qualche segno non e' stato letto alla seconda lettura, lo si dice
+  const stale = ev.signs.filter((s) => s.q_source !== 't75').length
+  return stale ? `${hhmm(ev.second_read.at)} (${stale} segni sulla quota delle ${hhmm(ev.odds_at)})` : hhmm(ev.second_read.at)
+}
+
+/** vero quando la seconda lettura c'e' ma questo segno e' rimasto sulla quota del mattino (prompt F, 05/12/2026 sera) */
+export function staleSign(ev: RowEvaluation | undefined, s: { q_source?: string | null }): boolean {
+  return Boolean(ev?.second_read.done) && s.q_source !== 't75'
 }
 
 /** titolari fuori: «n.d.» se il fornitore non ha dato gli indisponibili (mai 0) */

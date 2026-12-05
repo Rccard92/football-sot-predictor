@@ -31,6 +31,8 @@ Dal 18/11/2026 (documento "Errori, modifiche, migliorie" di Giovanni):
 
 from __future__ import annotations
 
+import re
+
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -83,6 +85,19 @@ def is_knockout(round_name: str | None) -> bool:
     return any(w in r for w in _KNOCKOUT_WORDS)
 
 
+_PHASE_GROUP_WORDS = ("group", "quadrangular", "cuadrangular", "hexagonal", "octagonal")
+
+
+def phase_group_of(round_name: str | None) -> str | None:
+    """Gruppo della seconda fase dal nome del turno (05/12/2026 sera, prompt A): «Championship Group - 38» ->
+    «Championship Group», «Clausura - Quadrangular - 5» -> «Clausura - Quadrangular». None per la stagione regolare."""
+    r = (round_name or "").strip()
+    if not r or is_knockout(r):
+        return None
+    head = re.sub(r"\s*-\s*\d+\s*$", "", r)
+    return head if any(w in head.lower() for w in _PHASE_GROUP_WORDS) else None
+
+
 def _key(g: dict[str, Any]) -> tuple[datetime, int]:
     return (g["kickoff"] or _EPOCH, int(g["id"]))
 
@@ -105,6 +120,8 @@ class LeagueSeason:
         # dal 05/12/2026: calendario ufficiale della stagione (SeasonCalendar) e id del fornitore delle squadre
         self.calendar: Any = None
         self.api_of: dict[int, int] = {}
+        # dal 05/12/2026 sera: formato del campionato dalla tabella dei formati (formats.LeagueFormat)
+        self.format: Any = None
         self._round_of: dict[int, str | None] = {int(g["id"]): g.get("round") for g in self.games}
         self.finished = [g for g in self.games if g["gh"] is not None and g["ga"] is not None]
         # gare di ogni squadra (in ordine di data): il sabato le partite del giorno sono centinaia
@@ -235,18 +252,103 @@ class LeagueSeason:
           minore della giornata in corso: se la giornata in corso la supera, "giornate n.d." (games None).
           Mai piu' "stagione finita" da una stima (Giappone J1 "giornata 18 di 14")."""
         if is_knockout(self._round_of.get(int(before["id"]))):
-            return {"games": 0, "exact": True, "phase": "knockout"}
+            return self.knockout_view(before)
         api = self.api_of.get(int(team))
         if self.calendar and api is not None:
             view = self.calendar.team_view(int(api), before.get("kickoff"), self._round_of.get(int(before["id"])))
             if view:
-                return view
+                return self._with_format(view)
         tour = self.tournament_at(before)
         total = self.expected_games(tour)
         played = sum(1 for g in self.table_games_before(before) if int(team) in (int(g["home"]), int(g["away"])))
         if not total or played + 1 > total:
-            return {"games": None, "exact": False, "season_games": None, "round": played + 1, "source": "stima"}
-        return {"games": total - played, "exact": False, "season_games": total, "round": played + 1, "source": "stima"}
+            return self._with_format({"games": None, "exact": False, "season_games": None, "round": played + 1, "source": "stima"})
+        return self._with_format({"games": total - played, "exact": False, "season_games": total, "round": played + 1, "source": "stima"})
+
+    def knockout_view(self, before: dict[str, Any]) -> dict[str, Any]:
+        """Prompt I (05/12/2026 sera): fase finale con andata, ritorno o gara secca (gare tra le stesse due squadre
+        nello stesso turno a eliminazione). Il formato della tabella, se ce, va nel testo."""
+        rnd = self._round_of.get(int(before["id"]))
+        me = next((g for g in self.games if int(g["id"]) == int(before["id"])), None)
+        leg = None
+        if me is not None:
+            pair = {int(me["home"]), int(me["away"])}
+            legs = sorted((g for g in self.games if g.get("round") == rnd and {int(g["home"]), int(g["away"])} == pair and not g.get("void")), key=_key)
+            if len(legs) >= 2:
+                leg = "andata" if int(legs[0]["id"]) == int(before["id"]) else "ritorno"
+            elif len(legs) == 1:
+                leg = "gara secca"
+        fmt_text = getattr(self.format, "playoff", None)
+        text = "fase finale (playoff): " + (leg or "andata/ritorno o gara secca")
+        out: dict[str, Any] = {"games": 0, "exact": True, "phase": "knockout", "round_name": rnd, "leg": leg, "text": text}
+        if fmt_text:
+            out["format"] = fmt_text
+        return out
+
+    def _with_format(self, view: dict[str, Any]) -> dict[str, Any]:
+        """Prompt B (05/12/2026 sera): giornate della prima fase dalla tabella dei formati quando il calendario del
+        fornitore ne ha di meno (Svizzera 22 pubblicate su 33 + 5; Challenge League, Albania, Montenegro 18-19 su 36).
+        Un calendario completo resta la fonte (Ecuador 40, Colombia 25). Nella prima fase dei campionati a gruppi:
+        «poi 5 nei gruppi» (after) e first_phase per «fine prima fase»."""
+        fmt = self.format
+        rnd = view.get("round")
+        if fmt is None or not fmt.giornate or view.get("phase") or not rnd or int(rnd) > int(fmt.giornate):
+            return view
+        cal_total = int(view.get("season_games") or 0)
+        split = bool(fmt.dopo or fmt.tagli)
+        if cal_total > int(fmt.giornate):
+            return view  # calendario con la seconda fase: resta il calendario
+        out = dict(view)
+        if cal_total < int(fmt.giornate):
+            out.update(
+                {
+                    "games": int(fmt.giornate) - (int(rnd) - 1),
+                    "season_games": int(fmt.giornate),
+                    "exact": view.get("source") == "calendario",
+                    "source": f"{view.get('source') or 'stima'}+formato",
+                    "calendar_games": cal_total or None,
+                }
+            )
+        if split:
+            out["first_phase"] = True
+            if fmt.dopo:
+                out["after"] = fmt.dopo
+        return out
+
+    def phase_members(self, team: int, phase: str) -> set[int]:
+        """Squadre del gruppo della seconda fase della squadra (chi gioca contro chi nei turni di quel gruppo)."""
+        parent: dict[int, int] = {}
+
+        def find(x: int) -> int:
+            parent.setdefault(x, x)
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for g in self.games:
+            if phase_group_of(g.get("round")) == phase:
+                ra, rb = find(int(g["home"])), find(int(g["away"]))
+                if ra != rb:
+                    parent[ra] = rb
+        if int(team) not in parent:
+            return set()
+        root = find(int(team))
+        return {t for t in list(parent) if find(t) == root}
+
+    def phase_games_before(self, phase: str, before: dict[str, Any]) -> list[dict[str, Any]]:
+        """Gare finite del gruppo della seconda fase prima di "before" (punti che ripartono da zero)."""
+        cutoff = _key(before)
+        return [g for g in self.finished if phase_group_of(g.get("round")) == phase and _key(g) < cutoff and int(g["id"]) != int(before["id"])]
+
+    def phase_left(self, team: int, phase: str, before: dict[str, Any]) -> int:
+        """Gare del gruppo della seconda fase che restano alla squadra, compresa questa."""
+        cutoff = _key(before)
+        return sum(
+            1
+            for g in self._by_team.get(int(team), [])
+            if phase_group_of(g.get("round")) == phase and (int(g["id"]) == int(before["id"]) or (g["gh"] is None and not g.get("void") and _key(g) >= cutoff))
+        )
 
     def group_teams(self, team: int, before: dict[str, Any]) -> set[int] | None:
         """Squadre (id nostri) del girone della squadra, se il campionato ha piu' gironi separati (Turchia 2. Lig,

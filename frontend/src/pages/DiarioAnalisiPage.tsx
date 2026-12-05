@@ -14,6 +14,8 @@ import {
   getBuyRules,
   getJournalMeta,
   getJournalReport,
+  getDataHealth,
+  type DataHealth,
   getOddsMoves,
   getEntry,
   photoBlobUrl,
@@ -1214,6 +1216,69 @@ const MOVE_NAMES: Record<string, string> = {
 }
 
 /** Seconda lettura a 75' su tutte le gare del Diario (18/11/2026, 8 settimane): il mercato va verso il Cecchino? */
+const HEALTH_STYLE: Record<string, { color: string; background: string }> = {
+  ok: { color: '#1E6B3A', background: '#E7F5EC' },
+  errore: { color: '#B03030', background: '#FBEAEA' },
+  'da verificare': { color: '#8A5A00', background: '#FFF4DA' },
+}
+
+/** «Salute dei dati» (risposta 5 di Giovanni, 05/12/2026 sera): i controlli permanenti della REGOLA «errori risolti
+ *  per sempre» sulle gare di oggi. Lo stesso elenco lo legge la guardia del mattino del CF da un indirizzo a parte. */
+function DataHealthBox() {
+  const [data, setData] = useState<DataHealth | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    getDataHealth().then(
+      (d) => alive && setData(d),
+      (e: unknown) => alive && setError(errorText(e)),
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
+  if (error) return <p className="text-sm text-rose-700">Salute dei dati: {error}</p>
+  if (!data) return <p className="text-sm text-slate-500">Controllo la salute dei dati…</p>
+  const summary = !data.errors && !data.to_check ? 'tutto a posto' : [data.errors ? `${data.errors} errori` : null, data.to_check ? `${data.to_check} da verificare` : null].filter(Boolean).join(' · ')
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`} data-testid="salute-dati">
+      <h3 className={todaySectionTitle}>Salute dei dati · oggi</h3>
+      <p className={todaySectionSubtitle}>
+        {data.games} gare del Diario del {new Date(`${data.day}T12:00:00Z`).toLocaleDateString('it-IT')} · {summary} · calcolata alle{' '}
+        {new Date(data.computed_at).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' })}
+      </p>
+      <ul className="mt-2 divide-y divide-slate-100">
+        {data.checks.map((c) => (
+          <li key={c.key} className="py-1.5">
+            <details>
+              <summary className={`flex cursor-pointer list-none items-start gap-2 text-[14px] ${c.items.length ? '' : 'cursor-default'}`}>
+                <span className="mt-0.5 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-4" style={HEALTH_STYLE[c.status]}>
+                  {c.status}
+                </span>
+                <span className="min-w-0 flex-1 text-slate-800">
+                  {c.label}
+                  {c.rule ? <span className="text-[13px] text-slate-400"> · {c.rule}</span> : null}
+                </span>
+                <b className="shrink-0 tabular-nums text-slate-900">{c.count}</b>
+              </summary>
+              {c.items.length ? (
+                <ul className="mt-1 space-y-0.5 pl-2 text-[13px] text-slate-600">
+                  {c.items.map((it) => (
+                    <li key={it} className="break-words">
+                      {it}
+                    </li>
+                  ))}
+                  {c.count > c.items.length ? <li className="text-slate-400">… e altre {c.count - c.items.length}</li> : null}
+                </ul>
+              ) : null}
+            </details>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function OddsMovesReport() {
   const [data, setData] = useState<OddsMovesSummary | null>(null)
   useEffect(() => {
@@ -1233,7 +1298,7 @@ function OddsMovesReport() {
     <section className={`${todayCard} ${todayCardPadding}`}>
       <h3 className={todaySectionTitle}>Movimento delle quote · mattino → 75&apos; dal via</h3>
       <p className={todaySectionSubtitle}>
-        Tutte le gare del Diario con almeno un segno in fascia, seconda lettura Bet365{' '}
+        Tutte le gare del Diario (fino al 05/12/2026 solo quelle con almeno un segno in fascia), seconda lettura Bet365{' '}
         {data.until ? `fino al ${new Date(`${data.until}T12:00:00Z`).toLocaleDateString('it-IT')}` : 'fissa dal 26/11/2026'} · {data.reads} letture.
         &quot;Verso il Cecchino&quot; = il mercato si è mosso dalla parte del nostro numero; il CLV è quello di chi comprava al mattino.
       </p>
@@ -1507,13 +1572,20 @@ function ReportTab({ filters }: { filters: Filters }) {
   if (error) return <p className="text-sm text-rose-700">{error}</p>
   if (!report) return <p className="text-sm text-slate-500">Calcolo i report…</p>
   const t = report.total
-  if (!t.entries) return <div className={`${todayCard} ${todayCardPadding} text-sm text-slate-600`}>Nessuna giocata nel periodo.</div>
+  if (!t.entries)
+    return (
+      <div className="space-y-5">
+        <DataHealthBox />
+        <div className={`${todayCard} ${todayCardPadding} text-sm text-slate-600`}>Nessuna giocata nel periodo.</div>
+      </div>
+    )
 
   // 03/12/2026 (prompt 17): senza puntate in euro le colonne in euro si nascondono
   const euro = t.staked > 0
   const months = [...new Set(report.month_groups.map((r) => r.month))].sort().reverse()
   return (
     <div className="space-y-5">
+      <DataHealthBox />
       <AnalystThermometer t={t} />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         <Tile label="Giocate" value={String(t.entries)} sub={`${t.settled} chiuse`} />

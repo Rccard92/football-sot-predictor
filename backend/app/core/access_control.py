@@ -131,7 +131,8 @@ SHARED_RULES: list[Rule] = _get("/api/competitions")
 
 # indirizzi senza controllo: d'ingresso, di stato del server, o con una chiave propria (audit)
 _EXEMPT_PREFIXES = ("/api/auth/", "/api/admin/auth/", "/api/audit/")
-_EXEMPT_PATHS = frozenset({"/api/ping", "/api/health", "/api/auth", "/api/audit"})
+# 05/12/2026 sera: la Salute dei dati del Diario per la guardia del mattino del CF ha la sua chiave (DIARIO_HEALTH_TOKEN)
+_EXEMPT_PATHS = frozenset({"/api/ping", "/api/health", "/api/auth", "/api/audit", "/api/analyst-journal/data-health/guard"})
 
 
 def is_exempt(path: str) -> bool:

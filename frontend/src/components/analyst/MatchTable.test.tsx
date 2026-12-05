@@ -371,4 +371,21 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' })
     expect(days).toContain(tomorrow)
   })
+
+  it("giornate della prima fase, giornate rimaste e fase finale (05/12/2026 sera, prompt B, C, I)", async () => {
+    const api = await import("../../lib/analystJournalApi")
+    const swiss = { games: 18, exact: true, season_games: 33, round: 16, after: "poi 5 nei gruppi (prime 6, ultime 6)", first_phase: true }
+    vi.mocked(api.getMatchTable).mockResolvedValueOnce({ ...response, rows: [{ ...row, season_end: null, remaining: { home: swiss, away: swiss } }] })
+    const d = await detail()
+    expect(within(d).getAllByText(/giornata 16 di 33 · poi 5 nei gruppi/).length).toBeGreaterThan(0)
+    // fuori dalle ultime 8 giornate niente «Fine campionato»
+    expect(within(d).getByText(/Giornate rimaste nella prima fase · Juve Stabia: 18 · Catanzaro: 18/)).toBeTruthy()
+    expect(within(d).queryByText(/Fine campionato/)).toBeNull()
+    cleanup()
+    const ko = { games: 0, exact: true, phase: "knockout" as const, text: "fase finale (playoff): andata", leg: "andata" }
+    vi.mocked(api.getMatchTable).mockResolvedValueOnce({ ...response, rows: [{ ...row, season_end: null, remaining: { home: ko, away: ko } }] })
+    const k = await detail()
+    expect(within(k).getAllByText(/fase finale \(playoff\): andata/).length).toBeGreaterThan(0)
+    expect(within(k).getByText(/gara a eliminazione: entrambe motivate/)).toBeTruthy()
+  })
 })

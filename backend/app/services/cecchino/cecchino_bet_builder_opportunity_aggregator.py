@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.services.reserve_teams import reserve_in
 from app.models.cecchino_goal_intensity_v5_preview import (
     CecchinoGoalIntensityV5PreviewSnapshot,
 )
@@ -1157,6 +1158,8 @@ def aggregate_bet_builder_opportunities(
 
     excluded_post_kickoff = 0
     operational_rows: list[CecchinoTodayFixture] = []
+    # 05/12/2026 sera (prompt L, AbbaPadre): le gare con una squadra riserva escono dal Bet Builder
+    all_eligible = [r for r in all_eligible if not reserve_in(r.home_team_name, r.away_team_name)]
     for row in all_eligible:
         if _is_pre_match_operational(row, now=now):
             operational_rows.append(row)
