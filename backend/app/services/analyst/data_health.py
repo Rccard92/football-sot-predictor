@@ -55,10 +55,11 @@ def data_health(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, Any
         leagues_today.add((country, league))
         fmt = format_of(country, league)
         rem = (r.get("remaining") or {}).get("home") or {}
-        # B: giornate della stagione uguali al formato (prima fase), mai il solo calendario pubblicato
+        # B: giornate della stagione mai sotto il formato (prima fase): mai il solo calendario pubblicato. Un calendario
+        # completo piu' lungo (seconda fase, Ecuador 40) resta giusto
         if fmt is None:
             no_format.add(f"{country} · {league}")
-        elif rem.get("phase") != "knockout" and rem.get("season_games") is not None and int(rem["season_games"]) != int(fmt.giornate):
+        elif rem.get("phase") != "knockout" and rem.get("season_games") is not None and int(rem["season_games"]) < int(fmt.giornate):
             season.append(f"{_game(r)}: {rem['season_games']} giornate, formato {fmt.giornate}")
         # A: mai «motivazione n.d.» senza il motivo
         text = str((r.get("season_end") or {}).get("text") or "")
@@ -84,7 +85,7 @@ def data_health(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, Any
             scala.append(f"{_game(r)}: {h:.2f} · {d:.2f} · {a:.2f} etichettata {r.get('match_type')}")
     to_verify = sorted({f"{f.country} · {f.league}" for f in (format_of(c, lg) for c, lg in leagues_today) if f is not None and not f.verificato})
     return [
-        _check("giornate_formato", "Giornate della stagione uguali alla tabella dei formati", season, total=len(rows), rule="B"),
+        _check("giornate_formato", "Giornate della stagione mai sotto la tabella dei formati", season, total=len(rows), rule="B"),
         _check("motivazione_nd", "Nessuna «motivazione n.d.» senza il motivo", nd, total=len(rows), rule="A"),
         _check("segni_seconda_lettura", "Dopo la 2ª lettura tutti i segni sulla quota delle 75'", signs_old, bad=TO_CHECK, total=len(rows), rule="F"),
         _check("seconda_lettura_mancante", "2ª lettura mancante oltre 10 minuti dall'ora prevista", second, total=len(rows), rule="D"),

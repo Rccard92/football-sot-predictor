@@ -338,3 +338,12 @@ def test_salute_dei_dati_finds_every_broken_rule():
     for key in ("giornate_formato", "motivazione_nd", "seconda_lettura_mancante", "squadre_riserva", "equilibrio_aperto_scala"):
         assert by[key]["status"] == ERROR and by[key]["count"] == 1, key
     assert by["segni_seconda_lettura"]["status"] == TO_CHECK
+
+
+def test_salute_dei_dati_full_calendar_longer_than_the_format_is_fine():
+    # Prompt 0 punto 11: un calendario completo piu' lungo (seconda fase) resta giusto, niente falso errore
+    from app.services.analyst.data_health import OK, data_health
+
+    r = {"today_fixture_id": 1, "home_team": "A", "away_team": "B", "country": "Switzerland", "league": "Super League",
+         "remaining": {"home": {"season_games": 38}}, "season_end": None, "reliability": {"yellow": []}, "quotes": []}
+    assert {c["key"]: c for c in data_health([r], {})}["giornate_formato"]["status"] == OK
