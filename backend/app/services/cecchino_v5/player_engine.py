@@ -133,16 +133,18 @@ class ShareModel:
         den = pv[ei] + k_exp
         return (pv[si] + k_exp * role_share) / den if den > 0 else 0.0
 
+    def weight_of(self, starters: list[tuple[int, str]], league: str, day: date, stat: str, minutes: PlayerModel) -> float:
+        return sum(self.share(p, pos, league, day, stat) * minutes.expected_minutes(p, day) / 90.0 for p, pos in starters if pos != "G")
+
     def lineup_weight(self, fid: int, team: int, day: date, stat: str, minutes: PlayerModel) -> float | None:
         starters = self.lineups.get((fid, team))
         if not starters:
             return None
-        lg = self.fixtures[fid].league_code
-        return sum(self.share(p, pos, lg, day, stat) * minutes.expected_minutes(p, day) / 90.0 for p, pos in starters if pos != "G")
+        return self.weight_of(starters, self.fixtures[fid].league_code, day, stat, minutes)
 
-    def lineup_ratio(self, fid: int, team: int, day: date, stat: str, minutes: PlayerModel) -> float | None:
-        """S_solito / S_oggi, limitato; None senza abbastanza formazioni precedenti."""
-        today = self.lineup_weight(fid, team, day, stat, minutes)
+    def ratio_for(self, starters: list[tuple[int, str]], team: int, league: str, day: date, stat: str, minutes: PlayerModel) -> float | None:
+        """S_solito / S_oggi per una formazione data (dal vivo: quella ufficiale di oggi), limitato."""
+        today = self.weight_of(starters, league, day, stat, minutes)
         prev = [g for d, g in (self.team_games.get(team) or []) if d < day][-REF_MATCHES:]
         if not today or len(prev) < MIN_PREV:
             return None
@@ -151,6 +153,13 @@ class ShareModel:
         if len(usual) < MIN_PREV:
             return None
         return max(RATIO_CLAMP[0], min(RATIO_CLAMP[1], (sum(usual) / len(usual)) / today))
+
+    def lineup_ratio(self, fid: int, team: int, day: date, stat: str, minutes: PlayerModel) -> float | None:
+        """S_solito / S_oggi, limitato; None senza abbastanza formazioni precedenti."""
+        starters = self.lineups.get((fid, team))
+        if not starters:
+            return None
+        return self.ratio_for(starters, team, self.fixtures[fid].league_code, day, stat, minutes)
 
 
 def _variants() -> list[tuple[str, float | None]]:

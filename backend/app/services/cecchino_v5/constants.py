@@ -304,3 +304,6 @@ def _prob_labels() -> dict[str, str]:
 SPECIALIST_LABELS.update(_prob_labels())
 # esame C2 (05/12/2026): giocatori, almeno 1 tiro, una giocata per giocatore (prob_gioc_1 ... prob_gioc_8)
 SPECIALIST_LABELS.update({f"prob_gioc_{i}": "Giocatore, almeno 1 tiro (linea probabile)" for i in range(1, 9)})
+# esame M1 (05/12/2026 sera): motore giocatori, almeno 1 tiro (prob_m1tiri_1 ... 8) e almeno 1 tiro in porta (prob_m1porta_1 ... 4)
+SPECIALIST_LABELS.update({f"prob_m1tiri_{i}": "Giocatore, almeno 1 tiro (motore M1)" for i in range(1, 9)})
+SPECIALIST_LABELS.update({f"prob_m1porta_{i}": "Giocatore, almeno 1 tiro in porta (motore M1)" for i in range(1, 5)})
