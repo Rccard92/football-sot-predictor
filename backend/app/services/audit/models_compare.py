@@ -295,11 +295,16 @@ def _calibration(plays: list[Play]) -> dict[str, Any] | None:
     }
 
 
-def load_plays(db: Session, date_from: date, date_to: date) -> tuple[list[Play], dict[str, str]]:
-    """Giocate concluse di tutti i motori nel periodo; un motore che fallisce finisce in `errors`."""
+def load_plays(
+    db: Session, date_from: date, date_to: date, *, only: set[str] | None = None
+) -> tuple[list[Play], dict[str, str]]:
+    """Giocate concluse di tutti i motori nel periodo (o solo dei caricatori in `only`); un motore che
+    fallisce finisce in `errors`."""
     plays: list[Play] = []
     errors: dict[str, str] = {}
     for name, loader in ENGINES.items():
+        if only is not None and name not in only:
+            continue
         try:
             plays.extend(loader(db, date_from, date_to))
         except Exception as exc:  # noqa: BLE001 - un motore che fallisce non ferma gli altri

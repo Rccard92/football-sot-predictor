@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.constants import FINISHED_STATUSES
+from app.core.legacy_freeze import legacy_modules_enabled
 from app.models import Fixture
 from app.models.cecchino_live_prediction import (
     LIVE_STATUS_OPEN,
@@ -312,7 +313,9 @@ def record_predictions(db: Session, *, scan_date: date, now: datetime | None = N
     ).all()
     counts: dict[str, int] = {}
     errors: list[str] = []
-    for row in rows:
+    # 05/12/2026: V2 e V2.5 congelate (nessuno le usa piu'); la V3 sotto resta: il Diario ne legge gli indici
+    legacy = legacy_modules_enabled()
+    for row in rows if legacy else []:
         kickoff = _aware(row.kickoff)
         if kickoff is None or now >= kickoff:
             counts["already_started"] = counts.get("already_started", 0) + 1
@@ -395,7 +398,7 @@ def _record_v3(
         except Exception as exc:  # noqa: BLE001
             logger.exception("live registry V3 fallita today_fixture_id=%s", row.id)
             errors.append(f"{row.id} V3: {exc!s}"[:200])
-        if res.get("v32"):
+        if res.get("v32") and legacy_modules_enabled():  # V3.2 congelata il 05/12/2026
             try:
                 with db.begin_nested():
                     markets, modules = v32_payload(res, row.kpi_panel_json)

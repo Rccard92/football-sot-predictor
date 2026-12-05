@@ -9,9 +9,14 @@ cambiano. I test che verificano proprio il 401/503 (RUN V2, V4, auth) restano in
 
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
+
+# 05/12/2026: i moduli legacy sono congelati in produzione (app/core/legacy_freeze.py). I test esistenti
+# verificano quei moduli accesi; il congelamento ha i suoi test in test_legacy_freeze.py.
+os.environ.setdefault("CECCHINO_LEGACY_MODULES_ENABLED", "true")
 
 # moduli di test che chiamano endpoint diventati protetti singolarmente il 20/10/2026
 _NEEDS_FULL_SESSION = {
