@@ -45,7 +45,8 @@ class AnalystProgression(Base, TimestampMixin):
     open_key: Mapped[int | None] = mapped_column(_PK, nullable=True, unique=True)
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     opened_by: Mapped[int | None] = mapped_column(_PK, ForeignKey("app_users.id"), nullable=True)
-    initial_bank: Mapped[Decimal] = Xpct: Mapped[Decimal] = mapped_column(_PCT, nullable=False)  # % del mese in corso (1.00 = 1%)
+    initial_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    pct: Mapped[Decimal] = mapped_column(_PCT, nullable=False)  # % del mese in corso (1.00 = 1%)
     pct_next: Mapped[Decimal | None] = mapped_column(_PCT, nullable=True)  # richiesta per il mese dopo
     pct_next_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     pct_next_requested_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
