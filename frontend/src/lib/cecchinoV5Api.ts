@@ -258,8 +258,21 @@ export type V5VerdictCombo = {
   valore: boolean
 }
 
+export type V5ProbableLine = {
+  stat: string
+  side: 'total' | 'home' | 'away'
+  direction: 'over' | 'under'
+  line: number
+  market_key: string
+  label: string
+  probability: number
+  expected: number
+  min_quota: number
+}
+
 export type V5Verdict = {
   advised: V5VerdictLeg[]
+  probable?: V5ProbableLine[]
   reason: string | null
   combo: V5VerdictCombo | null
 }

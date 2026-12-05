@@ -21,6 +21,7 @@ from app.services.cecchino_v5.constants import (
     COMBO_LABEL,
     LEAGUE_LEADS,
     PLAYABLE_STATS,
+    PROB_STATS,
     STAT_SPECIALISTS,
     STATUS_ADVISED,
     STATUS_PLAYABLE,
@@ -189,7 +190,7 @@ def v5_day(db: Session, day: date) -> dict[str, Any]:
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for p in plays:
         key = p["specialist"]
-        if key.startswith("gioc_"):  # le giocabili di casa, ospite e totale insieme, per statistica
+        if key.startswith(("gioc_", "prob_")):  # casa, ospite e totale insieme, per statistica
             key = key.rsplit("_", 1)[0]
         groups[key].append(p)
     specialists = [
@@ -200,6 +201,9 @@ def v5_day(db: Session, day: date) -> dict[str, Any]:
         {"key": COMBO_GIOC_KEY, "label": COMBO_GIOC_LABEL, "status": "osservazione"}
     ] + [
         {"key": f"gioc_{key}", "label": f"Giocabili {label.lower()}", "status": STATUS_PLAYABLE} for key, label in PLAYABLE_STATS.values()
+    ] + [
+        {"key": f"prob_{PLAYABLE_STATS[stat][0]}", "label": f"Linee probabili {PLAYABLE_STATS[stat][1].lower()} (senza quota, profitto alla quota minima)", "status": "osservazione"}
+        for stat in PROB_STATS
     ]
     out = []
     for s in specialists:

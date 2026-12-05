@@ -22,6 +22,8 @@ from app.services.cecchino_v5.constants import (
     PLAYABLE_SMOOTH,
     PLAYABLE_STATS,
     PLAYABLE_THRESHOLD,
+    PROB_MIN_EDGE,
+    PROB_STATS,
     STAT_SPECIALISTS,
     VALID_LINES,
     StatSpecialist,
@@ -196,4 +198,68 @@ def picks_for_fixture(hist: History, fixture: Any, books: dict[int, tuple[dict[s
                 offers.append(Pick(stat, side, key, line, direction, round(mean, 3), round(p, 4), round(p_cal, 4), q[0], q[1], q[2]))
             if offers:
                 out.append(max(offers, key=lambda o: (o.quota, o.p_cal)))
+    return out
+
+
+@dataclass
+class ProbLine:
+    """Linea probabile della partita, anche senza quota del book: si gioca solo da quota >= 1,05 / probabilita'."""
+
+    stat: str
+    side: str
+    market_key: str
+    line: float
+    direction: str
+    expected: float
+    p_model: float
+    p_cal: float
+
+    @property
+    def min_quota(self) -> float:
+        return round(PROB_MIN_EDGE / self.p_cal, 2)
+
+
+def best_line(stat: str, side: str, mean: float) -> tuple[str, float, float, float] | None:
+    """(verso, linea, p modello, p tarata): la linea piu' esigente con probabilita' tarata >= 70%, regola della diagnosi."""
+    lo, hi = VALID_LINES[(stat, side)]
+    lines = [x + 0.5 for x in range(int(lo), int(hi) + 1) if lo <= x + 0.5 <= hi]
+    if not lines:
+        return None
+    table = line_table(stat, side, mean, lines)
+    cands = []
+    overs = [(ln, p, pc) for (ln, d), (p, pc) in table.items() if d == "over" and pc >= PLAYABLE_THRESHOLD]
+    unders = [(ln, p, pc) for (ln, d), (p, pc) in table.items() if d == "under" and pc >= PLAYABLE_THRESHOLD]
+    if overs:
+        ln, p, pc = max(overs)
+        cands.append(("over", ln, p, pc))
+    if unders:
+        ln, p, pc = min(unders)
+        cands.append(("under", ln, p, pc))
+    if not cands:
+        return None
+    return min(cands, key=lambda c: c[3])
+
+
+def probable_lines(hist: History, fixture: Any, books: dict[int, tuple[dict[str, float], datetime]]) -> list[ProbLine]:
+    """Le linee probabili che il book non quota (quelle quotate passano dalle giocabili), le piu' probabili prima."""
+    if not fixture.home_team_history or not fixture.away_team_history:
+        return []
+    out: list[ProbLine] = []
+    for stat in PROB_STATS:
+        b = breakdown(
+            hist, stat, division=fixture.league_code, day=fixture.match_date, home=fixture.home_team_history,
+            away=fixture.away_team_history, referee=fixture.referee,
+        )
+        if b is None:
+            continue
+        for side, mean in (("total", b.total), ("home", b.home), ("away", b.away)):
+            best = best_line(stat, side, mean)
+            if best is None:
+                continue
+            direction, line, p, p_cal = best
+            key = f"STAT:{stat}:{side}:{direction}:{line:.1f}"
+            if books and _quote(books, key) is not None:
+                continue
+            out.append(ProbLine(stat, side, key, line, direction, round(mean, 3), round(p, 4), round(p_cal, 4)))
+    out.sort(key=lambda x: x.p_cal, reverse=True)
     return out

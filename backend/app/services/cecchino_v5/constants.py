@@ -281,3 +281,24 @@ VERDICT_MAX = 3
 COMBO_GIOC_STATS = frozenset({"shots", "sot", "corners"})
 COMBO_GIOC_MIN_P = 0.40
 COMBO_GIOC_MAX_LEGS = 4
+
+# --- Linee probabili senza quota del book (05/12/2026 sera, docs/v5/esami/FASE2_DIAGNOSI.md) ------------------------
+# Bet365 e Betfair (via API-Football) non quotano mai tiri e tiri in porta di una singola squadra e quotano i totali
+# solo in 4 partite su 10. Per ogni mercato si prende la linea piu' esigente con probabilita' tarata >= 70% (over
+# alla linea piu' alta, under alla piu' bassa; delle due la meno probabile, cioe' la piu' pagata). Sulle 1.031 partite
+# V4 dal 20/09 al 04/12/2026 queste linee hanno vinto quanto stimato (tiri 71,5% contro 72,9%, tiri in porta 73,5%
+# contro 75,0%, angoli 73,4% contro 74,2%). Si gioca solo se la quota trovata e' almeno 1,05 / probabilita'.
+PROB_STATS = ("shots", "sot", "corners")  # cartellini fuori: dove il book li quota, perdono (diagnosi)
+PROB_MAX = 3
+PROB_MIN_EDGE = 1.05
+
+
+def _prob_labels() -> dict[str, str]:
+    return {
+        f"prob_{PLAYABLE_STATS[stat][0]}_{PLAYABLE_SIDES[side]}": f"Linea probabile {PLAYABLE_STATS[stat][1].lower()} {PLAYABLE_SIDE_LABELS[side]}"
+        for stat in PROB_STATS
+        for side in PLAYABLE_SIDES
+    }
+
+
+SPECIALIST_LABELS.update(_prob_labels())

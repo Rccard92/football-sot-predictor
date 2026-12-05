@@ -72,3 +72,41 @@ toccarle. Verifica a **150 giocate** per regola (o al 31/01/2027, se prima), una
    ricalibrate sulle partite V4 (da costruire insieme allo strato arbitro/formazioni della parte C).
 4. **Tiri e tiri in porta** restano nel verdetto finché il ROI cumulato delle sigillate resta > 0; se scende sotto
    −5% dopo 150 giocate, escono.
+
+## Aggiunta del 05/12 sera — perché quasi nessuna partita ha una giocata
+
+Le quote del mattino arrivano da Bet365 e Betfair via API-Football. Dal 20/11 al 05/12, su 443 partite:
+
+- tiri e tiri in porta **di una squadra**: mai quotati;
+- tiri e tiri in porta **totali**: quotati solo in 187 partite, di solito una sola linea vicino alla media
+  (probabilità 55-65%), quindi quasi mai sopra il 70%;
+- angoli quotati in tutte, cartellini in 240.
+
+La V5 stima comunque tutte le linee. Su ogni partita e mercato si prende la linea più esigente con probabilità
+tarata ≥ 70% (over alla linea più alta, under alla più bassa; delle due la meno probabile, cioè la più pagata).
+Sulle 1.031 partite V4 dal 20/09 al 04/12/2026 (fuori dai dati della taratura):
+
+| Statistica | Linee | Vinte | Stimate | Quota minima media (1,05 / prob.) |
+|---|---|---|---|---|
+| Tiri | 3.093 | 71,5% | 72,9% | 1,44 |
+| Tiri in porta | 3.093 | 73,5% | 75,0% | 1,40 |
+| Angoli | 3.093 | 73,4% | 74,2% | 1,42 |
+| Cartellini | 3.081 | 78,4% | 77,8% | 1,35 |
+
+Per squadra: tiri in porta casa over 75,6% contro 76,2%, ospite over 70,8% contro 75,4% (un po' ottimista), tiri casa
+over 72,1% contro 73,1%, ospite over 72,0% contro 73,4%.
+
+Lettura: **le probabilità della V5 tengono anche sulle linee che il book non quota**. I cartellini tengono su tutte le
+linee, ma perdono proprio su quelle che il book quota: lì il book sa qualcosa che la V5 non sa (arbitro, formazioni).
+
+Da qui, dal vivo (versione invariata `v5_live_v3_20261205`):
+
+- **Linee probabili nel verdetto**: per tiri, tiri in porta e angoli, le linee non quotate da Bet365/Betfair, le 3
+  più probabili, con la **quota minima** (1,05 / probabilità). Si giocano solo se il proprio bookmaker paga almeno
+  quella quota: se la stima tiene, a quella quota si guadagna il 5%. Cartellini esclusi.
+- Sigillate in osservazione (specialisti `prob_<statistica>_<tot|casa|osp>`, bookmaker −1, quota = quota minima),
+  fuori dal confronto motori: senza quota vera si misura quanto vincono, non il profitto.
+
+**Verifica in avanti preregistrata (R5)**: a 300 linee probabili chiuse (o al 31/01/2027), passa se le vinte sono
+almeno la probabilità media stimata meno 3 punti, per ogni statistica con almeno 80 linee. Il profitto vero si misura
+nel Diario analisi con le quote realmente prese.
