@@ -289,9 +289,15 @@ def cecchino_today_goal_intensity_v5_explanations(
 @router.get("/{today_fixture_id}")
 def cecchino_today_detail(
     today_fixture_id: int,
+    light: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
-    payload = get_today_fixture_detail(db, today_fixture_id)
+    if light:  # scheda di Cecchino Today (solo V5): intestazione senza i calcoli dei moduli congelati
+        from app.services.cecchino.cecchino_today_service import get_today_fixture_header
+
+        payload = get_today_fixture_header(db, today_fixture_id)
+    else:
+        payload = get_today_fixture_detail(db, today_fixture_id)
     if payload is None:
         return JSONResponse(status_code=404, content={"status": "error", "message": "Not found"})
     status_code = 200 if payload.get("status") == "ok" else 422

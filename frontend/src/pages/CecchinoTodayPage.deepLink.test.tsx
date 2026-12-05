@@ -187,7 +187,7 @@ describe('CecchinoTodayPage deep-link', () => {
       ),
     )
     await waitFor(() =>
-      expect(apiMock.getCecchinoTodayDetail).toHaveBeenCalledWith(16511),
+      expect(apiMock.getCecchinoTodayDetail).toHaveBeenCalledWith(16511, { light: true }),
     )
   })
 

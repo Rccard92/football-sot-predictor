@@ -2352,8 +2352,12 @@ export async function getCecchinoTodayList(params: {
   )
 }
 
-export async function getCecchinoTodayDetail(todayFixtureId: number): Promise<CecchinoTodayDetailResponse> {
-  return requestJson<CecchinoTodayDetailResponse>(`/api/cecchino/today/${todayFixtureId}`)
+/** `light`: solo intestazione (scheda di Cecchino Today con la sola V5, 05/12/2026); il Diario usa il dettaglio completo. */
+export async function getCecchinoTodayDetail(
+  todayFixtureId: number,
+  opts: { light?: boolean } = {},
+): Promise<CecchinoTodayDetailResponse> {
+  return requestJson<CecchinoTodayDetailResponse>(`/api/cecchino/today/${todayFixtureId}${opts.light ? '?light=true' : ''}`)
 }
 
 export type CecchinoKpiExplanationInput = {

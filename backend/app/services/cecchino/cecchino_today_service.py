@@ -2980,6 +2980,34 @@ def _resolve_kpi_panel_for_detail(
     return panel
 
 
+def get_today_fixture_header(db: Session, today_fixture_id: int) -> dict[str, Any] | None:
+    """Solo l'intestazione della partita (05/12/2026): la scheda di Cecchino Today mostra la sola V5, quindi non
+    servono KPI, segnali, Balance e acquistabilita' calcolati a ogni clic. Il Diario usa ancora il dettaglio completo."""
+    row = db.get(CecchinoTodayFixture, int(today_fixture_id))
+    if row is None:
+        return None
+    today_id = int(row.id)
+    return {
+        "status": "ok",
+        "light": True,
+        "version": CECCHINO_TODAY_VERSION,
+        "id": today_id,
+        "today_fixture_id": today_id,
+        "scan_date": row.scan_date.isoformat(),
+        "provider_fixture_id": int(row.provider_fixture_id),
+        "local_fixture_id": int(row.local_fixture_id) if row.local_fixture_id else None,
+        "country_name": row.country_name,
+        "league_name": row.league_name,
+        "home_team_name": row.home_team_name,
+        "away_team_name": row.away_team_name,
+        "kickoff": row.kickoff.isoformat() if row.kickoff else None,
+        "fixture_status": row.fixture_status,
+        "match_display_status": row.match_display_status,
+        "score": row_score_payload(row),
+        "warnings": [],
+    }
+
+
 def get_today_fixture_detail(db: Session, today_fixture_id: int) -> dict[str, Any] | None:
     row = db.get(CecchinoTodayFixture, int(today_fixture_id))
     if row is None:

@@ -16,7 +16,6 @@ import { CecchinoTodayPageHeader } from '../components/cecchino/CecchinoTodayPag
 import { CecchinoTodayScanProgressCard } from '../components/cecchino/CecchinoTodayScanProgressCard'
 import { CecchinoTodayScanSummary } from '../components/cecchino/CecchinoTodayScanSummary'
 import { CecchinoDayTimeline } from '../components/cecchino/CecchinoDayTimeline'
-import { prefetchLiveFixture } from '../components/cecchino/CecchinoV25Panel'
 import { todayPageGrid, todaySectionTitle, todayStickyListColumn } from '../components/cecchino/cecchinoTodayStyles'
 import {
   getCecchinoTodayDays,
@@ -387,9 +386,9 @@ export function CecchinoTodayPage() {
       setDetail(null)
       if (selectedId == null) return
       setDetailLoading(true)
-      prefetchLiveFixture(selectedId)
       try {
-        const data = await getCecchinoTodayDetail(selectedId)
+        // 05/12/2026: la scheda mostra solo la V5, il dettaglio dei moduli congelati non si calcola piu' a ogni clic
+        const data = await getCecchinoTodayDetail(selectedId, { light: true })
         setDetail(data)
       } catch (e) {
         setDetailError(formatFetchError(e))

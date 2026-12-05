@@ -119,3 +119,11 @@ def get_fase2_exam(start: bool = Query(default=False)) -> JSONResponse:
     from app.services.cecchino_v5.fase2_exam import exam_state
 
     return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
+
+
+@router.get("/v5/fase2-diag")
+def get_fase2_diag(start: bool = Query(default=False)) -> JSONResponse:
+    """Diagnosi delle giocabili su quote V4 (app/services/cecchino_v5/fase2_diag.py): `start=true` la avvia in sottofondo."""
+    from app.services.cecchino_v5.fase2_diag import diag_state
+
+    return JSONResponse(content=jsonable_encoder(diag_state(start=start)))
