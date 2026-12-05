@@ -241,7 +241,7 @@ def test_odds_closing_per_fixture_all_bookmakers(db):
     before = datetime(2026, 9, 21, 18, 20, tzinfo=timezone.utc)  # 25 minuti prima di Milan-Inter
     job, fake = _run(db, "odds_closing", now=before)
     assert job.status == "done", job.error_message
-    assert job.result_json == {"fixtures_in_window": 1, "fixtures_fetched": 1, "snapshots_stored": 2, "player_odds_stored": 0}
+    assert job.result_json == {"fixtures_in_window": 1, "fixtures_fetched": 1, "snapshots_stored": 2, "player_odds_stored": 1}
     assert fake.calls == [("odds", {"fixture": 1001})]
     snaps = db.scalars(select(CecchinoV4OddsSnapshot).order_by(CecchinoV4OddsSnapshot.bookmaker_id)).all()
     assert [(s.bookmaker_id, s.kind) for s in snaps] == [(3, "chiusura"), (8, "chiusura")]
@@ -460,7 +460,8 @@ def test_odds_closing_saves_player_markets_linked_to_players(db):
     assert job.status == "done", job.error_message
     assert job.result_json["snapshots_stored"] == 2 and job.result_json["player_odds_stored"] == 1
     row = db.scalars(select(CecchinoV4PlayerOdds)).one()
-    assert row.bookmaker_id == 8 and row.kind == "chiusura" and row.bets_json[0]["bet"] == "Home Player Shots On Target"
-    leao, nobody = row.lines_json
+    assert row.bookmaker_id == 8 and row.kind == "chiusura" and [b["bet"] for b in row.bets_json] == ["Player Shots On Target", "Home Player Shots On Target"]
+    generic, leao, nobody = row.lines_json
+    assert (generic["market"], generic["player_name"], generic["line"], generic["player_api_id"]) == ("sot", None, 0.5, None)
     assert (leao["market"], leao["line"], leao["odd"], leao["player_api_id"], leao["player_side"]) == ("sot", 0.5, 1.8, 22, "home")
     assert nobody["player_api_id"] is None

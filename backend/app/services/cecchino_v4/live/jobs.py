@@ -616,22 +616,25 @@ def _store_player_odds(ctx: JobContext, fx: CecchinoV4Fixture, bookmaker_id: int
     """Salva i mercati giocatore com'erano piu' la lettura collegata ai giocatori; nessuna chiamata API."""
     if not player_bets:
         return False
+    import json
+
     try:
-        with ctx.db.begin_nested():  # un errore qui non deve annullare le istantanee di squadra della stessa transazione
-            if fx.id not in cache:
-                cache[fx.id] = player_candidates(ctx.db, fx)
-            lines = player_lines_of(player_bets)
-            for line in lines:
-                hit = link_player_name(line.get("player_name"), cache[fx.id], line.get("side"))
-                line["player_api_id"], line["player_side"] = (hit[0], hit[1]) if hit else (None, None)
-            ctx.db.add(
-                CecchinoV4PlayerOdds(fixture_id=int(fx.id), bookmaker_id=int(bookmaker_id), kind=kind, taken_at=ctx.now,
-                                     bets_json=player_bets, lines_json=lines, created_at=ctx.clock())
-            )
-        return True
+        if fx.id not in cache:
+            cache[fx.id] = player_candidates(ctx.db, fx)
+        lines = player_lines_of(player_bets)
+        for line in lines:
+            hit = link_player_name(line.get("player_name"), cache[fx.id], line.get("side"))
+            line["player_api_id"], line["player_side"] = (hit[0], hit[1]) if hit else (None, None)
+        bets = json.loads(json.dumps(player_bets, default=str))  # nulla di non salvabile arriva al flush delle quote di squadra
+        lines = json.loads(json.dumps(lines, default=str))
     except Exception:  # noqa: BLE001 - le quote di squadra non devono mai saltare per i mercati giocatore
-        logger.exception("quote giocatore non salvate per la partita %s", fx.id)
+        logger.exception("quote giocatore non lette per la partita %s", fx.id)
         return False
+    ctx.db.add(
+        CecchinoV4PlayerOdds(fixture_id=int(fx.id), bookmaker_id=int(bookmaker_id), kind=kind, taken_at=ctx.now,
+                             bets_json=bets, lines_json=lines, created_at=ctx.clock())
+    )
+    return True
 
 
 def job_odds_snapshot(ctx: JobContext) -> dict[str, Any]:
