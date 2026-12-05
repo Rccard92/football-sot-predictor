@@ -67,6 +67,11 @@ def used_quotes(quotes: list[dict[str, Any]], odds_move: dict[str, Any] | None, 
     later: dict[str, dict[str, Any]] = {}
     if (odds_move or {}).get("status") == "ok":
         later = {str(m.get("key")): m for m in (odds_move or {}).get("markets") or [] if m.get("later_quota")}
+        # 05/12/2026 sera (prompt F): la seconda lettura vale per tutti i 19 segni. Prima si usavano solo i 9 mercati del
+        # movimento e doppie chance, Over PT 0,5, 1 PT... restavano sulla quota delle 6 con la scritta «sulla quota delle 17:54».
+        for key, value in ((odds_move or {}).get("quotes") or {}).items():
+            if value and str(key) not in later:
+                later[str(key)] = {"key": str(key), "later_quota": value}
     read_at = (odds_move or {}).get("read_at")
     out: dict[str, dict[str, Any]] = {}
     for q in quotes:

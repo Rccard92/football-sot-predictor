@@ -241,7 +241,7 @@ def test_odds_closing_per_fixture_all_bookmakers(db):
     before = datetime(2026, 9, 21, 18, 20, tzinfo=timezone.utc)  # 25 minuti prima di Milan-Inter
     job, fake = _run(db, "odds_closing", now=before)
     assert job.status == "done", job.error_message
-    assert job.result_json == {"fixtures_in_window": 1, "fixtures_fetched": 1, "snapshots_stored": 2}
+    assert job.result_json == {"fixtures_in_window": 1, "fixtures_fetched": 1, "snapshots_stored": 2, "player_odds_stored": 0}
     assert fake.calls == [("odds", {"fixture": 1001})]
     snaps = db.scalars(select(CecchinoV4OddsSnapshot).order_by(CecchinoV4OddsSnapshot.bookmaker_id)).all()
     assert [(s.bookmaker_id, s.kind) for s in snaps] == [(3, "chiusura"), (8, "chiusura")]
@@ -440,3 +440,27 @@ def test_pick_team_names_links_only_clear_majorities():
     rows += [("I2", 5, "Verona")] * 4 + [("I2", 5, "Modena")]  # troppo poche partite concordi
     rows += [("T1", 9, "Corum")] * 5 + [("T1", 9, "Amedspor")] * 3  # 62%: non abbastanza netto
     assert pick_team_names(rows) == {("E0", 64): "Hull", ("E2", 13): "Leicester"}
+
+
+def test_odds_closing_saves_player_markets_linked_to_players(db):
+    from app.models.cecchino_v4 import CecchinoV4PlayerOdds
+
+    _run(db, "fixtures", params={"days": 1})
+    fx = _fixture(db, 1001)
+    fx.lineups_json = {"home": {"starters": [{"id": 22, "name": "R. Leão", "pos": "F"}], "bench": []}, "away": {"starters": [], "bench": []}}
+    db.commit()
+    fake = FakeClient()
+    for item in fake.samples["odds_fixture"]["response"]:
+        for bk in item["bookmakers"]:
+            if int(bk["id"]) == 8:
+                bk["bets"].append({"id": 900, "name": "Home Player Shots On Target",
+                                   "values": [{"value": "Rafael Leão - Over 0.5", "odd": "1.80"}, {"value": "Nessuno - Over 0.5", "odd": "5.00"}]})
+    before = datetime(2026, 9, 21, 18, 20, tzinfo=timezone.utc)
+    job, _ = _run(db, "odds_closing", fake=fake, now=before)
+    assert job.status == "done", job.error_message
+    assert job.result_json["snapshots_stored"] == 2 and job.result_json["player_odds_stored"] == 1
+    row = db.scalars(select(CecchinoV4PlayerOdds)).one()
+    assert row.bookmaker_id == 8 and row.kind == "chiusura" and row.bets_json[0]["bet"] == "Home Player Shots On Target"
+    leao, nobody = row.lines_json
+    assert (leao["market"], leao["line"], leao["odd"], leao["player_api_id"], leao["player_side"]) == ("sot", 0.5, 1.8, 22, "home")
+    assert nobody["player_api_id"] is None

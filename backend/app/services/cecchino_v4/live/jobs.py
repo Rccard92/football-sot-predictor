@@ -30,6 +30,7 @@ from app.models.cecchino_v4 import (
     CecchinoV4LeagueDay,
     CecchinoV4OddsSnapshot,
     CecchinoV4PlayerMinutes,
+    CecchinoV4PlayerOdds,
     CecchinoV4TeamMap,
 )
 from app.services.cecchino_v4 import settings as v4_settings
@@ -58,6 +59,8 @@ from app.services.cecchino_v4.live.normalize import (
     normalize_odds_item,
     normalize_players,
     normalize_standings,
+    link_player_name,
+    player_lines_of,
     normalize_statistics,
     odds_item_fixture_id,
     rome_date,
@@ -582,6 +585,55 @@ def _store_snapshot(ctx: JobContext, fixture_id: int, bookmaker_id: int, kind: s
     return row
 
 
+def player_candidates(db: Session, fx: CecchinoV4Fixture) -> list[tuple[int, str, str]]:
+    """(id, nome, lato) dei giocatori delle due squadre: formazione della partita se c'e', piu' chi ha giocato in stagione."""
+    sides = {int(fx.home_team_api_id): "home", int(fx.away_team_api_id): "away"}
+    out: dict[tuple[int, str], tuple[int, str, str]] = {}
+    lu = fx.lineups_json if isinstance(fx.lineups_json, dict) else {}
+    for side in ("home", "away"):
+        for group in ("starters", "bench"):
+            for p in ((lu.get(side) or {}).get(group)) or []:
+                try:
+                    pid = int(p.get("id"))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if p.get("name"):
+                    out[(pid, side)] = (pid, str(p["name"]), side)
+    rows = db.execute(
+        select(CecchinoV4PlayerMinutes.player_api_id, CecchinoV4PlayerMinutes.player_name, CecchinoV4PlayerMinutes.team_api_id)
+        .join(CecchinoV4Fixture, CecchinoV4Fixture.id == CecchinoV4PlayerMinutes.fixture_id)
+        .where(CecchinoV4PlayerMinutes.team_api_id.in_(list(sides)), CecchinoV4Fixture.season_label == fx.season_label)
+        .distinct()
+    ).all()
+    for pid, name, team in rows:
+        side = sides.get(int(team))
+        if side and name and (int(pid), side) not in out:
+            out[(int(pid), side)] = (int(pid), str(name), side)
+    return list(out.values())
+
+
+def _store_player_odds(ctx: JobContext, fx: CecchinoV4Fixture, bookmaker_id: int, kind: str, player_bets: list[dict[str, Any]], cache: dict[int, Any]) -> bool:
+    """Salva i mercati giocatore com'erano piu' la lettura collegata ai giocatori; nessuna chiamata API."""
+    if not player_bets:
+        return False
+    try:
+        with ctx.db.begin_nested():  # un errore qui non deve annullare le istantanee di squadra della stessa transazione
+            if fx.id not in cache:
+                cache[fx.id] = player_candidates(ctx.db, fx)
+            lines = player_lines_of(player_bets)
+            for line in lines:
+                hit = link_player_name(line.get("player_name"), cache[fx.id], line.get("side"))
+                line["player_api_id"], line["player_side"] = (hit[0], hit[1]) if hit else (None, None)
+            ctx.db.add(
+                CecchinoV4PlayerOdds(fixture_id=int(fx.id), bookmaker_id=int(bookmaker_id), kind=kind, taken_at=ctx.now,
+                                     bets_json=player_bets, lines_json=lines, created_at=ctx.clock())
+            )
+        return True
+    except Exception:  # noqa: BLE001 - le quote di squadra non devono mai saltare per i mercati giocatore
+        logger.exception("quote giocatore non salvate per la partita %s", fx.id)
+        return False
+
+
 def job_odds_snapshot(ctx: JobContext) -> dict[str, Any]:
     """Tre istantanee al giorno (mattina, pomeriggio, sera) per campionato, data e bookmaker.
 
@@ -592,7 +644,8 @@ def job_odds_snapshot(ctx: JobContext) -> dict[str, Any]:
     since = ctx.now - SNAPSHOT_REPEAT_GAP
     days = [ctx.today + timedelta(days=i) for i in range(int(ctx.params.get("days", ODDS_SNAPSHOT_DAYS)))]
     leagues = _leagues_with_stat_markets(ctx)  # campionati senza mercati statistici: nessuna chiamata
-    stored = skipped_calls = calls_done = 0
+    stored = skipped_calls = calls_done = player_stored = 0
+    player_cache: dict[int, Any] = {}
     unmapped: dict[str, int] = {}
     total_steps = len(leagues) * len(days) * len(BOOKMAKERS)
     step = 0
@@ -632,9 +685,10 @@ def job_odds_snapshot(ctx: JobContext) -> dict[str, Any]:
                         unmapped[name] = unmapped.get(name, 0) + 1
                     if _store_snapshot(ctx, fx.id, bookmaker_id, kind, norm.markets) is not None:
                         stored += 1
+                    player_stored += _store_player_odds(ctx, fx, bookmaker_id, kind, norm.player_bets, player_cache)
                 ctx.db.commit()
                 ctx.heartbeat(f"quote {lg.code} {day.isoformat()} {BOOKMAKERS[bookmaker_id]}", step / total_steps * 100.0)
-    return {"kind": kind, "days": [d.isoformat() for d in days], "snapshots_stored": stored, "league_date_calls": calls_done, "league_date_skipped": skipped_calls, "unmapped_bets": unmapped}
+    return {"kind": kind, "days": [d.isoformat() for d in days], "snapshots_stored": stored, "league_date_calls": calls_done, "league_date_skipped": skipped_calls, "player_odds_stored": player_stored, "unmapped_bets": unmapped}
 
 
 def job_odds_closing(ctx: JobContext) -> dict[str, Any]:
@@ -652,16 +706,18 @@ def job_odds_closing(ctx: JobContext) -> dict[str, Any]:
         ).all()
     )
     todo = [f for f in rows if f.id not in already]
-    stored = 0
+    stored = player_stored = 0
+    player_cache: dict[int, Any] = {}
     for i, fx in enumerate(todo):
         items = ctx.client.odds_by_fixture(int(fx.api_fixture_id))
         for item in items:
             for bookmaker_id, norm in normalize_odds_item(item, bookmaker_ids=set(BOOKMAKERS)).items():
                 if _store_snapshot(ctx, fx.id, bookmaker_id, "chiusura", norm.markets) is not None:
                     stored += 1
+                player_stored += _store_player_odds(ctx, fx, bookmaker_id, "chiusura", norm.player_bets, player_cache)
         ctx.db.commit()
         ctx.heartbeat(f"chiusura {fx.home_team} - {fx.away_team}", (i + 1) / len(todo) * 100.0)
-    return {"fixtures_in_window": len(rows), "fixtures_fetched": len(todo), "snapshots_stored": stored}
+    return {"fixtures_in_window": len(rows), "fixtures_fetched": len(todo), "snapshots_stored": stored, "player_odds_stored": player_stored}
 
 
 # --- job: matrice copertura ----------------------------------------------------------------------------------------------------
@@ -693,6 +749,7 @@ def job_coverage_scan(ctx: JobContext) -> dict[str, Any]:
     }
     unmapped: dict[str, dict[str, Any]] = {}
     stored = 0
+    player_cache: dict[int, Any] = {}
     for i, fx in enumerate(rows):
         entry = matrix[fx.league_code]
         entry["fixtures_checked"] += 1
@@ -719,6 +776,7 @@ def job_coverage_scan(ctx: JobContext) -> dict[str, Any]:
                 if norm.markets and fx.id not in _recent_snapshot_fixture_ids(ctx.db, [fx.id], bookmaker_id, kind, since):
                     if _store_snapshot(ctx, fx.id, bookmaker_id, kind, norm.markets) is not None:
                         stored += 1
+                        _store_player_odds(ctx, fx, bookmaker_id, kind, norm.player_bets, player_cache)
         entry["fixtures_with_odds"] += int(had_odds)
         ctx.db.commit()
         ctx.heartbeat(f"copertura {fx.league_code} {fx.home_team} - {fx.away_team}", (i + 1) / len(rows) * 100.0)
