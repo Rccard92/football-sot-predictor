@@ -389,3 +389,17 @@ def test_data_quality_and_engine_data(db):
     assert set(payload) == {"coverage", "quality", "api_budget", "odds_registry"}
     assert payload["coverage"] == []  # nessun coverage_scan ancora
     assert payload["api_budget"]["stop_at"] == 7000
+
+
+def test_apply_lineup_starters_uses_official_lineup():
+    from types import SimpleNamespace
+
+    from app.services.cecchino_v4.live.jobs import apply_lineup_starters
+
+    starters = {"home": {"starters": [{"id": i} for i in range(1, 12)]}, "away": {"starters": [{"id": i} for i in range(101, 112)]}}
+    players = [{"player_api_id": 1, "started": True}, {"player_api_id": 50, "started": True}, {"player_api_id": 105, "started": False}]
+    out = apply_lineup_starters(SimpleNamespace(lineups_json=starters), players)
+    assert [p["started"] for p in out] == [True, False, True]
+    # formazione assente o incompleta: si lascia quello che dice la risposta
+    same = apply_lineup_starters(SimpleNamespace(lineups_json=None), [{"player_api_id": 50, "started": True}])
+    assert same[0]["started"] is True

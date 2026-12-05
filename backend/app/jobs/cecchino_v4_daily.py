@@ -7,7 +7,7 @@
     python -m app.jobs.cecchino_v4_daily settle    # solo regolamento
 
 Il passo "v5" (liste degli specialisti V5, docs/v5/LIVE_REGOLE.md) gira dopo le previsioni in daily, odds e prematch.
-Il passo "history_players" (solo daily, ultimo) scarica lo storico di giocatori e assenze dei 16 campionati a blocchi
+Il passo "history_players" (daily e odds, ultimo) scarica lo storico di giocatori e assenze dei 16 campionati a blocchi
 (al massimo 2.500 chiamate per giro, mai oltre 4.500 chiamate nel giorno).
 
 Esce subito, senza chiamate, se CECCHINO_V4_ENABLED non e' vero. Ogni job live registra le chiamate
@@ -29,7 +29,8 @@ logger = logging.getLogger("cecchino_v4_daily")
 
 PLANS: dict[str, list[str]] = {
     "daily": ["fixtures", "odds_snapshot", "post_match", "predict", "v5", "settle", "history_players"],
-    "odds": ["odds_snapshot", "shortlist", "v5", "settle"],  # odds_snapshot con `force`: quote sempre fresche
+    # 05/12/2026: anche nel pomeriggio il recupero storico giocatori, sempre entro il tetto di 4.500 chiamate al giorno
+    "odds": ["odds_snapshot", "shortlist", "v5", "settle", "history_players"],  # odds_snapshot con `force`: quote sempre fresche
     "prematch": ["lineups", "odds_closing", "post_match", "shortlist", "v5", "settle"],
     "predict": ["predict"],
     "settle": ["settle"],
