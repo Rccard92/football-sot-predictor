@@ -145,6 +145,14 @@ def get_c3_morning_exam(start: bool = Query(default=False)) -> JSONResponse:
     return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
 
 
+@router.get("/v5/m1-player-engine-exam")
+def get_m1_player_engine_exam(start: bool = Query(default=False)) -> JSONResponse:
+    """Esame M1 motore giocatori (docs/v5/esami/M1_MOTORE_GIOCATORI_PREREGISTRAZIONE.md): `start=true` lo avvia."""
+    from app.services.cecchino_v5.player_engine import exam_state
+
+    return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
+
+
 @router.get("/v5/fase2-diag")
 def get_fase2_diag(start: bool = Query(default=False)) -> JSONResponse:
     """Diagnosi delle giocabili su quote V4 (app/services/cecchino_v5/fase2_diag.py): `start=true` la avvia in sottofondo."""
