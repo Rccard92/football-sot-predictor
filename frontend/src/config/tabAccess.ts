@@ -6,14 +6,21 @@ import { NAV_ALL, type NavItem } from './navItems'
 /** L'Admin resta solo agli amministratori: non e' una scheda assegnabile. */
 export const ADMIN_ONLY_TAB = 'admin'
 
+/** La Dashboard (home dal 05/12/2026) non e' una scheda del backend: legge solo dati di Cecchino Today e del
+ *  Diario, quindi la vede chi ha almeno una di queste due schede; ogni riquadro si mostra solo con la sua. */
+export const DASHBOARD_TAB = 'dashboard'
+export const DASHBOARD_SOURCE_TABS = ['cecchino-today', 'diario-analisi'] as const
+
 export function tabKeyOfPath(path: string): string {
-  return path.replace(/^\/+/, '').split(/[/?#]/)[0] ?? ''
+  const key = path.replace(/^\/+/, '').split(/[/?#]/)[0] ?? ''
+  return key === '' ? DASHBOARD_TAB : key
 }
 
 /** Scheda a cui appartiene un indirizzo della dashboard (null = nessuna scheda, es. pagina inesistente). */
 export function tabKeyForPathname(pathname: string): string | null {
   const p = pathname.replace(/\/+$/, '') || '/'
-  if (p === '/' || p === '/cecchino') return 'cecchino-today'
+  if (p === '/') return DASHBOARD_TAB
+  if (p === '/cecchino') return 'cecchino-today'
   if (p === '/monitoraggio-segnali-lab' || p.startsWith('/cecchino/ricerca-')) return 'monitoraggio-moduli'
   const first = tabKeyOfPath(p)
   if (first === ADMIN_ONLY_TAB) return ADMIN_ONLY_TAB
@@ -24,6 +31,7 @@ export function canSeeTab(key: string | null, isAdmin: boolean, allowed: readonl
   if (isAdmin) return true
   if (key === null) return true
   if (key === ADMIN_ONLY_TAB) return false
+  if (key === DASHBOARD_TAB) return DASHBOARD_SOURCE_TABS.some((k) => allowed.includes(k))
   return allowed.includes(key)
 }
 

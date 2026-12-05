@@ -1,5 +1,6 @@
 import { useSidebarLayout } from '../contexts/SidebarLayoutContext'
-import { useCompetition } from '../contexts/CompetitionContext'
+import { BrandLockup } from './brand/BrandLockup'
+import { ThemeToggle } from './ThemeToggle'
 
 function MenuIcon() {
   return (
@@ -23,10 +24,9 @@ function MenuIcon() {
 
 export function MobileTopBar() {
   const { mobileOpen, openMobile } = useSidebarLayout()
-  const { selectedCompetition } = useCompetition()
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-3 border-b border-slate-200/80 bg-slate-50/95 px-4 backdrop-blur md:hidden">
+    <header className="theme-fade sticky top-0 z-40 flex h-14 shrink-0 items-center gap-3 bg-surface px-3 text-ink shadow-card md:hidden">
       <button
         type="button"
         id="mobile-nav-trigger"
@@ -34,16 +34,14 @@ export function MobileTopBar() {
         aria-expanded={mobileOpen}
         aria-controls="mobile-nav-drawer"
         onClick={openMobile}
-        className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-700 shadow-sm transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-ink transition-colors hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
         <MenuIcon />
       </button>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-slate-900">SOT Predictor</p>
-        <p className="truncate text-[10px] text-slate-500">
-          {selectedCompetition ? `${selectedCompetition.name} ${selectedCompetition.season}` : 'Campionato…'}
-        </p>
+      <div className="flex min-w-0 flex-1 justify-center">
+        <BrandLockup size="sm" />
       </div>
+      <ThemeToggle variant="icon" />
     </header>
   )
 }

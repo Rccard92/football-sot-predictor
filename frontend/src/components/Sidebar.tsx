@@ -3,8 +3,10 @@ import { visibleNavItems } from '../config/tabAccess'
 import { useAuth } from '../contexts/AuthContext'
 import { UserMenu } from './auth/UserMenu'
 import { useSidebarLayout } from '../contexts/SidebarLayoutContext'
+import { BrandLockup } from './brand/BrandLockup'
 import { CompetitionSelector } from './CompetitionSelector'
 import { NavLinks } from './nav/NavLinks'
+import { ThemeToggle } from './ThemeToggle'
 
 function ChevronIcon({ collapsed }: { collapsed: boolean }) {
   return (
@@ -24,6 +26,8 @@ function ChevronIcon({ collapsed }: { collapsed: boolean }) {
   )
 }
 
+const sectionTitle = 'px-3 pb-1 text-[12px] font-medium text-muted'
+
 export function Sidebar() {
   const { collapsed, toggleCollapsed } = useSidebarLayout()
   const { isAdmin, allowedTabs } = useAuth()
@@ -34,71 +38,58 @@ export function Sidebar() {
 
   return (
     <aside
-      className={`sticky top-0 hidden h-screen max-h-screen shrink-0 self-start flex-col border-r border-slate-200/80 bg-slate-50/80 transition-[width] duration-200 md:flex ${
-        collapsed ? 'w-[72px]' : 'w-60'
+      className={`theme-fade sticky top-0 z-30 hidden h-screen max-h-screen shrink-0 self-start flex-col border-r border-line bg-surface text-ink transition-[width] duration-200 md:flex ${
+        collapsed ? 'w-[76px]' : 'w-[248px]'
       }`}
     >
-      <div
-        className={`border-b border-slate-200/80 ${collapsed ? 'px-2 py-4 text-center' : 'px-4 py-5'}`}
-      >
-        {!collapsed ? (
-          <>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">SOT Predictor</p>
-            <div className="mt-3">
-              <CompetitionSelector />
-            </div>
-          </>
-        ) : (
-          <div className="flex justify-center">
-            <CompetitionSelector collapsed />
-          </div>
-        )}
+      <div className={collapsed ? 'flex justify-center px-2 pb-3 pt-5' : 'px-5 pb-3 pt-5'}>
+        <BrandLockup compact={collapsed} />
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
+      <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3">
         {cecchino.length ? (
           <div>
-            {!collapsed ? (
-              <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Cecchino
-              </p>
-            ) : null}
-            <nav className="mt-0.5 flex flex-col gap-0.5">
+            {!collapsed ? <p className={`${sectionTitle} pt-2`}>Cecchino</p> : null}
+            <nav className="mt-0.5 flex flex-col gap-0.5" aria-label="Cecchino">
               <NavLinks items={cecchino} collapsed={collapsed} />
             </nav>
           </div>
         ) : null}
 
         {main.length ? (
-          <div className={collapsed ? 'border-t border-slate-200/80 pt-2' : 'border-t border-slate-200/80 pt-3'}>
-            <nav className="flex flex-col gap-0.5">
+          <div className="border-t border-line pt-3">
+            {!collapsed ? <p className={sectionTitle}>Generale</p> : null}
+            <nav className="flex flex-col gap-0.5" aria-label="Generale">
               <NavLinks items={main} collapsed={collapsed} />
             </nav>
           </div>
         ) : null}
 
         {tech.length ? (
-          <div className={collapsed ? 'border-t border-slate-200/80 pt-2' : 'border-t border-slate-200/80 pt-3'}>
-            {!collapsed ? (
-              <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Strumenti tecnici
-              </p>
-            ) : null}
-            <nav className="mt-0.5 flex flex-col gap-0.5">
+          <div className="border-t border-line pt-3">
+            {!collapsed ? <p className={sectionTitle}>Strumenti tecnici</p> : null}
+            <nav className="mt-0.5 flex flex-col gap-0.5" aria-label="Strumenti tecnici">
               <NavLinks items={tech} collapsed={collapsed} />
             </nav>
           </div>
         ) : null}
+
+        {!collapsed ? (
+          <div className="border-t border-line px-1 pt-3">
+            <CompetitionSelector />
+          </div>
+        ) : null}
       </div>
 
-      <div className="border-t border-slate-200/80 p-2">
+      <div className="space-y-2 border-t border-line p-3">
+        <ThemeToggle collapsed={collapsed} />
         <UserMenu collapsed={collapsed} />
         <button
           type="button"
           onClick={toggleCollapsed}
           aria-label={collapsed ? 'Espandi menu' : 'Comprimi menu'}
-          className={`flex w-full items-center rounded-xl border border-slate-200/80 bg-white text-slate-600 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${
-            collapsed ? 'justify-center p-2.5' : 'gap-2 px-3 py-2 text-xs font-medium'
+          className={`flex w-full items-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+            collapsed ? 'justify-center p-2.5' : 'gap-2 px-3 py-2 text-[13px] font-medium'
           }`}
         >
           <ChevronIcon collapsed={collapsed} />

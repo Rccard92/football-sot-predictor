@@ -6,6 +6,7 @@ import { AuthProvider } from './contexts/AuthContext'
 import { LegacyLabRedirect } from './components/module-monitoring/LegacyLabRedirect'
 import { todaySkeleton } from './components/cecchino/cecchinoTodayStyles'
 import { CecchinoTodayPage } from './pages/CecchinoTodayPage'
+import { DashboardPage } from './pages/DashboardPage'
 
 // La pagina di atterraggio (Cecchino Today) e il Layout restano nel bundle iniziale;
 // le altre pagine si caricano solo quando si apre la loro rotta.
@@ -103,7 +104,7 @@ export default function App() {
         <BrowserRouter>
       <Routes>
         <Route element={<Layout />}>
-          <Route path="/" element={<CecchinoTodayPage />} />
+          <Route path="/" element={<DashboardPage />} />
           <Route path="/cecchino" element={<Navigate to="/cecchino-today" replace />} />
           <Route path="/cecchino-today" element={<CecchinoTodayPage />} />
           <Route
