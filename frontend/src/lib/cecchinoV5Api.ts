@@ -232,6 +232,38 @@ export type V5Dynamic = {
   stats: V5DynamicStat[]
 }
 
+// --- Verdetto della scheda partita (05/12/2026) ---
+
+export type V5VerdictLeg = {
+  stat: string
+  side: 'total' | 'home' | 'away'
+  direction: 'over' | 'under'
+  line: number
+  market_key: string
+  label: string
+  probability: number
+  quota: number
+  bookmaker: string | null
+  valore: boolean
+}
+
+export type V5VerdictCombo = {
+  label: string
+  legs: V5VerdictLeg[]
+  probability: number
+  probability_independent: number
+  quota: number
+  fair_quota: number
+  min_quota: number
+  valore: boolean
+}
+
+export type V5Verdict = {
+  advised: V5VerdictLeg[]
+  reason: string | null
+  combo: V5VerdictCombo | null
+}
+
 export type V5FixtureView = {
   status: 'ok' | 'fuori_perimetro' | 'not_found'
   message?: string
@@ -251,6 +283,7 @@ export type V5FixtureView = {
   specialists?: V5SpecialistView[]
   specialist_labels?: Record<string, string>
   combos?: V5Combo[]
+  verdict?: V5Verdict
   dynamic?: V5Dynamic
   plays?: V5FixturePlay[]
 }

@@ -28,7 +28,9 @@ from app.services.cecchino_v5.constants import (
     BOOKMAKER_BET365_ID,
     BOOKMAKERS,
     COMBO_FROM,
+    COMBO_GIOC_KEY,
     COMBO_KEY,
+    COMBO_KEYS,
     HISTORY_DYNAMIC,
     HISTORY_WITH_V4,
     LEAGUE_LEADS,
@@ -359,6 +361,7 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
 
         # linee giocabili (docs/v5/esami/FASE2_FORZA_DINAMICA_RISULTATO.md): prima la probabilita', valore come bollino
         _place_playable(db, fixtures, odds, hist, taken, report, now)
+        report.created[COMBO_GIOC_KEY] = _place_combo_gioc(db, fixtures, odds, hist, taken, now)
 
     best_valore: list[Candidate] = []
     for f in fixtures:
@@ -410,6 +413,50 @@ def _place_playable(db: Session, fixtures, odds, hist: History, taken, report: V
             _insert(db, key, STATUS_PLAYABLE, c, now, legs)
             taken.add((key, f.id))
             report.created[key] = report.created.get(key, 0) + 1
+
+
+def _place_combo_gioc(db: Session, fixtures, odds, hist: History, taken, now: datetime) -> int:
+    """Combo delle giocabili (verdetto della scheda): una per partita, quota = prodotto delle quote singole."""
+    from app.services.cecchino_v5.playable import picks_for_fixture
+    from app.services.cecchino_v5.verdict import best_combo, legs_from_picks
+
+    n = 0
+    for f in fixtures:
+        if (COMBO_GIOC_KEY, f.id) in taken:
+            continue
+        books = odds.get(f.id, {})
+        try:
+            picks = picks_for_fixture(hist, f, books)
+        except Exception:  # noqa: BLE001 - una partita sbagliata non ferma la lista
+            logger.exception("combo giocabili %s", f.id)
+            continue
+        combo = best_combo(legs_from_picks(picks, f.home_team, f.away_team))
+        if combo is None:
+            continue
+        taken_at = max((p.taken_at for p in picks if p.taken_at is not None), default=None)
+        db.add(
+            CecchinoV5Play(
+                day=f.match_date,
+                specialist=COMBO_GIOC_KEY,
+                status=STATUS_OBSERVATION,
+                version=VERSION,
+                fixture_id=f.id,
+                league_code=f.league_code,
+                market_key="COMBO:giocabili",
+                label=combo["label"][:160],
+                expected=None,
+                probability=combo["probability"],
+                prob_prudent=combo["probability"],
+                quota=combo["quota"],
+                bookmaker_id=0,
+                taken_at=taken_at,
+                legs_json=combo,
+                created_at=now,
+            )
+        )
+        taken.add((COMBO_GIOC_KEY, f.id))
+        n += 1
+    return n
 
 
 def _place_combos(db: Session, fixtures, goals, odds, hist, taken, now: datetime) -> int:
@@ -504,7 +551,7 @@ def backfill_novig(db: Session) -> int:
         select(CecchinoV5Play).where(
             CecchinoV5Play.closing_quota.is_not(None),
             CecchinoV5Play.clv_novig.is_(None),
-            CecchinoV5Play.specialist != COMBO_KEY,
+            CecchinoV5Play.specialist.not_in(COMBO_KEYS),
         )
     ).scalars().all()
     if not plays:
@@ -546,7 +593,7 @@ def settle_plays(db: Session, *, now: datetime | None = None) -> int:
         closing[(snap.fixture_id, snap.bookmaker_id)] = snap.markets_json or {}
     done = 0
     for play, f in rows:
-        if play.specialist == COMBO_KEY:
+        if play.specialist in COMBO_KEYS:
             outcome = _settle_combo(play, f, closing) if _finished(f) else None
             if outcome is None and (f.status or "") in CANCELLED_STATUSES and play.day <= (now.astimezone(ROME).date() - timedelta(days=CANCELLED_VOID_AFTER_DAYS)):
                 outcome = VOID
@@ -621,8 +668,8 @@ def plays_for_day(db: Session, day: date) -> list[dict[str, Any]]:
                 "result": p.result,
                 "profit_units": p.profit_units,
                 "score": f"{f.ft_home}-{f.ft_away}" if f.ft_home is not None else None,
-                "combo": p.legs_json if p.specialist == COMBO_KEY else None,
-                "detail": p.legs_json if p.specialist != COMBO_KEY else None,
+                "combo": p.legs_json if p.specialist in COMBO_KEYS else None,
+                "detail": p.legs_json if p.specialist not in COMBO_KEYS else None,
             }
         )
     return out

@@ -73,7 +73,10 @@ def fixture_predictions(today_fixture_id: int, db: Session = Depends(get_db)) ->
         select(CecchinoLivePrediction).where(CecchinoLivePrediction.today_fixture_id == int(today_fixture_id))
     ).all()
     items = {r.model: {**_to_dict(r), "source": "registro"} for r in rows}
-    if MODEL_V25 not in items:
+    from app.core.legacy_freeze import legacy_modules_enabled
+
+    # 05/12/2026: anteprima V2.5 al momento solo con i moduli legacy accesi (congelati: niente calcolo a ogni clic)
+    if MODEL_V25 not in items and legacy_modules_enabled():
         today = db.get(CecchinoTodayFixture, int(today_fixture_id))
         fixture = db.get(Fixture, int(today.local_fixture_id)) if today and today.local_fixture_id else None
         if fixture is not None:

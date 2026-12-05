@@ -1,93 +1,43 @@
 /** @vitest-environment jsdom */
-import { describe, expect, it, afterEach } from 'vitest'
+import { describe, expect, it, afterEach, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { CecchinoTodayDetailPanel } from './CecchinoTodayDetailPanel'
 import type { CecchinoTodayDetailResponse } from '../../lib/cecchinoTodayApi'
-import { V35_VALID_SNAPSHOT } from './fixtures/purchasabilityV35Fixtures'
-import { V36_VALID_SNAPSHOT } from './fixtures/purchasabilityV36Fixtures'
-import { V31_SNAPSHOT } from './fixtures/purchasabilityV31Fixtures'
 
-const FORBIDDEN = [
-  'Acquistabilità V3.5',
-  'LIVE SHADOW',
-  'structural_v1',
-  'Candidate A',
-  'Candidate B',
-  'Candidate C',
-  'Candidate D',
-  'Scarica audit V3.5',
-  'Scarica dataset V3.5',
-]
+const fetchV5 = vi.fn()
+vi.mock('../../lib/cecchinoV5Api', () => ({
+  fetchV5TodayFixture: (id: number) => fetchV5(id),
+}))
 
-function baseDetail(
-  overrides: Partial<CecchinoTodayDetailResponse> = {},
-): CecchinoTodayDetailResponse {
+function baseDetail(overrides: Partial<CecchinoTodayDetailResponse> = {}): CecchinoTodayDetailResponse {
   return {
     status: 'ok',
     id: 1,
     today_fixture_id: 1,
     provider_fixture_id: 100,
-    scan_date: '2026-08-26',
+    scan_date: '2026-12-05',
     home_team_name: 'Home',
     away_team_name: 'Away',
-    purchasability_preview_v31: V31_SNAPSHOT,
-    purchasability_preview_v35: V35_VALID_SNAPSHOT,
-    purchasability_v35_snapshot_status: 'valid',
-    purchasability_preview_v35_v2: V36_VALID_SNAPSHOT,
-    purchasability_v35_v2_snapshot_status: 'valid',
     ...overrides,
   } as CecchinoTodayDetailResponse
 }
 
-function renderDetail(detail: CecchinoTodayDetailResponse) {
-  return render(
-    <MemoryRouter>
-      <CecchinoTodayDetailPanel detail={detail} />
-    </MemoryRouter>,
-  )
-}
-
-describe('CecchinoTodayDetailPanel production route V3.6', () => {
+describe('CecchinoTodayDetailPanel dal 05/12/2026: solo V5', () => {
   afterEach(() => {
     cleanup()
+    fetchV5.mockReset()
   })
 
-  it('mostra V3.6 e nasconde V3.5 anche se payload V3.5 valido', () => {
-    renderDetail(baseDetail())
-    expect(screen.getByTestId('cecchino-purchasability-v36-panel')).toBeTruthy()
-    expect(screen.getByText('Indice di Acquistabilità V3.6')).toBeTruthy()
-    expect(screen.queryByTestId('cecchino-purchasability-v35-panel')).toBeNull()
-    const body = document.body.textContent ?? ''
-    for (const s of FORBIDDEN) {
-      expect(body).not.toContain(s)
-    }
-  })
-
-  it('versione precedente V3.1 non più mostrata', () => {
-    renderDetail(baseDetail())
-    expect(screen.queryByTestId('purchasability-v31-legacy')).toBeNull()
-  })
-
-  it('absent V3.6 non fa fallback a V3.5', () => {
-    renderDetail(
-      baseDetail({
-        purchasability_preview_v35_v2: null,
-        purchasability_v35_v2_snapshot_status: 'absent',
-        purchasability_preview_v35: V35_VALID_SNAPSHOT,
-        purchasability_v35_snapshot_status: 'valid',
-      }),
+  it('niente tab dei motori congelati, carica solo la V5', () => {
+    fetchV5.mockReturnValue(new Promise(() => undefined))
+    render(
+      <MemoryRouter>
+        <CecchinoTodayDetailPanel detail={baseDetail()} />
+      </MemoryRouter>,
     )
-    expect(screen.getByTestId('v36-absent-message')).toBeTruthy()
-    expect(screen.queryByTestId('cecchino-purchasability-v35-panel')).toBeNull()
-    expect(document.body.textContent).not.toContain('Acquistabilità V3.5')
-    expect(document.body.textContent).not.toContain('LIVE SHADOW')
-  })
-
-  it('final score senza percentuale', () => {
-    renderDetail(baseDetail())
-    const score = screen.getByTestId('v36-final-score')
-    expect(score.textContent).toMatch(/\/ 100/)
-    expect(score.textContent).not.toContain('%')
+    expect(screen.queryByRole('tablist', { name: 'Motore di analisi' })).toBeNull()
+    expect(document.body.textContent).not.toContain('Indice di Acquistabilità V3.6')
+    expect(fetchV5).toHaveBeenCalledWith(1)
   })
 })

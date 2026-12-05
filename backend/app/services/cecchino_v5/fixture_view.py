@@ -21,7 +21,7 @@ from app.models.cecchino_v4 import CecchinoV4Fixture, CecchinoV4Prediction
 from app.models.cecchino_v5 import CecchinoV5Play
 from app.services.cecchino_v4.selection.labels import market_label
 from app.services.cecchino_v5.constants import (
-    COMBO_KEY,
+    COMBO_KEYS,
     HISTORY_DYNAMIC,
     HISTORY_WITH_V4,
     MIN_EDGE,
@@ -178,6 +178,17 @@ def _valore_block(f: CecchinoV4Fixture, goals: dict[str, Any] | None, books: dic
 DYNAMIC_LINES = 5  # linee vicine all'attesa mostrate per mercato, oltre alla giocabile
 
 
+def _verdict_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str, Any]:
+    """Cosa giocare, in poche righe: giocabili consigliate dalla regola del verdetto e la combo delle giocabili."""
+    from app.services.cecchino_v5.playable import picks_for_fixture
+    from app.services.cecchino_v5.verdict import legs_from_picks, verdict
+
+    if not f.home_team_history or not f.away_team_history:
+        return {"advised": [], "combo": None, "reason": "Squadre non collegate allo storico: la V5 non puo' stimare."}
+    picks = picks_for_fixture(hist, f, books)
+    return verdict(legs_from_picks(picks, f.home_team, f.away_team), has_odds=bool(books))
+
+
 def _exam_hit(stat: str) -> dict[str, Any] | None:
     hit = PLAYABLE_EXAM_HIT.get(stat)
     return {"plays": hit[0], "win_pct": hit[1]} if hit else None
@@ -303,6 +314,7 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
         },
         "specialists": [_stat_block(s, hist, f, goals, odds) for s in STAT_SPECIALISTS] + [_valore_block(f, goals, odds)],
         "specialist_labels": SPECIALIST_LABELS,
+        "verdict": _verdict_block(hist, f, odds),
         "dynamic": _dynamic_block(hist, f, odds),
         "combos": _combos_block(hist, f, goals),
         "plays": [
@@ -320,8 +332,8 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
                 "clv": p.clv,
                 "result": p.result,
                 "profit_units": p.profit_units,
-                "combo": p.legs_json if p.specialist == COMBO_KEY else None,
-                "detail": p.legs_json if p.specialist != COMBO_KEY else None,
+                "combo": p.legs_json if p.specialist in COMBO_KEYS else None,
+                "detail": p.legs_json if p.specialist not in COMBO_KEYS else None,
             }
             for p in plays
         ],

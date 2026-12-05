@@ -1,19 +1,8 @@
-import { useMemo, useState } from 'react'
-import type { CecchinoSignalsMatrix } from '../../lib/cecchinoApi'
-import type {
-  CecchinoTodayDetailResponse,
-} from '../../lib/cecchinoTodayApi'
-import { indexPurchasabilityV36ByMarketKey, partitionTodayDetailWarnings } from '../../lib/cecchinoTodayApi'
-import { CecchinoSignalsCard } from './CecchinoSignalsCard'
-import { CecchinoTodayDetailHeader } from './CecchinoTodayDetailHeader'
+import type { CecchinoTodayDetailResponse } from '../../lib/cecchinoTodayApi'
 import { AddToJournalButton } from '../analyst/AddToJournalButton'
-import { CecchinoTodayKpiPanel } from './CecchinoTodayKpiPanel'
-import { CecchinoPurchasabilityV36Panel } from './CecchinoPurchasabilityV36Panel'
-import { CecchinoBalanceV5Panel } from './CecchinoBalanceV5Panel'
-import { CecchinoTodayPicchettiDebugPanel } from './CecchinoTodayPicchettiDebugPanel'
+import { CecchinoTodayDetailHeader } from './CecchinoTodayDetailHeader'
+import { CecchinoV5Panel } from './CecchinoV5Panel'
 import { todayCard, todayCardPadding, todaySkeleton } from './cecchinoTodayStyles'
-import { CecchinoV25Panel, CecchinoV32Panel, CecchinoV3Panel, CecchinoV5Panel, EngineTabBar, type EngineTab } from './CecchinoEnginePanels'
-import { CecchinoV2GoalIntensity, CecchinoV2PatternHero, CecchinoV2Patterns, useV2PatternMarkets } from './CecchinoV2Patterns'
 
 type Props = {
   detail: CecchinoTodayDetailResponse
@@ -24,9 +13,7 @@ export function CecchinoTodayDetailPlaceholder() {
   return (
     <div className={`${todayCard} ${todayCardPadding} flex min-h-[320px] flex-col items-center justify-center text-center`}>
       <p className="text-sm font-medium text-slate-700">Seleziona una partita dalla lista</p>
-      <p className="mt-2 max-w-xs text-xs text-slate-500">
-        Il dettaglio con Pannello KPI e segnali Cecchino apparirà qui.
-      </p>
+      <p className="mt-2 max-w-xs text-[13px] text-slate-500">Qui compare cosa ti propone la V5 per quella partita.</p>
     </div>
   )
 }
@@ -35,21 +22,17 @@ export function CecchinoTodayDetailSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Caricamento dettaglio">
       <div className={`${todaySkeleton} h-36 w-full rounded-xl`} />
-      <div className={`${todaySkeleton} h-64 w-full rounded-xl`} />
       <div className={`${todaySkeleton} h-48 w-full rounded-xl`} />
     </div>
   )
 }
 
+/**
+ * Scheda partita di Cecchino Today: dal 05/12/2026 solo la V5. V2, V2.5, V3 e V3.2 sono congelate (nessun calcolo
+ * a ogni clic); il Diario analisi continua a leggere i suoi dati come prima.
+ */
 export function CecchinoTodayDetailPanel({ detail, loading }: Props) {
   const todayFixtureId = detail.today_fixture_id ?? detail.id
-  const [engine, setEngine] = useState<EngineTab>('V2')
-  const v2PatternMarkets = useV2PatternMarkets(todayFixtureId)
-
-  const purchasabilityV36ByMarketKey = useMemo(
-    () => indexPurchasabilityV36ByMarketKey(detail.purchasability_preview_v35_v2),
-    [detail.purchasability_preview_v35_v2],
-  )
 
   if (loading) {
     return <CecchinoTodayDetailSkeleton />
@@ -63,110 +46,17 @@ export function CecchinoTodayDetailPanel({ detail, loading }: Props) {
     )
   }
 
-  const output = detail.cecchino_output
-  const signals = (detail.signals_matrix ?? output?.signals_matrix) as
-    | CecchinoSignalsMatrix
-    | undefined
-  const { notes: dataNotes, blocking: blockingWarnings } = partitionTodayDetailWarnings(detail.warnings)
-
   return (
     <div className="space-y-5">
       <CecchinoTodayDetailHeader detail={detail} />
 
       {todayFixtureId != null ? (
         <div className="flex justify-end">
-          <AddToJournalButton todayFixtureId={todayFixtureId} source="today" tool={{ engine: engine }} />
+          <AddToJournalButton todayFixtureId={todayFixtureId} source="today" tool={{ engine: 'V5' }} />
         </div>
       ) : null}
 
-      <EngineTabBar value={engine} onChange={setEngine} />
-
-      {engine === 'V2.5' && todayFixtureId != null && <CecchinoV25Panel todayFixtureId={todayFixtureId} />}
-      {engine === 'V3' && todayFixtureId != null && <CecchinoV3Panel todayFixtureId={todayFixtureId} />}
-      {engine === 'V3.2' && todayFixtureId != null && <CecchinoV32Panel todayFixtureId={todayFixtureId} />}
-      {engine === 'V5' && todayFixtureId != null && <CecchinoV5Panel todayFixtureId={todayFixtureId} />}
-
-      {engine === 'V2' && (
-      <>
-      {todayFixtureId != null && (
-        <CecchinoV2PatternHero todayFixtureId={todayFixtureId} v36ByMarket={purchasabilityV36ByMarketKey} />
-      )}
-
-      <CecchinoPurchasabilityV36Panel
-        patternMarkets={v2PatternMarkets}
-        key={`v36-${todayFixtureId}`}
-        snapshot={detail.purchasability_preview_v35_v2}
-        snapshotStatus={detail.purchasability_v35_v2_snapshot_status ?? 'absent'}
-        snapshotReason={detail.purchasability_v35_v2_snapshot_reason}
-        itemsByMarket={purchasabilityV36ByMarketKey}
-        todayFixtureId={todayFixtureId}
-        providerFixtureId={detail.provider_fixture_id}
-      />
-
-      {(detail.kpi_panel_v2 ?? detail.kpi_panel) && (
-        <CecchinoTodayKpiPanel
-          panel={(detail.kpi_panel_v2 ?? detail.kpi_panel)!}
-          bookmakerStatus={(detail.kpi_panel_v2 ?? detail.kpi_panel)?.bookmaker_status}
-          todayFixtureId={detail.today_fixture_id ?? detail.id}
-          providerFixtureId={detail.provider_fixture_id}
-        />
-      )}
-
-      <CecchinoTodayPicchettiDebugPanel
-        todayFixtureId={detail.today_fixture_id ?? detail.id}
-        providerFixtureId={detail.provider_fixture_id}
-        summary={detail.picchetti_debug_summary}
-        kpiPanel={detail.kpi_panel_v2 ?? detail.kpi_panel}
-      />
-
-      <CecchinoBalanceV5Panel
-        balance={detail.balance_v5}
-        identityConsistency={detail.fixture_identity_consistency}
-        snapshotMeta={detail.balance_v5_snapshot_meta}
-        todayFixtureId={detail.today_fixture_id ?? detail.id}
-        providerFixtureId={detail.provider_fixture_id}
-      />
-
-      {todayFixtureId != null && <CecchinoV2GoalIntensity todayFixtureId={todayFixtureId} />}
-
-      {signals && (
-        <CecchinoSignalsCard
-          matrix={signals}
-          scanDate={detail.scan_date}
-          todayFixtureId={detail.today_fixture_id ?? detail.id}
-          providerFixtureId={detail.provider_fixture_id}
-          signalContract={detail.signal_contract ?? null}
-          hideReliability
-        />
-      )}
-
-      {todayFixtureId != null && <CecchinoV2Patterns todayFixtureId={todayFixtureId} />}
-
-      </>
-      )}
-
-      {(blockingWarnings.length > 0 || dataNotes.length > 0) && (
-        <div className="space-y-2 text-xs">
-          {blockingWarnings.length > 0 && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-              <ul className="list-disc pl-4">
-                {blockingWarnings.map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {dataNotes.length > 0 && (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-600">
-              <ul className="list-disc pl-4">
-                {dataNotes.map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
+      {todayFixtureId != null ? <CecchinoV5Panel todayFixtureId={todayFixtureId} /> : null}
     </div>
   )
 }
