@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from datetime import date
 
-VERSION = "v5_live_v1_20261022"
+VERSION = "v5_live_v2_20261205"
 
 STATUS_ADVISED = "consigliata"
 STATUS_OBSERVATION = "osservazione"
@@ -32,15 +32,19 @@ class StatSpecialist:
 
 
 # Parametri scelti sulle stagioni di sviluppo (docs/v5/esami/STATISTICI_V1_RISULTATO.md).
+# Dal 05/12/2026 (docs/v5/esami/STATISTICI_V2_RISULTATO.md): nessuno specialista passa l'esame v2, quindi tutti in
+# osservazione (Tiri in porta compreso); nuovi Tiri totali con le dispersioni stimate sul Lab 2024/25; Cartellini solo
+# sulla linea principale (scelta sullo sviluppo).
 STAT_SPECIALISTS: tuple[StatSpecialist, ...] = (
-    StatSpecialist("tiri_porta", "Tiri in porta", "sot", STATUS_ADVISED, 20.0, 0.25, 0.0, 32.31, 87.64),
+    StatSpecialist("tiri", "Tiri totali", "shots", STATUS_OBSERVATION, 20.0, 0.25, 0.0, 17.5, 76.54),
+    StatSpecialist("tiri_porta", "Tiri in porta", "sot", STATUS_OBSERVATION, 20.0, 0.25, 0.0, 32.31, 87.64),
     StatSpecialist("angoli", "Angoli", "corners", STATUS_OBSERVATION, 20.0, 0.15, 0.0, 12.51, 67.27),
-    StatSpecialist("cartellini", "Cartellini", "cards", STATUS_OBSERVATION, 20.0, 0.0, 0.5, 22.76, 16.13),
+    StatSpecialist("cartellini", "Cartellini", "cards", STATUS_OBSERVATION, 20.0, 0.0, 0.5, 22.76, 16.13, main_line_only=True),
 )
 STAT_SPECIALIST_BY_KEY = {s.key: s for s in STAT_SPECIALISTS}
 
 # Storico con le partite V4 finite oltre al Lab (docs/v5/esami/STATISTICI_V2_PREREGISTRAZIONE.md, punto 4).
-HISTORY_WITH_V4 = False
+HISTORY_WITH_V4 = True
 
 VALORE_KEY = "valore"
 VALORE_LABEL = "Valore"

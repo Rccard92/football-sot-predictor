@@ -48,3 +48,13 @@ Una combo coerente per partita dei 16 campionati (scenari partita aperta, chiusa
 ## Registro delle deviazioni
 
 - 23/10 e 24/10/2026: le liste sono uscite alle 00:01 (job delle 22:00 UTC, già "oggi" in ora italiana) con le quote lette la sera prima, invece che alle 08:00 con le quote del mattino. Le giocate restano nella misura (nulla si cancella). Corretto il 24/10: nessuna giocata prima delle 08:00 e solo quote lette nel giorno della partita.
+
+## Aggiornamento del 05/12/2026 (versione v5_live_v2_20261205)
+
+Da `docs/v5/esami/STATISTICI_V2_RISULTATO.md`:
+
+- Lo storico della V5 comprende anche le partite V4 finite, cioè ogni partita della mattina prima. Prima si
+  fermava all'ultimo caricamento del Lab, il 21/10.
+- Nuovo specialista **Tiri totali** (`tiri`, statistica `shots`), in osservazione.
+- **Tutti gli specialisti statistici sono in osservazione**: nessuno ha passato l'esame v2, Tiri in porta compreso.
+- I Cartellini giocano solo la linea principale di ogni mercato.
