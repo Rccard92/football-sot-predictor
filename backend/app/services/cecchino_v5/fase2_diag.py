@@ -123,6 +123,8 @@ def run_diag() -> dict[str, Any]:
                     v = max(val, key=lambda o: (o["quota"], o["p_cal"]))
                     alt[stat]["solo_valore"].append((v["quota"], v["p_cal"], v["won"]))
 
+    unquoted = _unquoted_lines(hist, fixtures, morning)
+
     out: dict[str, Any] = {}
     for stat in PLAYABLE_STATS:
         rows = picks[stat]
@@ -153,7 +155,82 @@ def run_diag() -> dict[str, Any]:
         "fixtures": len(fixtures),
         "with_morning_odds": sum(1 for f in fixtures if morning.get(f.id)),
         "stats": out,
+        "unquoted_lines": unquoted,
         "seconds": round(time.time() - t0, 1),
+    }
+
+
+def _unquoted_lines(hist: Any, fixtures: list[Any], morning: dict[int, Any]) -> dict[str, Any]:
+    """Linee probabili anche senza quota del book (05/12 sera, domanda dell'utente: "Inter over tiri in porta?").
+
+    Per ogni partita e mercato (statistica x totale/casa/ospite): fra tutte le linee x,5 valide, la piu' esigente con
+    probabilita' tarata >= 70% (over alla linea piu' alta, under alla piu' bassa); delle due si tiene quella con la
+    probabilita' piu' bassa, cioe' la quota piu' alta. Si misura quanto vince, contro quanto stimato, senza quote.
+    Dove il book quota proprio quella linea, si misura anche il profitto giocando solo se la quota e' almeno
+    1,05 / probabilita' (la regola "gioca se la quota e' almeno ...").
+    """
+    from app.services.cecchino_v5.constants import VALID_LINES
+    from app.services.cecchino_v5.playable import _quote, breakdown, line_table
+
+    hits: dict[str, list[tuple[float, bool]]] = defaultdict(list)
+    priced: dict[str, list[tuple[float, float, bool]]] = defaultdict(list)
+    per_fixture: dict[int, int] = defaultdict(int)
+    for f in fixtures:
+        books = morning.get(f.id) or {}
+        for stat in PLAYABLE_STATS:
+            b = breakdown(
+                hist, stat, division=f.league_code, day=f.match_date, home=f.home_team_history, away=f.away_team_history,
+                referee=f.referee,
+            )
+            if b is None:
+                continue
+            for side, mean in (("total", b.total), ("home", b.home), ("away", b.away)):
+                lo, hi = VALID_LINES[(stat, side)]
+                lines = [x + 0.5 for x in range(int(lo), int(hi) + 1) if lo <= x + 0.5 <= hi]
+                if not lines:
+                    continue
+                table = line_table(stat, side, mean, lines)
+                overs = [(ln, pc) for (ln, d), (_, pc) in table.items() if d == "over" and pc >= PLAYABLE_THRESHOLD]
+                unders = [(ln, pc) for (ln, d), (_, pc) in table.items() if d == "under" and pc >= PLAYABLE_THRESHOLD]
+                cands = []
+                if overs:
+                    ln, pc = max(overs)
+                    cands.append(("over", ln, pc))
+                if unders:
+                    ln, pc = min(unders)
+                    cands.append(("under", ln, pc))
+                if not cands:
+                    continue
+                direction, line, p_cal = min(cands, key=lambda c: c[2])
+                key = f"STAT:{stat}:{side}:{direction}:{line:.1f}"
+                outcome = settle(key, None, f.stats_json)
+                if outcome not in (WON, LOST):
+                    continue
+                won = outcome == WON
+                group = f"{stat}:{side}:{direction}"
+                hits[group].append((p_cal, won))
+                if stat != "cards":
+                    per_fixture[f.id] += 1
+                q = _quote(books, key) if books else None
+                if q is not None and q[0] >= 1.05 / p_cal:
+                    priced[group].append((q[0], p_cal, won))
+
+    def summary(rows: list[tuple[float, bool]]) -> dict[str, Any]:
+        n = len(rows)
+        return {
+            "n": n,
+            "win_pct": round(100.0 * sum(1 for _, w in rows if w) / n, 1) if n else None,
+            "p_cal_pct": round(100.0 * sum(p for p, _ in rows) / n, 1) if n else None,
+            "min_quota_avg": round(sum(1.05 / p for p, _ in rows) / n, 3) if n else None,
+        }
+
+    by_stat: dict[str, list[tuple[float, bool]]] = defaultdict(list)
+    for g, rows in hits.items():
+        by_stat[g.split(":")[0]].extend(rows)
+    return {
+        "by_market": {g: {**summary(rows), "priced_play_if_quota_ok": _roi(priced.get(g, []))} for g, rows in sorted(hits.items())},
+        "by_stat": {s: summary(rows) for s, rows in sorted(by_stat.items())},
+        "fixtures_with_a_line_no_cards": len(per_fixture),
     }
 
 
