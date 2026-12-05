@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.cecchino_v4 import CecchinoV4Fixture, CecchinoV4OddsSnapshot, CecchinoV4Prediction
+from app.models.cecchino_v4 import CecchinoV4Fixture, CecchinoV4OddsSnapshot, CecchinoV4PlayerMinutes, CecchinoV4Prediction
 from app.models.cecchino_v5 import CecchinoV5Play
 from app.services.analyst.novig import clv_novig, novig_prob, opposite_key
 from app.services.cecchino_v4.measure.metrics import clv as clv_value
@@ -58,6 +58,7 @@ from app.services.cecchino_v5.constants import (
     StatSpecialist,
 )
 from app.services.cecchino_v5.model import History, expected_counts, load_history, nb_prob_over
+from app.services.cecchino_v5.players_live import parse_player_key, settle_player
 
 logger = logging.getLogger(__name__)
 
@@ -281,7 +282,9 @@ class V5Report:
         return {"day": self.day, "fixtures": self.fixtures, "created": self.created, "settled": self.settled, "errors": self.errors}
 
 
-def _insert(db: Session, specialist: str, status: str, c: Candidate, now: datetime, legs: dict[str, Any] | None = None) -> None:
+def _insert(
+    db: Session, specialist: str, status: str, c: Candidate, now: datetime, legs: dict[str, Any] | None = None, *, label: str | None = None
+) -> None:
     f = c.fixture
     db.add(
         CecchinoV5Play(
@@ -292,7 +295,7 @@ def _insert(db: Session, specialist: str, status: str, c: Candidate, now: dateti
             fixture_id=f.id,
             league_code=f.league_code,
             market_key=c.market_key,
-            label=market_label(c.market_key, f.home_team, f.away_team)[:160],
+            label=(label or market_label(c.market_key, f.home_team, f.away_team))[:160],
             expected=c.expected,
             probability=c.probability,
             prob_prudent=c.prob_prudent,
@@ -366,6 +369,7 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
         _place_playable(db, fixtures, odds, hist, taken, report, now)
         report.created[COMBO_GIOC_KEY] = _place_combo_gioc(db, fixtures, odds, hist, taken, now)
         _place_probable(db, fixtures, odds, hist, taken, report, now)
+        _place_players(db, fixtures, hist, taken, report, now)
 
     best_valore: list[Candidate] = []
     for f in fixtures:
@@ -444,6 +448,36 @@ def _place_probable(db: Session, fixtures, odds, hist: History, taken, report: V
             _insert(db, key, STATUS_OBSERVATION, c, now, legs)
             taken.add((key, f.id))
             report.created[key] = report.created.get(key, 0) + 1
+
+
+def _place_players(db: Session, fixtures, hist: History, taken, report: V5Report, now: datetime) -> None:
+    """Giocatori, almeno 1 tiro (esame C2): con la formazione ufficiale, una volta sola per partita, al massimo
+    PLAYER_MAX. Quota = quota minima, bookmaker -1: si misura quanto vincono, non il profitto."""
+    from app.services.cecchino_v4.live.normalize import LINEUPS_OFFICIAL
+    from app.services.cecchino_v5.players_live import PLAYER_GROUP_KEY, PLAYER_KEY_PREFIX, load_player_model, player_lines
+
+    done = {fid for key, fid in taken if key.startswith(PLAYER_KEY_PREFIX)}
+    todo = [f for f in fixtures if f.id not in done and f.lineups_status == LINEUPS_OFFICIAL]
+    if not todo:
+        return
+    try:
+        model = load_player_model(db)
+    except Exception as exc:  # noqa: BLE001 - senza giocatori resta tutto il resto
+        logger.exception("giocatori V5 non caricati")
+        report.errors.append(f"giocatori: {exc.__class__.__name__}: {exc}"[:300])
+        return
+    for f in todo:
+        try:
+            lines = player_lines(model, hist, f)
+        except Exception as exc:  # noqa: BLE001 - una partita sbagliata non ferma la lista
+            report.errors.append(f"giocatori {f.id}: {exc.__class__.__name__}: {exc}"[:300])
+            continue
+        for i, x in enumerate(lines, start=1):
+            key = f"{PLAYER_KEY_PREFIX}{i}"
+            c = Candidate(f, x["market_key"], None, x["probability"], x["probability"], x["min_quota"], -1, None)
+            _insert(db, key, STATUS_OBSERVATION, c, now, {"kind": "giocatore", **x}, label=f"{x['label']} ({x['team']})")
+            taken.add((key, f.id))
+            report.created[PLAYER_GROUP_KEY] = report.created.get(PLAYER_GROUP_KEY, 0) + 1
 
 
 def _place_combo_gioc(db: Session, fixtures, odds, hist: History, taken, now: datetime) -> int:
@@ -641,7 +675,17 @@ def settle_plays(db: Session, *, now: datetime | None = None) -> int:
                 play.clv = clv_value(play.quota, play.closing_quota)
                 _fill_novig(play, closing.get((f.id, play.bookmaker_id)) or {})
         outcome = None
-        if _finished(f):
+        player = parse_player_key(play.market_key)
+        if _finished(f) and player is not None:
+            # giocatore: esito dalla sua riga, solo quando le statistiche dei giocatori sono arrivate
+            if f.player_stats_fetched_at is not None:
+                row = db.execute(
+                    select(CecchinoV4PlayerMinutes).where(
+                        CecchinoV4PlayerMinutes.fixture_id == f.id, CecchinoV4PlayerMinutes.player_api_id == player[2]
+                    )
+                ).scalars().first()
+                outcome = settle_player(row)
+        elif _finished(f):
             result = {"ft_home": f.ft_home, "ft_away": f.ft_away, "ht_home": f.ht_home, "ht_away": f.ht_away}
             outcome = settle(play.market_key, result, f.stats_json)
         elif (f.status or "") in CANCELLED_STATUSES and play.day <= (now.astimezone(ROME).date() - timedelta(days=CANCELLED_VOID_AFTER_DAYS)):

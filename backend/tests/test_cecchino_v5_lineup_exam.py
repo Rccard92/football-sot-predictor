@@ -68,3 +68,38 @@ def test_player_model_lambda_from_past_and_poisson():
     assert 0.8 < lam < 1.1  # 1 tiro in porta a partita, minuti attesi poco sotto 90
     assert len(m.samples) == 6
     assert abs(poisson_at_least(1.0, 1) - (1 - math.exp(-1.0))) < 1e-9
+
+
+def test_player_lines_live_from_official_lineup_and_settlement():
+    from app.services.cecchino_v5.player_exam import PlayerModel
+    from app.services.cecchino_v5.players_live import parse_player_key, player_lines, settle_player
+
+    fixtures, rows = {}, []
+    start = date(2026, 9, 1)
+    for i in range(8):
+        fid = 300 + i
+        fixtures[fid] = SimpleNamespace(id=fid, match_date=start + timedelta(days=7 * i), league_code="I1", home_team_api_id=7,
+                                        away_team_api_id=8, home="A", away="B")
+        for p in range(1, 12):
+            shooter = p == 9
+            rows.append(SimpleNamespace(fixture_id=fid, team_api_id=7, player_api_id=p, position="F" if shooter else "D",
+                                        minutes=90, started=True, shots_total=3 if shooter else 0, shots_on=1 if shooter else 0))
+    model = PlayerModel(rows, fixtures)
+    starters = [{"id": p, "pos": "F" if p == 9 else "D", "name": f"P{p}"} for p in range(1, 12)]
+    f = SimpleNamespace(
+        match_date=start + timedelta(days=60), league_code="I1", home_team="Squadra A", away_team="Squadra B",
+        home_team_history=None, away_team_history=None,
+        lineups_json={"home": {"starters": starters}, "away": {"starters": starters}},
+    )
+    lines = player_lines(model, SimpleNamespace(dynamic={}), f)
+    assert lines and all(x["name"] == "P9" for x in lines)  # solo chi tira davvero supera il 60%
+    top = lines[0]
+    assert top["probability"] >= 0.9 and top["min_quota"] == round(1.05 / top["probability"], 2)
+    assert parse_player_key(top["market_key"]) == ("shots", 1, 9)
+    # senza formazione ufficiale nessuna linea
+    f.lineups_json = {"home": {"starters": starters[:5]}, "away": {"starters": starters}}
+    assert player_lines(model, SimpleNamespace(dynamic={}), f) == []
+    assert settle_player(None) == "void"
+    assert settle_player(SimpleNamespace(minutes=0, shots_total=None)) == "void"
+    assert settle_player(SimpleNamespace(minutes=70, shots_total=None)) == "persa"
+    assert settle_player(SimpleNamespace(minutes=70, shots_total=2)) == "vinta"
