@@ -132,7 +132,11 @@ def test_normalize_players_minutes_started_rating():
     rows = normalize_players(_items("fixture_players"))
     assert len(rows) == 6
     by_id = {r["player_api_id"]: r for r in rows}
-    assert by_id[101] == {"team_api_id": 496, "player_api_id": 101, "player_name": "M. Di Gregorio", "position": "G", "minutes": 90, "started": True, "rating": 7.1}
+    base = {"team_api_id": 496, "player_api_id": 101, "player_name": "M. Di Gregorio", "position": "G", "minutes": 90, "started": True, "rating": 7.1}
+    assert {k: by_id[101][k] for k in base} == base
+    # V5 fase 2: tiri della stessa risposta (null = non registrato)
+    assert (by_id[102]["shots_total"], by_id[102]["shots_on"]) == (4, 3)
+    assert by_id[101]["shots_total"] is None and by_id[102]["fouls_committed"] is None
     assert by_id[103]["started"] is False and by_id[103]["minutes"] == 12
     assert by_id[104]["minutes"] == 0 and by_id[104]["rating"] is None
     assert by_id[202]["team_api_id"] == 492

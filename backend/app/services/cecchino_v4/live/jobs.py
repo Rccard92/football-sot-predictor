@@ -423,6 +423,7 @@ def process_post_match(ctx: JobContext, fx: CecchinoV4Fixture, *, with_lineups: 
         ctx.db.flush()
         for p in players:
             ctx.db.add(CecchinoV4PlayerMinutes(fixture_id=fx.id, **p))
+        fx.player_stats_fetched_at = ctx.clock()
         done["players"] = True
 
     if with_lineups and fx.lineups_status != LINEUPS_OFFICIAL:
@@ -789,17 +790,71 @@ class _HistoryBudget(Exception):
     pass
 
 
+# V5 fase 2 (05/12/2026): le righe giocatore scaricate prima non hanno tiri, falli e cartellini. Si richiama
+# /fixtures/players (1 chiamata a partita) dalla stagione in corso indietro e si completano le righe esistenti,
+# senza cancellarne nessuna.
+PLAYER_STATS_SEASONS = ("2026/2027", "2025/2026", "2024/2025")
+PLAYER_STAT_FIELDS = ("shots_total", "shots_on", "fouls_committed", "fouls_drawn", "yellow", "red", "passes_key", "dribbles_success")
+
+
+def _merge_player_stats(ctx: JobContext, fx: CecchinoV4Fixture, players: list[dict[str, Any]]) -> int:
+    existing = {
+        r.player_api_id: r
+        for r in ctx.db.scalars(select(CecchinoV4PlayerMinutes).where(CecchinoV4PlayerMinutes.fixture_id == fx.id)).all()
+    }
+    added = 0
+    for p in players:
+        row = existing.get(p["player_api_id"])
+        if row is None:
+            ctx.db.add(CecchinoV4PlayerMinutes(fixture_id=fx.id, **p))
+            added += 1
+            continue
+        for field in PLAYER_STAT_FIELDS:
+            setattr(row, field, p.get(field))
+    return added
+
+
+def _backfill_player_stats(ctx: JobContext, spend: Callable[[], None], counts: dict[str, int]) -> None:
+    for label in PLAYER_STATS_SEASONS:
+        todo = list(
+            ctx.db.scalars(
+                select(CecchinoV4Fixture)
+                .where(
+                    CecchinoV4Fixture.season_label == label,
+                    CecchinoV4Fixture.status.in_(tuple(FINAL_STATUSES)),
+                    CecchinoV4Fixture.player_stats_fetched_at.is_(None),
+                )
+                .order_by(CecchinoV4Fixture.kickoff_at.desc())
+            ).all()
+        )
+        for fx in todo:
+            spend()
+            players = normalize_players(_history_call(ctx.client.fixture_players, int(fx.api_fixture_id)))
+            if players:
+                counts["player_stats_rows_added"] += _merge_player_stats(ctx, fx, players)
+                if fx.players_fetched_at is None:
+                    fx.players_fetched_at = ctx.clock()
+            fx.player_stats_fetched_at = ctx.clock()
+            ctx.db.commit()
+            counts["player_stats_fixtures"] += 1
+        ctx.heartbeat(f"statistiche giocatori {label}", None)
+
+
 def job_history_players(ctx: JobContext) -> dict[str, Any]:
     max_calls = int(ctx.params.get("max_calls") or HISTORY_MAX_CALLS_PER_RUN)
     stop_today = int(ctx.params.get("stop_today") or HISTORY_STOP_CALLS_TODAY)
     start_calls = ctx.client.calls
-    counts = {"fixtures_lists": 0, "injury_lists": 0, "injuries": 0, "players_fixtures": 0, "player_rows": 0}
+    counts = {
+        "fixtures_lists": 0, "injury_lists": 0, "injuries": 0, "players_fixtures": 0, "player_rows": 0,
+        "player_stats_fixtures": 0, "player_stats_rows_added": 0,
+    }
 
     def spend() -> None:
         if ctx.client.calls - start_calls >= max_calls or api_calls_today(ctx.db) >= stop_today:
             raise _HistoryBudget()
 
     try:
+        _backfill_player_stats(ctx, spend, counts)  # prima la V5 fase 2: stagione in corso, poi indietro
         for season in HISTORY_SEASONS:
             label = f"{season}/{season + 1}"
             for lg in LEAGUES:

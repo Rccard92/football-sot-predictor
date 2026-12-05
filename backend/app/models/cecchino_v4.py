@@ -69,6 +69,8 @@ class CecchinoV4Fixture(Base, TimestampMixin):
     stats_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # storico giocatori (job history_players, dal 24/10/2026): chiamata /fixtures/players gia' fatta
     players_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # tiri, falli e cartellini per giocatore gia' salvati (V5 fase 2, dal 05/12/2026)
+    player_stats_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # eventi normalizzati: [{"minute": 23, "type": "goal|card|subst", "team": "home|away", "player": "...", "detail": "..."}]
     events_json: Mapped[list[dict[str, Any]] | None] = mapped_column(PortableJSON, nullable=True)
     lineups_status: Mapped[str] = mapped_column(String(16), nullable=False, default="non_note")
@@ -134,6 +136,15 @@ class CecchinoV4PlayerMinutes(Base):
     minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     started: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     rating: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # V5 fase 2 (05/12/2026): statistiche del giocatore nella partita, vuote per le righe scaricate prima
+    shots_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    shots_on: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fouls_committed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fouls_drawn: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    yellow: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    red: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    passes_key: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    dribbles_success: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class CecchinoV4Injury(Base):
