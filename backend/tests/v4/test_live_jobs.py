@@ -431,3 +431,12 @@ def test_history_players_saves_full_fixtures_in_batches(db):
 
     job2, fake2 = _run(db, "history_players", now=later)
     assert [p for e, p in fake2.calls if e == "fixtures" and "ids" in p] == []  # gia' salvata: nessuna nuova chiamata
+
+
+def test_pick_team_names_links_only_clear_majorities():
+    from app.services.cecchino_v4.live.jobs import pick_team_names
+
+    rows = [("E0", 64, "Hull")] * 7 + [("E2", 13, "Leicester")] * 10 + [("E2", 13, "Wycombe"), ("E2", 13, "Stevenage")]
+    rows += [("I2", 5, "Verona")] * 4 + [("I2", 5, "Modena")]  # troppo poche partite concordi
+    rows += [("T1", 9, "Corum")] * 5 + [("T1", 9, "Amedspor")] * 3  # 62%: non abbastanza netto
+    assert pick_team_names(rows) == {("E0", 64): "Hull", ("E2", 13): "Leicester"}
