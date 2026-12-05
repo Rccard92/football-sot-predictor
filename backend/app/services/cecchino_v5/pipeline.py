@@ -29,6 +29,7 @@ from app.services.cecchino_v5.constants import (
     BOOKMAKERS,
     COMBO_FROM,
     COMBO_KEY,
+    HISTORY_WITH_V4,
     LEAGUE_LEADS,
     LEAGUE_LEADS_FROM,
     MIN_EDGE,
@@ -147,12 +148,42 @@ def _parse_stat_key(key: str) -> tuple[str, str, str, float] | None:
         return None
 
 
+def main_line_keys(books: dict[int, tuple[dict[str, float], datetime]], stat: str) -> set[str]:
+    """Chiavi over/under della linea principale di ogni lato (quote over e under piu' vicine), dal primo book di
+    BOOKMAKERS che quota il lato (Bet365, poi Betfair)."""
+    out: set[str] = set()
+    for side in ("total", "home", "away"):
+        for bk in BOOKMAKERS:
+            hit = books.get(bk)
+            if hit is None:
+                continue
+            best: tuple[float, float] | None = None  # (distanza, linea)
+            for key, q_over in hit[0].items():
+                parsed = _parse_stat_key(key)
+                if parsed is None or parsed[0] != stat or parsed[1] != side or parsed[2] != "over":
+                    continue
+                q_under = hit[0].get(opposite_key(key) or "")
+                try:
+                    gap = abs(float(q_over) - float(q_under))
+                except (TypeError, ValueError):
+                    continue
+                if best is None or (gap, parsed[3]) < best:
+                    best = (gap, parsed[3])
+            if best is not None:
+                line = f"{best[1]:.1f}"
+                out.update({f"STAT:{stat}:{side}:over:{line}", f"STAT:{stat}:{side}:under:{line}"})
+                break
+    return out
+
+
 def stat_candidates(
     spec: StatSpecialist,
     history: History,
     fixture: CecchinoV4Fixture,
     goals: dict[str, Any] | None,
     books: dict[int, tuple[dict[str, float], datetime]],
+    *,
+    main_line_only: bool | None = None,
 ) -> list[Candidate]:
     """Tutte le linee giocabili della partita per lo specialista (gia' filtrate per quota e margine)."""
     home, away = fixture.home_team_history, fixture.away_team_history
@@ -172,6 +203,8 @@ def stat_candidates(
     if exp is None:
         return []
     keys = {k for markets, _ in books.values() for k in markets if k.startswith(f"STAT:{spec.stat}:")}
+    if spec.main_line_only if main_line_only is None else main_line_only:
+        keys &= main_line_keys(books, spec.stat)
     out: list[Candidate] = []
     for key in sorted(keys):
         parsed = _parse_stat_key(key)
@@ -303,7 +336,7 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
         report.created[specialist] = n
 
     try:
-        hist = history or load_history(db)
+        hist = history or load_history(db, with_v4=HISTORY_WITH_V4)
     except Exception as exc:  # noqa: BLE001 - senza storico restano solo le giocate Valore
         logger.exception("storico V5 non caricato")
         report.errors.append(f"storico: {exc.__class__.__name__}: {exc}"[:300])

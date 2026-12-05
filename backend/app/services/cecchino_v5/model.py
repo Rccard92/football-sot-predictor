@@ -12,6 +12,7 @@ Nessuna quota entra qui.
 
 from __future__ import annotations
 
+import json
 import math
 from bisect import bisect_left
 from collections import defaultdict
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.services.cecchino_v5.constants import (
@@ -30,7 +31,8 @@ from app.services.cecchino_v5.constants import (
     StatSpecialist,
 )
 
-STATS = ("sot", "corners", "cards")
+STATS = ("sot", "corners", "cards", "shots")
+FINISHED_V4 = ("FT", "AET", "PEN")
 
 
 def season_of(d: date) -> int:
@@ -155,12 +157,75 @@ def _f(v: Any) -> float | None:
     return x if x == x else None
 
 
-def load_history(db: Session, *, since: date = date(2023, 7, 1)) -> History:
-    """Storico football-data del Lab (16 campionati) da `since`: basta per la finestra di 30 partite."""
+def _pair(h: Any, a: Any) -> tuple[float, float] | None:
+    fh, fa = _f(h), _f(a)
+    return (fh, fa) if fh is not None and fa is not None else None
+
+
+def _v4_matches(db: Session, since: date, seen: set[tuple[str, date, str, str]]) -> list[HistMatch]:
+    """Partite V4 finite con le statistiche (dal 20/09/2026), escluse quelle gia' nel Lab.
+
+    Su 336 partite in comune lo scarto con il Lab e' di 0,1 tiri e 0,05 cartellini (docs/v5/esami/STATISTICI_V2_*).
+    Una squadra non mappata sullo storico entra con il suo nome V4: conta per le medie e per l'avversaria.
+    """
+    rows = db.execute(
+        text(
+            """
+            SELECT league_code, match_date, home_team, away_team, home_team_history, away_team_history,
+                   referee, stats_json, ft_home, ft_away
+            FROM cecchino_v4_fixtures
+            WHERE stats_json IS NOT NULL AND match_date >= :since AND status IN :finished
+            ORDER BY match_date, id
+            """
+        ).bindparams(bindparam("finished", expanding=True)),
+        {"since": since, "finished": list(FINISHED_V4)},
+    ).all()
+    out: list[HistMatch] = []
+    for r in rows:
+        home = str(r.home_team_history or r.home_team)
+        away = str(r.away_team_history or r.away_team)
+        key = (str(r.league_code), r.match_date, home, away)
+        if key in seen:
+            continue
+        seen.add(key)
+        stats = json.loads(r.stats_json) if isinstance(r.stats_json, str) else (r.stats_json or {})
+        h, a = stats.get("home") or {}, stats.get("away") or {}
+        values: dict[str, tuple[float, float]] = {}
+        for stat in ("sot", "corners", "shots"):
+            pair = _pair(h.get(stat), a.get(stat))
+            if pair is not None:
+                values[stat] = pair
+        yellow = _pair(h.get("yellow"), a.get("yellow"))
+        if yellow is not None:
+            values["cards"] = (yellow[0] + 2 * (_f(h.get("red")) or 0.0), yellow[1] + 2 * (_f(a.get("red")) or 0.0))
+        goals = _pair(r.ft_home, r.ft_away)
+        if goals is not None:
+            values["goals"] = goals
+        out.append(
+            HistMatch(
+                division=str(r.league_code),
+                season=season_of(r.match_date),
+                day=r.match_date,
+                home=home,
+                away=away,
+                referee=r.referee,
+                values=values,
+                goals=goals,
+            )
+        )
+    return out
+
+
+def load_history(db: Session, *, since: date = date(2023, 7, 1), with_v4: bool = False) -> History:
+    """Storico football-data del Lab (16 campionati) da `since`: basta per la finestra di 30 partite.
+
+    Con `with_v4` aggiunge le partite V4 finite che il Lab non ha ancora (il Lab si aggiorna a mano).
+    """
     rows = db.execute(
         text(
             """
             SELECT division_code, match_date, home_team, away_team, referee,
+                   home_shots, away_shots,
                    home_shots_on_target, away_shots_on_target, home_corners, away_corners,
                    home_yellow_cards, away_yellow_cards, home_red_cards, away_red_cards,
                    ft_home_goals, ft_away_goals
@@ -177,6 +242,9 @@ def load_history(db: Session, *, since: date = date(2023, 7, 1)) -> History:
         sh, sa = _f(r.home_shots_on_target), _f(r.away_shots_on_target)
         if sh is not None and sa is not None:
             values["sot"] = (sh, sa)
+        shots = _pair(r.home_shots, r.away_shots)
+        if shots is not None:
+            values["shots"] = shots
         ch, ca = _f(r.home_corners), _f(r.away_corners)
         if ch is not None and ca is not None:
             values["corners"] = (ch, ca)
@@ -199,6 +267,10 @@ def load_history(db: Session, *, since: date = date(2023, 7, 1)) -> History:
                 goals=goals,
             )
         )
+    if with_v4:
+        seen = {(m.division, m.day, m.home, m.away) for m in matches}
+        matches.extend(_v4_matches(db, since, seen))
+        matches.sort(key=lambda m: m.day)
     return History(
         matches=matches,
         indexes={s: _build_index(matches, s) for s in STATS},
