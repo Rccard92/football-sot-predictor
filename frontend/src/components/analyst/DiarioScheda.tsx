@@ -17,6 +17,8 @@ import {
   C,
   CLASS_STYLE,
   MATCH_TYPE_HELP,
+  matchTypeTitle,
+  boxName,
   OUTCOME_FILL,
   balanceDisagree,
   calendarSummary,
@@ -95,7 +97,7 @@ export function HeaderTypeLine({ row }: { row: MatchTableRow }) {
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
         <span className="uppercase tracking-wide text-slate-400">Tipo partita (quote Bet365)</span>
         {row.match_type ? (
-          <ClassPill cls={row.match_type} title={MATCH_TYPE_HELP}>
+          <ClassPill cls={row.match_type} title={matchTypeTitle(row.match_type, MATCH_TYPE_HELP)}>
             {row.match_type}
           </ClassPill>
         ) : (
@@ -340,7 +342,7 @@ function useNarrow(ref: { current: HTMLElement | null }, px: number): boolean {
   return narrow
 }
 
-function SignRow({ s, selected, onPick, narrow }: { s: EvaluatedSign; selected: boolean; onPick?: () => void; narrow: boolean }) {
+function SignRow({ s, selected, onPick, narrow, stale }: { s: EvaluatedSign; selected: boolean; onPick?: () => void; narrow: boolean; stale?: boolean }) {
   const live = s.state === "playable" || s.state === "check"
   const reasons = s.state === "playable" ? [] : s.reasons
   const detail = reasons.length > 0 || s.notes.length > 0 || (!live && !!onPick)
@@ -363,6 +365,12 @@ function SignRow({ s, selected, onPick, narrow }: { s: EvaluatedSign; selected: 
         <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums" style={{ background: C.market.bg }}>
           <b className="text-slate-900">{q2(s.q)}</b>
           <MoveArrow s={s} />
+          {/* 05/12/2026 sera (prompt F): segno non letto alla seconda lettura, resta la quota del mattino */}
+          {stale ? (
+            <span className="block text-[10px] font-normal text-slate-400" title="Questo segno non è stato letto alla seconda lettura">
+              quota delle {hhmm(s.q_at)}
+            </span>
+          ) : null}
         </td>
         <td className="px-1 py-1.5 text-right tabular-nums text-slate-600" style={{ background: C.market.bg }}>
           {pct0(s.prob_book)}
@@ -407,17 +415,23 @@ function SignRow({ s, selected, onPick, narrow }: { s: EvaluatedSign; selected: 
                 avviso · {n.text}
               </span>
             ))}
+            {/* prompt E del 05/12/2026 sera: copertura possibile (segno stretto della stessa lettura con book >= Cecchino) */}
+            {s.coverage ? (
+              <span className="block text-[11px] font-semibold leading-4" style={{ color: C.win.text }} data-testid="segno-copertura">
+                {s.coverage.text}
+              </span>
+            ) : null}
             {/* correttivi del 04/12/2026 (prompt 11): ogni segno fuori o bloccato si puo' comprare come eccezione */}
             {!live && onPick ? (
               <button
                 type="button"
                 onClick={onPick}
                 aria-pressed={selected}
-                aria-label={`Compra ${s.label} come eccezione`}
+                aria-label={`Compra ${s.label} come ${s.coverage ? "copertura" : "eccezione"}`}
                 className="mt-1 block rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
                 style={{ color: C.cmd.text, background: "#E3EDFF" }}
               >
-                compra come eccezione
+                {s.coverage ? "compra come copertura" : "compra come eccezione"}
               </button>
             ) : null}
           </td>
@@ -499,11 +513,11 @@ export function SignsTable({
         </thead>
         <tbody>
           {groups.map(({ g, rows }) => (
-            <SignGroup key={g} label={g} rows={rows} selectedKey={selectedKey} pick={pick} narrow={narrow} />
+            <SignGroup key={g} label={g} rows={rows} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} />
           ))}
           {/* correttivi del 04/12/2026 (prompt 9): due sottotitoli, sempre visibili, con «compra come eccezione» */}
-          {out.length ? <SignGroup label="FUORI FASCIA" rows={out} selectedKey={selectedKey} pick={pick} narrow={narrow} /> : null}
-          {blocked.length ? <SignGroup label="BLOCCATI · R1, anomalia, da evitare, squilibrio, R2 PT" rows={blocked} selectedKey={selectedKey} pick={pick} narrow={narrow} /> : null}
+          {out.length ? <SignGroup label="FUORI FASCIA" rows={out} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} /> : null}
+          {blocked.length ? <SignGroup label="BLOCCATI · R1, anomalia, da evitare, squilibrio, R2 PT" rows={blocked} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} /> : null}
         </tbody>
       </table>
       <p className="mt-1 text-[12px] text-slate-500">
@@ -514,12 +528,12 @@ export function SignsTable({
   )
 }
 
-function SignGroup({ label, rows, selectedKey, pick, narrow }: { label: string; rows: EvaluatedSign[]; selectedKey: string | null; pick?: (key: string) => () => void; narrow: boolean }) {
+function SignGroup({ label, rows, selectedKey, pick, narrow, secondDone }: { label: string; rows: EvaluatedSign[]; selectedKey: string | null; pick?: (key: string) => () => void; narrow: boolean; secondDone?: boolean }) {
   return (
     <>
       <GroupRow label={label} cols={narrow ? 4 : 7} />
       {rows.map((s) => (
-        <SignRow key={s.key} s={s} selected={selectedKey === s.key} onPick={pick ? pick(s.key) : undefined} narrow={narrow} />
+        <SignRow key={s.key} s={s} selected={selectedKey === s.key} onPick={pick ? pick(s.key) : undefined} narrow={narrow} stale={Boolean(secondDone) && s.q_source !== "t75"} />
       ))}
     </>
   )
@@ -576,7 +590,15 @@ function GameCard({ g }: { g: TableGame }) {
       <ScoreBox outcome={g.ht_outcome} score={g.ht} framed={framed} title={`${ddmm(g.date)} PT ${g.ht ?? 'n.d.'}`} />
       <p className="mt-0.5 text-[10px] uppercase text-slate-400">Finale</p>
       <ScoreBox outcome={g.ft_outcome} score={g.ft} framed={framed} title={`${ddmm(g.date)} finale ${g.ft ?? 'n.d.'}`} />
-      <p className="mt-1 truncate text-[12px] font-semibold leading-4 text-slate-800" title={g.opponent ?? undefined}>{g.opponent ?? '?'}</p>
+      {/* 05/12/2026 sera (prompt K): nome su due righe dentro la casella (altezza fissa, niente pagina piu' larga) e
+          nome intero al passaggio del mouse */}
+      <p
+        className="mt-1 line-clamp-2 min-h-8 break-words text-[12px] font-semibold leading-4 text-slate-800 [overflow-wrap:anywhere]"
+        title={g.opponent ?? undefined}
+        data-testid="forma-avversaria"
+      >
+        {boxName(g.opponent)}
+      </p>
       <p className="text-[11px] leading-4 text-slate-500">
         {g.opponent_rank ? `${g.opponent_rank}ª · ` : ''}
         {ddmm(g.date)}
@@ -959,7 +981,8 @@ function openAlerts(row: MatchTableRow): string[] {
   if (row.close_games) out.push('gara ravvicinata')
   if (row.turnover) out.push('turnover')
   for (const a of row.season_end?.alerts ?? []) out.push(a.code === 'p27' || a.code === 'p27_senza' ? 'P27' : a.code.replace('_', ' '))
-  if (row.season_end && !(row.season_end.alerts ?? []).length) out.push('fine campionato')
+  // 05/12/2026 sera (prompt I): la fase finale e' solo un'etichetta, non un avviso che cambia il promemoria
+  if (row.season_end && row.season_end.code !== 'fase_finale' && !(row.season_end.alerts ?? []).length) out.push('fine campionato')
   if (row.goal_form?.alert) out.push('avviso Under')
   if (row.pt_form?.alert) out.push('avviso PT')
   return out
@@ -967,7 +990,9 @@ function openAlerts(row: MatchTableRow): string[] {
 
 /** Promemoria di ingresso: si vede solo finché l'analista non ha scritto la nota né salvato una giocata sulla gara.
  *  ENTRA = segno giocabile, affidabilità verde e nessun avviso; VALUTA = giocabile con un avviso o dati gialli;
- *  NO = nessun segno giocabile o dati rossi. Il valore secondo il Cecchino è solo un'informazione (decisione del 03/12). */
+ *  NO = nessun segno giocabile o dati rossi. Il segno proposto è il giocabile con la probabilità del book senza margine
+ *  più alta; il valore secondo il Cecchino è solo un'informazione (decisione del 03/12, confermata dal CF il 05/12 sera,
+ *  prompt G: VALUTA non si sceglie né si toglie per il valore). */
 export function EntryReminder({ row }: { row: MatchTableRow }) {
   if (row.my_note.trim() || (row.my_entries ?? []).length) return null
   const ev = row.evaluation
@@ -1002,6 +1027,7 @@ export function EntryReminder({ row }: { row: MatchTableRow }) {
       <p className="mt-1 text-[12px] text-slate-600">
         {best
           ? [
+              `scelto per probabilità del book senza margine ${pct0(best.prob_book)}`,
               `valore ${signedPct(best.value)} (solo informazione)`,
               `quota di pareggio ${best.q ? `${Math.round(100 / best.q)}%` : 'n.d.'}`,
               best.q_source === 't75' ? `quota ${q2(best.morning)} → ${q2(best.q)}` : 'seconda lettura n.d.',
@@ -1051,6 +1077,11 @@ export function GoalsBox({ row }: { row: MatchTableRow }) {
         <Bar label="Under 1,5 PT (10)" value={pt ? pt.u15_pct / 100 : null} text={pt ? `${pt.u15_pct}%` : 'n.d.'} max={1} color="#46506A" />
         <Bar label="gol attesi Cecchino" value={xg} text={xg == null ? 'n.d.' : dec1(xg)} max={6} color={C.model.text} />
       </div>
+      {row.expected_goals?.note ? (
+        <p className="mt-0.5 text-center text-[11px] text-slate-500" data-testid="gol-attesi-nota">
+          gol attesi {row.expected_goals.note}
+        </p>
+      ) : null}
       <p className="mt-1 text-center text-[12px]" style={alerts.length ? { color: C.warn.text } : undefined}>
         {alerts.length ? `ultime 10 gare · ${alerts.join(' · ')}` : 'ultime 10 gare · nessun avviso'}
       </p>

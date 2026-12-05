@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     admin_session_ttl_minutes: int = 720
     # Audit in sola lettura per il server MCP (dal 20/10/2026): vuota = audit spento.
     audit_api_token: str = ""
+    # Salute dei dati del Diario per la guardia del mattino del CF (05/12/2026 sera): chiave solo per quell'indirizzo,
+    # in sola lettura. Vuota = indirizzo spento (il riquadro nel Report funziona lo stesso col login).
+    diario_health_token: str = ""
     # Account utenti (dal 29/10/2026). Con auth_enforced=false il login funziona ma nulla e' bloccato:
     # si accende dopo aver creato gli account, cosi' nessuno resta chiuso fuori.
     auth_enforced: bool = False

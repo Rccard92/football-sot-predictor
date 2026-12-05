@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.services.reserve_teams import reserve_in
 from app.core.config import get_settings
 from app.models import CecchinoTodayFixture, Competition, Fixture
 from app.models.cecchino_today_fixture import (
@@ -2505,7 +2506,11 @@ def list_eligible_today(
         CecchinoTodayFixture.eligibility_status == ELIGIBILITY_ELIGIBLE,
     )
     all_rows = list(db.scalars(q.order_by(CecchinoTodayFixture.kickoff.asc())).all())
-    status_counts = _count_eligible_by_status(all_rows)
+    # 05/12/2026 sera (prompt L, AbbaPadre): le gare con una squadra riserva restano visibili con l'etichetta
+    # «squadra riserva» ma non entrano in nessun conteggio
+    reserve = {int(r.id): reserve_in(r.home_team_name, r.away_team_name) for r in all_rows}
+    counted = [r for r in all_rows if not reserve[int(r.id)]]
+    status_counts = _count_eligible_by_status(counted)
 
     rows = all_rows
     if country:
@@ -2542,7 +2547,10 @@ def list_eligible_today(
                 }
             if not leagues_map[lname]["league_logo_url"] and r.league_logo_url:
                 leagues_map[lname]["league_logo_url"] = r.league_logo_url
-            leagues_map[lname]["fixtures"].append(_row_list_item(r))
+            item = _row_list_item(r)
+            if reserve.get(int(r.id)):
+                item["reserve_team"] = reserve[int(r.id)]
+            leagues_map[lname]["fixtures"].append(item)
         return grouped
 
     def _countries(grouped: dict[str, dict[str, Any]], *, is_major: bool) -> list[dict[str, Any]]:
@@ -2570,7 +2578,8 @@ def list_eligible_today(
     countries = _countries(_group(major_rows), is_major=True) + _countries(_group(other_rows), is_major=False)
 
     summary = {
-        "eligible_count": len(all_rows),
+        "eligible_count": len(counted),
+        "reserve_count": len(all_rows) - len(counted),
         "upcoming_count": status_counts["upcoming"],
         "live_count": status_counts["live"],
         "finished_count": status_counts["finished"],
@@ -2584,7 +2593,7 @@ def list_eligible_today(
         "date": resolved.isoformat(),
         "scan_date": resolved.isoformat(),
         "is_scanned": bool(meta.get("has_scan")),
-        "total": len(rows),
+        "total": len([r for r in rows if not reserve[int(r.id)]]),
         "summary": summary,
         "filters": _build_list_filters(all_rows),
         "countries": countries,

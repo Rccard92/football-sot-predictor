@@ -485,6 +485,8 @@ export type CecchinoTodayListFixture = {
   cecchino_recommended_prediction: CecchinoTodayRecommendedPrediction
   kpi_status: string
   signals_status: string
+  /** 05/12/2026 sera (Diario, prompt L): nome della squadra riserva; la gara non entra in nessun conteggio */
+  reserve_team?: string | null
 }
 
 export type CecchinoTodayListCountry = {

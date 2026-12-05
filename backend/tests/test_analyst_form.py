@@ -263,7 +263,9 @@ def test_remaining_games_exact_with_calendar_or_estimated():
     assert cr.remaining(A, target, now=now)["games"] == 13
     # gara a eliminazione diretta: fase finale
     ko = LeagueSeason(games[:2] + [game(3, 7, A, C, rnd="Quarter-finals")], {"": 30})
-    assert ko.remaining(A, target, now=now) == {"games": 0, "exact": True, "phase": "knockout"}
+    view = ko.remaining(A, target, now=now)
+    # 05/12/2026 sera (prompt I): con andata, ritorno o gara secca
+    assert (view["games"], view["exact"], view["phase"], view["text"]) == (0, True, "knockout", "fase finale (playoff): gara secca")
     # giornata in corso oltre il totale stimato (Giappone J1 "18 di 14"): giornate n.d., mai "stagione finita"
     done = LeagueSeason(games[:3], {"": 1}).remaining(A, target, now=now)
     assert done == {"games": None, "exact": False, "season_games": None, "round": 2, "source": "stima"}

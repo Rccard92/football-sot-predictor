@@ -64,6 +64,14 @@ export function CecchinoTodayFixtureCard({ fixture, selected, onSelect }: Props)
         >
           {fixture.status_label}
         </span>
+        {fixture.reserve_team ? (
+          <span
+            className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold leading-tight text-amber-800 ring-1 ring-amber-200"
+            title={`${fixture.reserve_team}: seconda squadra di un club. Fuori dal Diario, dal Bet Builder, dal V5 e dai conteggi`}
+          >
+            squadra riserva
+          </span>
+        ) : null}
         <span className="ml-auto shrink-0 text-lg leading-none text-slate-400" aria-hidden>
           ›
         </span>

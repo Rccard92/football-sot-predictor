@@ -1,7 +1,7 @@
 """Seconda lettura Bet365 a 75 minuti dal via e movimento delle quote (Miglioria 1 di Giovanni, 17/11/2026).
 
 - Fissa dal 26/11/2026 (prima per 8 settimane, decisione di Giovanni), per le gare del Diario (eleggibili, nei campionati
-  ammessi e con almeno un segno nella fascia del sito):
+  ammessi; dal 05/12/2026 sera tutte, non piu' solo quelle con un segno nella fascia del sito):
   75 minuti prima del calcio d'inizio una chiamata "odds?fixture=" e si salvano le quote Bet365.
 - Con le due letture (mattino 6:00 della fotografia di Today e T-75) la scheda della partita mostra il movimento
   della probabilita' senza margine e se il mercato si e' mosso verso il numero del Cecchino (= chi ha comprato al
@@ -25,6 +25,7 @@ from app.models.fixture import Fixture
 from app.services.analyst.closing import book_quotes
 from app.services.analyst.leagues import league_admitted
 from app.services.analyst.novig import novig_prob
+from app.services.reserve_teams import reserve_in
 
 logger = logging.getLogger(__name__)
 
@@ -63,13 +64,13 @@ def due_reads(db: Session, now: datetime) -> list[tuple[CecchinoTodayFixture, da
             )
         ).all()
     }
-    from app.services.analyst.rules import load_rules
-
-    rules = load_rules(db)
+    # 05/12/2026 sera (Giovanni, prompt D e risposta 2): seconda lettura su TUTTE le gare del Diario. La regola del
+    # 26/11 (solo gare con un segno in fascia al mattino) saltava gare come Villarreal-Real Sociedad, che restavano
+    # con la quota delle 6 e la scheda prometteva una lettura mai fatta. Fuori le squadre riserva (prompt L).
     return [
         (f, _aware(ko))
         for f, ko in rows
-        if int(f.id) not in done and league_admitted(f.country_name, f.league_name) and has_sign_in_range(rules, f)
+        if int(f.id) not in done and league_admitted(f.country_name, f.league_name) and not reserve_in(f.home_team_name, f.away_team_name)
     ]
 
 

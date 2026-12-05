@@ -455,7 +455,7 @@ export type MatchTableRow = {
   home_rank: number | null
   away_rank: number | null
   quotes: TableQuote[]
-  /** Equilibrio, Squilibrio, Scala 1X o Scala X2 dalle quote 1-X-2 (regola di Giovanni, solo nel Diario) */
+  /** Equilibrio, Equilibrio aperto (05/12 sera), Squilibrio, Scala 1X o Scala X2 dalle quote 1-X-2 (regola di Giovanni, solo nel Diario) */
   match_type?: string | null
   /** senza tipo: perche' e' «non classificata» (correttivi del 04/12/2026, prompt 7) */
   match_type_reason?: string | null
@@ -498,7 +498,8 @@ export type MatchTableRow = {
   /** 03/12/2026: le mie giocate sulla gara (CLV in testata), quante ne hanno fatte gli altri, gol attesi del modello */
   my_entries?: { id: number; market_label: string; quota: number; clv: number | null; clv_ratio: number | null; closing_status: string | null }[]
   others_played?: number
-  expected_goals?: { total: number; home: number | null; away: number | null } | null
+  /** prompt J: source "probabilita" = stimati dalle probabilita' Under/Over del Cecchino; note = etichetta o motivo del n.d. */
+  expected_goals?: { total: number | null; home: number | null; away: number | null; source?: string | null; note?: string | null } | null
 }
 export type SignState = 'playable' | 'check' | 'blocked' | 'out'
 export type SignReason = { code: string; rule?: string; text: string; short?: string }
@@ -519,6 +520,8 @@ export type EvaluatedSign = {
   state: SignState
   reasons: SignReason[]
   notes: SignReason[]
+  /** prompt E del 05/12/2026 sera: segno largo fuori solo per la quota minima, col segno stretto book >= Cecchino */
+  coverage?: { key: string; label: string; quota: number; quota_cecchino: number; text: string } | null
 }
 export type RowEvaluation = {
   signs: EvaluatedSign[]
@@ -604,9 +607,17 @@ export type Remaining = {
   season_games?: number | null
   phase?: 'knockout' | 'end'
   round?: number
-  source?: 'calendario' | 'stima'
+  /** calendario, stima, calendario+formato (05/12/2026 sera: giornate dalla tabella dei formati) */
+  source?: string
   group_teams?: number
   break_until?: string
+  /** 05/12/2026 sera (prompt B): cosa segue la prima fase («poi 5 nei gruppi») e prima fase dei campionati a gruppi */
+  after?: string
+  first_phase?: boolean
+  /** prompt I: fase finale con andata, ritorno o gara secca */
+  text?: string
+  leg?: string | null
+  format?: string
 }
 export type MatchTableResponse = {
   day: string
@@ -756,6 +767,11 @@ export function formatEuro(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
   return v.toLocaleString('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
+
+/** Salute dei dati (risposta 5 di Giovanni, 05/12/2026 sera): i controlli permanenti sulle gare del giorno */
+export type HealthCheck = { key: string; label: string; rule: string; status: 'ok' | 'errore' | 'da verificare'; count: number; total: number | null; items: string[] }
+export type DataHealth = { day: string; computed_at: string; games: number; errors: number; to_check: number; checks: HealthCheck[] }
+export const getDataHealth = (day?: string) => request<DataHealth>(`/data-health${day ? `?day=${day}` : ''}`)
 
 export type AnswerStat = { entries: number; settled: number; won: number; lost: number; units: number; roi_pct: number | null; win_pct: number | null }
 /** storico delle tre domande di «Prima di salvare» dell'analista (prompt 15): chiave "domanda:risposta" */

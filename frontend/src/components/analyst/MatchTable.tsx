@@ -20,7 +20,7 @@ import { CecchinoTodayKpiPanel } from '../cecchino/CecchinoTodayKpiPanel'
 import { todayCard, todayCardPadding } from '../cecchino/cecchinoTodayStyles'
 import { JournalDialog } from './AddToJournalButton'
 import { ClassPill, ContextSection, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, PhaseLine, SaveButton, SignsTable } from './DiarioScheda'
-import { C, OUTCOME_FILL } from './diarioFormat'
+import { C, OUTCOME_FILL, matchTypeTitle } from './diarioFormat'
 
 /** Tabella analisi (bozza di Giovanni, 05/11/2026; grafica rifatta il 05/11): lista compatta delle partite con
  *  la forma a quadratini, e scheda della partita scelta con il dettaglio, il pannello KPI, il diario e le note.
@@ -131,14 +131,15 @@ function movedLabel(moved: NonNullable<MatchTableRow['moved']>): string {
 }
 
 /** Gare di campionato che mancano, compresa questa: esatte dal calendario o stimate (18/11/2026). */
-function remainingText(team: string, r: Remaining | null | undefined): string | null {
+function remainingText(team: string, r: Remaining | null | undefined, short = false): string | null {
   if (!r) return null
   if (r.phase === 'knockout') return null
   if (r.phase === 'end') return `${team}: stagione regolare finita`
   // 05/12/2026 (correttivi, prompt 2 e 10): senza calendario e con la giornata oltre la stima, niente numero
   if (r.games == null) return `${team}: giornate n.d.`
   if (r.break_until) return `${team}: pausa invernale fino al ${ddmmIso(r.break_until)}`
-  if (r.exact) return `${team}: ${r.games === 1 ? 'manca 1 gara' : `mancano ${r.games} gare`}`
+  // 05/12/2026 sera (prompt C): fuori dalle ultime 8 solo il numero («Giornate rimaste · Villarreal: 24»)
+  if (r.exact) return short ? `${team}: ${r.games}` : `${team}: ${r.games === 1 ? 'manca 1 gara' : `mancano ${r.games} gare`}`
   // 03/12/2026 (prompt 1): stima con le giornate della stagione meno quelle giocate
   const detail = r.season_games && r.round ? ` (${r.season_games} giornate − ${r.round - 1} giocate)` : ''
   return `${team}: circa ${r.games} ${r.games === 1 ? 'gara' : 'gare'}${detail}`
@@ -147,9 +148,12 @@ function remainingText(team: string, r: Remaining | null | undefined): string | 
 /** «giornata X di Y» della squadra di casa (03/12/2026, prompt 1); «giornate n.d.» senza calendario (05/12/2026) */
 function roundText(row: MatchTableRow): string | null {
   const r = row.remaining?.home
+  // 05/12/2026 sera (prompt I): fase finale mai vuota
+  if (r?.phase === 'knockout') return r.text ?? 'fase finale (playoff): andata/ritorno o gara secca'
   if (!r || r.phase || !r.round) return null
   if (!r.season_games) return `giornata ${r.round} · giornate n.d.`
-  return `giornata ${r.round} di ${r.season_games}${r.exact ? '' : ' (stima)'}`
+  // prompt B: «giornata 16 di 33 · poi 5 nei gruppi»
+  return `giornata ${r.round} di ${r.season_games}${r.exact ? '' : ' (stima)'}${r.after ? ` · ${r.after}` : ''}`
 }
 
 /** «2026-12-13» -> «13/12» */
@@ -181,6 +185,9 @@ function penaltyText(p: number): string {
   return p < 0 ? `−${Math.abs(p)}` : `+${p}`
 }
 
+/** ultime giornate in cui si parla di fine campionato (come motivation.LAST_ROUNDS) */
+const LAST_ROUNDS = 8
+
 const ESTIMATE_NOTE = 'Stima: il calendario ufficiale non copre tutta la stagione (o manca): giornate della stagione precedente meno quelle giocate'
 
 function RemainingInfo({
@@ -197,15 +204,29 @@ function RemainingInfo({
   className: string
 }) {
   if (home?.phase === 'knockout' || away?.phase === 'knockout') {
-    return <p className={className}>Fase finale · gara a eliminazione diretta</p>
+    const ko = home?.phase === 'knockout' ? home : away
+    return (
+      <p className={className}>
+        {ko?.text ?? 'Fase finale (playoff): andata/ritorno o gara secca'} · gara a eliminazione: entrambe motivate
+        {ko?.format ? ` · ${ko.format}` : ''}
+      </p>
+    )
   }
-  const texts = [remainingText(homeTeam, home), remainingText(awayTeam, away)].filter(Boolean)
+  const left = [home, away].map((x) => (x && !x.phase ? x.games : null)).filter((g): g is number => g != null)
+  const last = left.length > 0 && Math.min(...left) <= LAST_ROUNDS
+  const texts = [remainingText(homeTeam, home, !last), remainingText(awayTeam, away, !last)].filter(Boolean)
   if (!texts.length) return null
   const estimated = [home, away].some((x) => x && !x.exact && !x.phase && x.games != null)
+  // 05/12/2026 sera (prompt C): «Fine campionato» solo nelle ultime 8 giornate, prima «Giornate rimaste»;
+  // nei campionati a gruppi «Fine prima fase» (prompt B)
+  const firstPhase = [home, away].some((x) => x?.first_phase)
+  const title = last ? (firstPhase ? 'Fine prima fase' : 'Fine campionato') : firstPhase ? 'Giornate rimaste nella prima fase' : 'Giornate rimaste'
+  const after = home?.after ?? away?.after
   return (
     <p className={className} title={estimated ? ESTIMATE_NOTE : 'Dal calendario ufficiale del campionato'}>
-      Fine campionato · {texts.join(' · ')}
+      {title} · {texts.join(' · ')}
       {estimated ? ' (stima)' : ''}
+      {after ? ` · ${after}` : ''}
     </p>
   )
 }
@@ -361,7 +382,7 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
         ) : null}
         <span className="mt-1 flex flex-wrap items-center gap-1.5">
           {row.match_type ? (
-            <ClassPill cls={row.match_type} title="Tipo partita dalle quote Bet365 e indice di equilibrio Cecchino (0-100)">
+            <ClassPill cls={row.match_type} title={matchTypeTitle(row.match_type, 'Tipo partita dalle quote Bet365 e indice di equilibrio Cecchino (0-100)')}>
               {row.match_type}
             </ClassPill>
           ) : (

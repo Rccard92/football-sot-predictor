@@ -303,7 +303,7 @@ export function JournalDialog({
       <div className="w-full max-w-2xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">{exception ? `Compra come eccezione · ${signLabel(sign?.label ?? '')} a ${q2(sign?.q ?? null)}` : 'Prima di salvare'}</h2>
+            <h2 className="text-base font-semibold text-slate-900">{exception ? `Compra come ${sign?.coverage ? 'copertura' : 'eccezione'} · ${signLabel(sign?.label ?? '')} a ${q2(sign?.q ?? null)}` : 'Prima di salvare'}</h2>
             {fx ? (
               <p className="text-sm text-slate-600">
                 {fx.home_team} – {fx.away_team} · {fx.league_name}
@@ -530,8 +530,13 @@ function SignStateBox({ check, reason, onReason }: { check: PlayCheck; reason: s
       <div className="space-y-2">
         <div className="space-y-2 rounded-xl border-2 border-[#B03030] p-3" role="alert">
           <p className="font-semibold" style={{ color: C.loss.text }}>
-            {s.state === 'out' ? 'Fuori fascia' : 'Bloccato'}: si compra solo come eccezione
+            {s.state === 'out' ? 'Fuori fascia' : 'Bloccato'}: si compra solo come {s.coverage ? 'copertura' : 'eccezione'}
           </p>
+          {s.coverage ? (
+            <p className="text-[13px] font-semibold" style={{ color: C.win.text }}>
+              {s.coverage.text}: nel Report va tra le coperture, non tra le eccezioni
+            </p>
+          ) : null}
           <p className="text-[13px] text-slate-700">
             {s.state === 'out' ? 'Fuori fascia per' : 'Bloccato da'}:{' '}
             {s.reasons.map((r) => (

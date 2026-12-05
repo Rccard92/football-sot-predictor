@@ -269,7 +269,8 @@ def test_end_of_season_only_in_the_last_eight_rounds_and_nd_without_zones():
     assert out["label"] == "⚑ ultima giornata · 38 di 38"
     exact = {"home": {"games": 6, "exact": True}, "away": {"games": 6, "exact": True}}
     out = end_of_season(home_id=1, away_id=2, home="A", away="B", remaining=exact, table=_table([10, 9]), left={1: 6, 2: 6}, zones_row=None, country=None, favorite=None, schedule=None)
-    assert out["label"] == "⚑ ultime 6 giornate" and out["text"] == "motivazione n.d."
+    # 05/12/2026 sera (prompt A): mai «motivazione n.d.» senza il motivo
+    assert out["label"] == "⚑ ultime 6 giornate" and out["text"].startswith("motivazione n.d.: zone della classifica non note")
 
 
 def test_parse_standings_single_and_groups():

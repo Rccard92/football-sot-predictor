@@ -47,7 +47,8 @@ export function CecchinoTodayFixtureList({
   onScanDay,
 }: Props) {
   const fixtureCount = countries.reduce(
-    (n, c) => n + c.leagues.reduce((ln, l) => ln + l.fixtures.length, 0),
+    // 05/12/2026 sera (prompt L): le gare con una squadra riserva si vedono ma non si contano
+    (n, c) => n + c.leagues.reduce((ln, l) => ln + l.fixtures.filter((f) => !f.reserve_team).length, 0),
     0,
   )
 

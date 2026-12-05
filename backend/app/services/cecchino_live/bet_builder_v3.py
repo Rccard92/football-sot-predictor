@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.services.reserve_teams import reserve_in
 from app.models.cecchino_live_prediction import CecchinoLivePrediction
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
 from app.services.cecchino.cecchino_bet_builder_results import normalize_match_status
@@ -232,6 +233,10 @@ def bet_builder_v3(db: Session, *, date_from: date, date_to: date) -> dict[str, 
 
     fixtures = []
     for fid, preds in by_fixture.items():
+        today = todays.get(fid)
+        # 05/12/2026 sera (prompt L, AbbaPadre): le gare con una squadra riserva escono dal Bet Builder
+        if today is not None and reserve_in(today.home_team_name, today.away_team_name):
+            continue
         blocks = {model: _model_block(db, pred) for model, pred in preds.items()}
         # preferisce una previsione gia' regolata: porta il punteggio finale anche se Today non e' aggiornato
         any_pred = next((p for p in preds.values() if _settled_score(p) is not None), next(iter(preds.values())))

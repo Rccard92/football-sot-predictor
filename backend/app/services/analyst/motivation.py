@@ -50,13 +50,25 @@ def zone_of(description: str | None) -> str:
     return ZONE_MIDDLE
 
 
-def goal_words(description: str | None) -> str:
-    d = (description or "").lower()
+_CUP_WORDS = ("champions", "europa", "conference", "libertadores", "sudamericana", "concacaf", "afc", "caf ")
+
+
+def goal_words(description: str | None, *, top: bool = False, europe: bool = True) -> str:
+    """Parole della zona alta. Dal 05/12/2026 sera (Giovanni, prompt C): «=...» sono parole gia' scritte dalla
+    tabella dei formati; nelle massime serie mai «promozione» («Promotion - Champions League» del fornitore e'
+    la zona coppe europee)."""
+    raw = description or ""
+    if raw.startswith("="):
+        return raw[1:]
+    d = raw.lower()
+    cups = "la zona coppe europee" if europe else "la zona coppe"
+    if any(w in d for w in _CUP_WORDS):
+        return cups
     if "play" in d:
         return "i play-off"
     if "promot" in d or "promozione" in d or "ascenso" in d:
-        return "la promozione"
-    return "le coppe"
+        return cups if top else "la promozione"
+    return cups
 
 
 def fasce(zones: dict[str, Any] | None, teams: int) -> list[str] | None:
@@ -74,8 +86,87 @@ def fasce(zones: dict[str, Any] | None, teams: int) -> list[str] | None:
     return out
 
 
+def fasce_from_format(zone: tuple[tuple[Any, ...], ...] | None, teams: int, *, europe: bool) -> tuple[list[str], dict[str, str]] | None:
+    """Fasce e parole dalla tabella dei formati (05/12/2026 sera, prompt A): None se la tabella non ha le zone."""
+    from app.services.analyst.formats import DANGER_KINDS, zone_ranks, zone_words
+
+    if not zone or teams < 2:
+        return None
+    ranks = zone_ranks(zone, teams)
+    out, words = [], {}
+    for rank in range(1, teams + 1):
+        kind, custom = ranks.get(rank, (None, None))
+        if kind == "titolo":
+            out.append(ZONE_TITLE)
+        elif kind in DANGER_KINDS:
+            out.append(ZONE_DANGER)
+        elif kind is not None:
+            out.append(ZONE_GOAL)
+        else:
+            out.append(ZONE_MIDDLE)
+        if kind is not None:
+            words[str(rank)] = "=" + zone_words(kind, europe=europe, custom=custom)
+    if ZONE_GOAL not in out and ZONE_DANGER not in out and ZONE_TITLE not in out:
+        return None
+    return out, words
+
+
 def _can_reach(points: int, left: int, target_points: int) -> bool:
     return points + 3 * left >= target_points
+
+
+def _best_worst(team_id: int, table: list[dict[str, Any]], left: dict[int, int], wins_tiebreak: bool) -> tuple[int, int] | None:
+    """Posizione migliore e peggiore ancora possibili con i punti e le gare che restano."""
+    me = next((r for r in table if int(r["team_id"]) == int(team_id)), None)
+    if me is None or int(team_id) not in left:
+        return None
+    p, w, r = int(me["points"]), int(me.get("won") or 0), int(left[int(team_id)])
+    others = [t for t in table if int(t["team_id"]) != int(team_id)]
+    ahead = 0
+    for t in others:
+        pt = int(t["points"])
+        if pt > p + 3 * r or (wins_tiebreak and pt == p + 3 * r and int(t.get("won") or 0) > w + r):
+            ahead += 1
+    can_pass = 0
+    for t in others:
+        rt = int(left.get(int(t["team_id"]), 0))
+        top = int(t["points"]) + 3 * rt
+        if top > p or (top == p and (not wins_tiebreak or int(t.get("won") or 0) + rt >= w)):
+            can_pass += 1
+    n = len(table)
+    return min(ahead + 1, n), min(can_pass + 1, n)
+
+
+def cut_status(team_id: int, table: list[dict[str, Any]], left: dict[int, int], cuts: tuple[int, ...], *, wins_tiebreak: bool = False) -> dict[str, Any] | None:
+    """Prompt H (05/12/2026 sera): nei campionati che si dividono in gruppi, fino alla fine della prima fase lo stato
+    si calcola sul taglio: «in lotta per le prime 6 (2 punti sopra la 7ª)», «già nelle prime 6», «fuori dalle prime 6».
+    Con piu' tagli (Galles 6 e 10, Grecia 4 e 8) conta il primo dove la squadra e' ancora in lotta."""
+    bw = _best_worst(team_id, table, left, wins_tiebreak)
+    if bw is None or not cuts:
+        return None
+    best, worst = bw
+    me = next(r for r in table if int(r["team_id"]) == int(team_id))
+    p, rank = int(me["points"]), int(me["rank"])
+    by_rank = {int(t["rank"]): t for t in table}
+    base = {"best": best, "worst": worst, "rank": rank}
+    for cut in sorted(cuts):
+        if best <= cut < worst:
+            if rank <= cut:
+                nxt = by_rank.get(cut + 1)
+                dist = f"{p - int(nxt['points'])} punti sopra la {cut + 1}ª" if nxt is not None else "dentro"
+            else:
+                last = by_rank.get(cut)
+                dist = f"{int(last['points']) - p} punti sotto la {cut}ª" if last is not None else "fuori"
+            return {**base, "status": STATUS_GOAL, "text": f"in lotta per le prime {cut} ({dist})"}
+    inside = [c for c in sorted(cuts) if worst <= c]
+    outside = [c for c in sorted(cuts) if best > c]
+    if outside and inside:
+        text = f"fuori dalle prime {outside[-1]}, già nelle prime {inside[0]}"
+    elif inside:
+        text = f"già nelle prime {inside[0]}"
+    else:
+        text = f"fuori dalle prime {outside[-1]}"
+    return {**base, "status": STATUS_DECIDED, "text": text}
 
 
 def team_status(
@@ -87,29 +178,18 @@ def team_status(
     descriptions: dict[str, Any],
     wins_tiebreak: bool = False,
     middle_none_gap: int | None = MIDDLE_NONE_GAP,
+    top: bool = False,
+    europe: bool = True,
 ) -> dict[str, Any] | None:
     """Stato di motivazione di una squadra con la classifica alla data (rank, points, won) e le gare che restano."""
-    me = next((r for r in table if int(r["team_id"]) == int(team_id)), None)
-    if me is None or int(team_id) not in left:
+    # posizione migliore (davanti solo chi non si puo' piu' prendere) e peggiore (dietro solo chi non ci arriva piu')
+    bw = _best_worst(team_id, table, left, wins_tiebreak)
+    if bw is None:
         return None
-    p, w, r = int(me["points"]), int(me.get("won") or 0), int(left[int(team_id)])
-    others = [t for t in table if int(t["team_id"]) != int(team_id)]
-    # posizione migliore: davanti restano solo le squadre che non si possono piu' prendere
-    ahead = 0
-    for t in others:
-        pt = int(t["points"])
-        if pt > p + 3 * r or (wins_tiebreak and pt == p + 3 * r and int(t.get("won") or 0) > w + r):
-            ahead += 1
-    # posizione peggiore: dietro restano solo le squadre che non possono piu' arrivare ai nostri punti
-    can_pass = 0
-    for t in others:
-        rt = int(left.get(int(t["team_id"]), 0))
-        top = int(t["points"]) + 3 * rt
-        if top > p or (top == p and (not wins_tiebreak or int(t.get("won") or 0) + rt >= w)):
-            can_pass += 1
-    best, worst = ahead + 1, can_pass + 1
+    me = next(r for r in table if int(r["team_id"]) == int(team_id))
+    p, r = int(me["points"]), int(left[int(team_id)])
     n = len(zones)
-    best, worst = min(best, n), min(worst, n)
+    best, worst = min(bw[0], n), min(bw[1], n)
     by_rank = {int(t["rank"]): t for t in table}
     rank = int(me["rank"])
     goal_ranks = [i + 1 for i, z in enumerate(zones) if z == ZONE_GOAL] or [1]
@@ -130,7 +210,7 @@ def team_status(
             and gap_goal > middle_none_gap
             and gap_danger > middle_none_gap
         ):
-            words = goal_words(descriptions.get(str(max(goal_ranks))))
+            words = goal_words(descriptions.get(str(max(goal_ranks))), top=top, europe=europe)
             return {
                 "status": STATUS_NONE,
                 "text": f"senza obiettivi (centro classifica deciso: {gap_goal} punti sotto {words}, {gap_danger} sopra la zona retrocessione)",
@@ -153,11 +233,11 @@ def team_status(
         holder = by_rank.get(gr)
         if holder is None or not _can_reach(p, r, int(holder["points"])):
             continue
-        if gr == 1:
+        if gr == 1 and zones[0] == ZONE_TITLE:
             words = "il titolo"
             dist = "in vetta" if rank == 1 else f"{int(holder['points']) - p} punti sotto la vetta"
         else:
-            words = goal_words(descriptions.get(str(gr)))
+            words = goal_words(descriptions.get(str(gr)), top=top, europe=europe)
             dist = "dentro la zona" if rank <= gr else f"{int(holder['points']) - p} punti sotto {words}"
         return {"status": STATUS_GOAL, "text": f"in lotta per {words} ({dist})", "best": best, "worst": worst, "rank": rank}
     danger_ranks = [i + 1 for i, z in enumerate(zones) if z == ZONE_DANGER]
@@ -171,7 +251,7 @@ def team_status(
     bits = []
     goal_last = by_rank.get(max(goal_ranks)) if goal_ranks else None
     if goal_last is not None and len(goal_ranks) > 1:
-        bits.append(f"{int(goal_last['points']) - p} punti sotto {goal_words(descriptions.get(str(max(goal_ranks))))}")
+        bits.append(f"{int(goal_last['points']) - p} punti sotto {goal_words(descriptions.get(str(max(goal_ranks))), top=top, europe=europe)}")
     if danger_ranks:
         first = by_rank.get(min(danger_ranks))
         if first is not None:
@@ -263,6 +343,15 @@ def turnover_alert(home: str, away: str, schedule: dict[str, Any] | None) -> dic
     return {"code": "turnover", "label": f"⚠ turnover: {' e '.join(names)}", "text": "⚠ possibile turnover: " + " · ".join(lines)}
 
 
+def _team_text(name: str, st: dict[str, Any]) -> str:
+    """«Huachipato: senza obiettivi (12ª, può finire tra 10ª e 13ª)» (05/12/2026 sera, prompt A)."""
+    rank, best, worst = st.get("rank"), st.get("best"), st.get("worst")
+    if rank is None or (best == worst and f"({rank}ª)" in st["text"]):
+        return f"{name}: {st['text']}"
+    where = f"{rank}ª" if best == worst or best is None else f"{rank}ª, può finire tra {best}ª e {worst}ª"
+    return f"{name}: {st['text']} ({where})"
+
+
 def end_of_season(
     *,
     home_id: int,
@@ -276,38 +365,79 @@ def end_of_season(
     country: str | None,
     favorite: str | None,
     schedule: dict[str, Any] | None,
+    fmt: Any = None,
+    top: bool = False,
+    phase: str | None = None,
+    phase_zone: tuple[tuple[Any, ...], ...] | None = None,
 ) -> dict[str, Any] | None:
     """B + C. None se a nessuna delle due squadre restano 8 gare o meno.
 
     Dal 05/12/2026 (risposte di Giovanni ai correttivi): con il conteggio "circa" escono solo l'etichetta e lo stato
     delle squadre, nessun avviso; P27, ipotesi 2, "gara senza motivazioni" e "casa motivata" solo con il conteggio
-    esatto dal calendario ufficiale. Il turnover e' fuori da qui (turnover_alert, in ogni giornata)."""
+    esatto dal calendario ufficiale. Il turnover e' fuori da qui (turnover_alert, in ogni giornata).
+
+    Dal 05/12/2026 sera (prompt A, C, H): zone dalla tabella dei formati (poi dal fornitore); nei campionati a gruppi
+    fino alla fine della prima fase lo stato e' sul taglio (nessun avviso pietra: valgono per la fine della stagione);
+    nei gruppi della seconda fase la classifica e' quella del gruppo; mai «motivazione n.d.» senza il motivo."""
+    from app.services.analyst.formats import EUROPE, _norm
+
     rh, ra = (remaining or {}).get("home"), (remaining or {}).get("away")
     games = [x["games"] for x in (rh, ra) if x and not x.get("phase") and x.get("games") is not None]
     if not games or min(games) > LAST_ROUNDS:
         return None
     n = (rh or {}).get("games") if rh and rh.get("games") is not None else min(games)
     exact = all(x.get("exact") for x in (rh, ra) if x)
+    first_phase = bool(fmt is not None and fmt.tagli and any((x or {}).get("first_phase") for x in (rh, ra)))
+    of_phase = " della prima fase" if first_phase else ""
     if exact and n == 1 and (rh or {}).get("season_games"):
-        label = f"⚑ ultima giornata · {rh['season_games']} di {rh['season_games']}"
+        label = f"⚑ ultima giornata{of_phase} · {rh['season_games']} di {rh['season_games']}"
     elif exact:
-        label = "⚑ ultima giornata" if n == 1 else f"⚑ ultime {n} giornate"
+        label = f"⚑ ultima giornata{of_phase}" if n == 1 else f"⚑ ultime {n} giornate{of_phase}"
     else:
-        label = f"⚑ ultime circa {n} giornate"
-    zones = fasce((zones_row or {}).get("zones"), len(table)) if (zones_row or {}).get("status") == "ok" and (zones_row or {}).get("teams") == len(table) else None
-    if zones is None or not left:
-        return {"code": "fine", "label": label, "text": "motivazione n.d.", "home": None, "away": None, "exact": exact, "alerts": []}
+        label = f"⚑ ultime circa {n} giornate{of_phase}"
+    base: dict[str, Any] = {"code": "fine", "label": label, "home": None, "away": None, "exact": exact, "alerts": []}
+    if first_phase:
+        base["first_phase"] = True
+    if not left:
+        return {**base, "text": "motivazione n.d.: gare che restano non note per tutte le squadre del campionato (calendario incompleto)"}
     brazil = (country or "").strip().lower() == "brazil"
-    desc = (zones_row or {}).get("zones") or {}
-    hs = team_status(home_id, table, left, zones, descriptions=desc, wins_tiebreak=brazil)
-    as_ = team_status(away_id, table, left, zones, descriptions=desc, wins_tiebreak=brazil)
-    text = " · ".join(f"{name}: {st['text']}" for name, st in ((home, hs), (away, as_)) if st) or "motivazione n.d."
+    europe = fmt.europe if fmt is not None else _norm(country) in EUROPE
+    if first_phase:
+        hs = cut_status(home_id, table, left, fmt.tagli, wins_tiebreak=brazil)
+        as_ = cut_status(away_id, table, left, fmt.tagli, wins_tiebreak=brazil)
+        text = " · ".join(_team_text(name, st) for name, st in ((home, hs), (away, as_)) if st) or "motivazione n.d.: squadre non trovate nella classifica"
+        if fmt.dimezzati:
+            text += " · punti dimezzati alla divisione"
+        return {**base, "text": text, "home": hs, "away": as_}
+    built = None
+    if phase_zone:
+        built = fasce_from_format(phase_zone, len(table), europe=europe)
+    elif fmt is not None and fmt.zone and not phase:
+        built = fasce_from_format(fmt.zone, len(table), europe=europe)
+    if built is None and (zones_row or {}).get("status") == "ok" and (zones_row or {}).get("teams") == len(table):
+        provider = fasce((zones_row or {}).get("zones"), len(table))
+        if provider is not None:
+            built = (provider, (zones_row or {}).get("zones") or {})
+    if built is None:
+        if fmt is not None and fmt.tabella_annuale:
+            reason = fmt.tabella_annuale
+        elif phase:
+            reason = f"zone del gruppo «{phase}» non note (tabella dei formati da completare)"
+        elif fmt is not None:
+            reason = "zone della classifica non note: il fornitore non le dà e la tabella dei formati non le ha ancora"
+        else:
+            reason = "zone della classifica non note: il fornitore non le dà e il campionato non è nella tabella dei formati"
+        return {**base, "text": f"motivazione n.d.: {reason}"}
+    zones, desc = built
+    hs = team_status(home_id, table, left, zones, descriptions=desc, wins_tiebreak=brazil, top=top, europe=europe)
+    as_ = team_status(away_id, table, left, zones, descriptions=desc, wins_tiebreak=brazil, top=top, europe=europe)
+    text = " · ".join(_team_text(name, st) for name, st in ((home, hs), (away, as_)) if st) or "motivazione n.d.: squadre non trovate nella classifica"
+    if fmt is not None and fmt.tabella_annuale:
+        text += f" · {fmt.tabella_annuale}"
     return {
-        "code": "fine",
-        "label": label,
+        **base,
         "text": text,
         "home": hs,
         "away": as_,
-        "exact": exact,
         "alerts": motivation_alerts(home=home, away=away, home_status=hs, away_status=as_, remaining=remaining, favorite=favorite, schedule=schedule) if exact else [],
     }

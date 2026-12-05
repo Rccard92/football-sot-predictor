@@ -95,7 +95,12 @@ MANUAL_TAGS = {
     "altro": "Altro",
 }
 
-MATCH_TYPES = ("Equilibrio", "Squilibrio", "Scala 1X", "Scala X2")
+MATCH_TYPES = ("Equilibrio", "Equilibrio aperto", "Squilibrio", "Scala 1X", "Scala X2")
+# 05/12/2026 sera (prompt M): rapporto fra 1 e 2 sotto 1,5 e X sopra 3,60. Prima finiva in "Scala", ed era sbagliato.
+OPEN_BALANCE = "Equilibrio aperto"
+OPEN_BALANCE_HELP = "quote 1 e 2 vicine, X alta: il book aspetta gol"
+# avviso giallo (non blocco) sull'Under 2,5 in equilibrio aperto: prova del CF sullo storico (laboratorio 2021-27, 670 gare)
+OPEN_BALANCE_UNDER_NOTE = {"code": "p30_equilibrio_aperto", "rule": "P30", "text": "P30 · Under 2,5 in equilibrio aperto: −19,6% nello storico", "short": "P30"}
 
 
 def _num(value: Any) -> float | None:
@@ -110,6 +115,7 @@ def match_type(home: Any, draw: Any, away: Any) -> str | None:
     """Tipo di partita dalle quote 1-X-2 (regola di Giovanni).
 
     Equilibrio: la piu' alta tra 1 e 2 e' meno di 1,5 volte la piu' bassa e la X e' al massimo 3,60.
+    Equilibrio aperto (da gol, 05/12/2026 sera, prompt M): stesso rapporto sotto 1,5 ma la X sopra 3,60.
     Squilibrio: la X e' almeno 4,00 e una tra 1 e 2 e' almeno il doppio dell'altra.
     Altrimenti scala: 1X se la favorita gioca in casa, X2 se gioca fuori."""
     h, d, a = _num(home), _num(draw), _num(away)
@@ -118,6 +124,8 @@ def match_type(home: Any, draw: Any, away: Any) -> str | None:
     low, high = min(h, a), max(h, a)
     if high < 1.5 * low and d <= 3.60:
         return "Equilibrio"
+    if high < 1.5 * low:
+        return OPEN_BALANCE
     if d >= 4.00 and high >= 2 * low:
         return "Squilibrio"
     if h < a:

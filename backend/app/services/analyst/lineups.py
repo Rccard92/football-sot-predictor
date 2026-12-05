@@ -28,6 +28,7 @@ from app.models.cecchino_today_fixture import CecchinoTodayFixture
 from app.models.fixture import Fixture
 from app.models.team import Team
 from app.services.analyst.leagues import league_admitted
+from app.services.reserve_teams import reserve_in
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +91,8 @@ def _admitted_upcoming(db: Session, now: datetime) -> list[tuple[CecchinoTodayFi
             Fixture.kickoff_at <= now + timedelta(days=2),
         )
     ).all()
-    return [(t, f) for t, f in rows if league_admitted(t.country_name, t.league_name)]
+    # 05/12/2026 sera (prompt L): niente gare con squadre riserva
+    return [(t, f) for t, f in rows if league_admitted(t.country_name, t.league_name) and not reserve_in(t.home_team_name, t.away_team_name)]
 
 
 def missing_fixtures(db: Session, now: datetime) -> list[int]:
