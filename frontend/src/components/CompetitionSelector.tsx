@@ -19,14 +19,14 @@ export function CompetitionSelector({ collapsed = false }: { collapsed?: boolean
 
   if (loading && competitions.length === 0) {
     return (
-      <p className={`text-xs text-slate-500 ${collapsed ? 'text-center' : ''}`}>Caricamento…</p>
+      <p className={`text-xs text-muted ${collapsed ? 'text-center' : ''}`}>Caricamento…</p>
     )
   }
 
   if (collapsed) {
     return (
       <p
-        className="truncate text-[10px] font-semibold text-slate-700"
+        className="truncate text-[10px] font-semibold text-ink"
         title={selectedCompetitionId ? 'Campionato attivo' : hint}
       >
         {competitions.find((c) => c.id === selectedCompetitionId)?.name?.slice(0, 3) ?? '—'}
@@ -36,12 +36,12 @@ export function CompetitionSelector({ collapsed = false }: { collapsed?: boolean
 
   return (
     <div className="space-y-1">
-      <label htmlFor="competition-select" className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+      <label htmlFor="competition-select" className="text-[11px] font-semibold uppercase tracking-wide text-muted">
         Campionato attivo
       </label>
       <select
         id="competition-select"
-        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+        className="w-full rounded-xl border border-line bg-surface px-2.5 py-2 text-sm text-ink disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted"
         value={selectedCompetitionId ?? ''}
         disabled={!isConfigured}
         onChange={(e) => setSelectedCompetitionId(Number(e.target.value))}
@@ -53,7 +53,7 @@ export function CompetitionSelector({ collapsed = false }: { collapsed?: boolean
           </option>
         ))}
       </select>
-      {!isConfigured ? <p className="text-[11px] leading-snug text-amber-700">{hint}</p> : null}
+      {!isConfigured ? <p className="text-[11px] leading-snug text-warn">{hint}</p> : null}
     </div>
   )
 }

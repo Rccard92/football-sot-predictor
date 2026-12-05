@@ -26,3 +26,133 @@ body {
 .content-container {
   max-width: var(--content-max);
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * Marchio CECCHINO (05/12/2026): due temi, Campo (chiaro) e Notte (scuro), scelti dall'utente.
+ * Valori in docs/brand/palette.md. Il rosso mirino e' solo del logo: "persa" usa --c-loss-*.
+ * Una pagina non ancora portata ai token si avvolge in data-mode="campo" e resta chiara anche di notte.
+ * ---------------------------------------------------------------------------------------------- */
+:root,
+[data-mode='campo'] {
+  color-scheme: light;
+  --c-bg: #f6f6f2;
+  --c-surface: #ffffff;
+  --c-surface-2: #f0f3f0;
+  --c-border: #dde3de;
+  --c-text: #1c2420;
+  --c-text-muted: #5b6b62;
+  --c-brand: #0b5d3b;
+  --c-brand-strong: #063d27;
+  --c-brand-tint: #e3f1e8;
+  --c-cta: #0b5d3b;
+  --c-cta-text: #ffffff;
+  --c-accent: #0b5d3b;
+  --c-mirino: #e63946;
+  --c-win-bg: #e3f1e8;
+  --c-win-text: #0b5d3b;
+  --c-loss-bg: #fdecec;
+  --c-loss-text: #b42318;
+  --c-warn-bg: #fef3c7;
+  --c-warn-text: #92400e;
+  --c-wait-bg: #eef1ee;
+  --c-wait-text: #3e4a44;
+  --c-shadow: 0 1px 2px rgb(16 40 28 / 0.06), 0 10px 28px -10px rgb(16 40 28 / 0.18);
+  --c-shadow-lift: 0 2px 4px rgb(16 40 28 / 0.08), 0 18px 40px -12px rgb(16 40 28 / 0.25);
+}
+
+[data-mode='notte'] {
+  color-scheme: dark;
+  --c-bg: #0a120e;
+  --c-surface: #13201a;
+  --c-surface-2: #182920;
+  --c-border: #22342b;
+  --c-text: #e8f0eb;
+  --c-text-muted: #8fa39a;
+  --c-brand: #13a35a;
+  --c-brand-strong: #0e7d45;
+  --c-brand-tint: #173126;
+  --c-cta: #b8f23a;
+  --c-cta-text: #0a120e;
+  --c-accent: #b8f23a;
+  --c-mirino: #ff4d5a;
+  --c-win-bg: #b8f23a;
+  --c-win-text: #0a120e;
+  --c-loss-bg: #3a1418;
+  --c-loss-text: #ff6b75;
+  --c-warn-bg: #3a2e10;
+  --c-warn-text: #f5b841;
+  --c-wait-bg: #1d2c25;
+  --c-wait-text: #b9c7bf;
+  --c-shadow: 0 1px 2px rgb(0 0 0 / 0.45), 0 12px 30px -10px rgb(0 0 0 / 0.7);
+  --c-shadow-lift: 0 2px 4px rgb(0 0 0 / 0.5), 0 20px 44px -12px rgb(0 0 0 / 0.8);
+}
+
+@theme inline {
+  --color-page: var(--c-bg);
+  --color-surface: var(--c-surface);
+  --color-surface-2: var(--c-surface-2);
+  --color-line: var(--c-border);
+  --color-ink: var(--c-text);
+  --color-muted: var(--c-text-muted);
+  --color-brand: var(--c-brand);
+  --color-brand-strong: var(--c-brand-strong);
+  --color-brand-tint: var(--c-brand-tint);
+  --color-cta: var(--c-cta);
+  --color-cta-ink: var(--c-cta-text);
+  --color-accent: var(--c-accent);
+  --color-mirino: var(--c-mirino);
+  --color-win-bg: var(--c-win-bg);
+  --color-win: var(--c-win-text);
+  --color-loss-bg: var(--c-loss-bg);
+  --color-loss: var(--c-loss-text);
+  --color-warn-bg: var(--c-warn-bg);
+  --color-warn: var(--c-warn-text);
+  --color-wait-bg: var(--c-wait-bg);
+  --color-wait: var(--c-wait-text);
+  --shadow-card: var(--c-shadow);
+  --shadow-lift: var(--c-shadow-lift);
+}
+
+/* il colore del tema passa dolcemente (non per chi chiede meno movimento) */
+@media (prefers-reduced-motion: no-preference) {
+  .theme-fade {
+    transition:
+      background-color 0.3s ease,
+      color 0.3s ease,
+      border-color 0.3s ease;
+  }
+}
+
+/* ---- logo e animazione "Aggancio" ---- */
+@keyframes ck-letter-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+@keyframes ck-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.ck-typing .ck-letter {
+  animation: ck-letter-in 0.24s calc(var(--i) * 50ms) both;
+}
+
+.ck-enter > * {
+  animation: ck-rise 0.5s calc(var(--d, 0) * 60ms) both cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html.ck-intro [data-ck-dock] {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-typing .ck-letter,
+  .ck-enter > * {
+    animation: none;
+  }
+}

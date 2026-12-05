@@ -1,12 +1,28 @@
 <!doctype html>
-<html lang="it">
+<html lang="it" data-mode="campo">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SOT Predictor</title>
+    <meta name="theme-color" content="#F6F6F2" />
+    <title>Cecchino</title>
+    <script>
+      // tema Campo/Notte prima del primo disegno (05/12/2026): scelta salvata, altrimenti quella del dispositivo
+      ;(function () {
+        var mode = null
+        try {
+          mode = localStorage.getItem('cecchino-mode')
+        } catch (e) {}
+        if (mode !== 'campo' && mode !== 'notte') {
+          mode = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'notte' : 'campo'
+        }
+        document.documentElement.setAttribute('data-mode', mode)
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute('content', mode === 'notte' ? '#0A120E' : '#F6F6F2')
+      })()
+    </script>
   </head>
-  <body>
+  <body class="bg-page text-ink">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

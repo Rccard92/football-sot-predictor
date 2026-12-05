@@ -14,6 +14,7 @@ export type NavIconName =
   | 'flask'
   | 'book-open'
   | 'settings'
+  | 'home'
 
 export type NavSection = 'cecchino' | 'main' | 'tech'
 
@@ -24,10 +25,11 @@ export type NavItem = {
   section: NavSection
 }
 
-/** Voci del menu laterale. Dal 05/12/2026 restano solo Cecchino Today (base del Diario), Confronto motori
+/** Voci del menu laterale. Dal 05/12/2026 sera la Dashboard e' la pagina iniziale. Restano anche Cecchino Today (base del Diario), Confronto motori
  *  (risultati della V5) e Diario analisi; le altre sono in NAV_CECCHINO_CONGELATE: le pagine esistono ancora
  *  all'indirizzo diretto e nei permessi per scheda, ma non compaiono nel menu. */
 export const NAV_CECCHINO: NavItem[] = [
+  { to: '/', label: 'Dashboard', icon: 'home', section: 'cecchino' },
   { to: '/cecchino-today', label: 'Cecchino Today', icon: 'calendar', section: 'cecchino' },
   { to: '/confronto-motori', label: 'Confronto motori', icon: 'bar-chart', section: 'cecchino' },
   { to: '/diario-analisi', label: 'Diario analisi', icon: 'file-text', section: 'cecchino' },

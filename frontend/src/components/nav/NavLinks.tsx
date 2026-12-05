@@ -2,15 +2,13 @@ import { NavLink } from 'react-router-dom'
 import type { NavItem } from '../../config/navItems'
 import { NavIcon } from '../icons/NavIcons'
 
+const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface'
+
 function linkClass(collapsed: boolean, isActive: boolean) {
   const base = collapsed
-    ? 'flex items-center justify-center rounded-xl p-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2'
-    : 'flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2'
-  return `${base} ${
-    isActive
-      ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80'
-      : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
-  }`
+    ? `flex items-center justify-center rounded-xl p-2.5 transition-colors ${focusRing}`
+    : `flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${focusRing}`
+  return `${base} ${isActive ? 'bg-brand-tint text-brand' : 'text-ink hover:bg-surface-2'}`
 }
 
 export function NavLinks({
@@ -33,11 +31,11 @@ export function NavLinks({
           onClick={onNavigate}
           className={({ isActive }) => linkClass(collapsed, isActive)}
         >
-          <NavIcon name={item.icon} />
-          {collapsed ? (
-            <span className="sr-only">{item.label}</span>
-          ) : (
-            <span>{item.label}</span>
+          {({ isActive }) => (
+            <>
+              <NavIcon name={item.icon} className={`h-[19px] w-[19px] shrink-0 ${isActive ? 'text-brand' : 'text-muted'}`} />
+              {collapsed ? <span className="sr-only">{item.label}</span> : <span>{item.label}</span>}
+            </>
           )}
         </NavLink>
       ))}
