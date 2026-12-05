@@ -38,7 +38,8 @@ app.include_router(api_router)
 @app.on_event("startup")
 def warm_pattern_cache() -> None:
     """Master Pattern caricati in sottofondo: l'avvio non aspetta e la prima scheda non paga il caricamento."""
-    if not settings.cecchino_warm_pattern_cache:
+    # 05/12/2026: congelato con i moduli legacy (i pattern si caricano comunque al primo uso)
+    if not settings.cecchino_warm_pattern_cache or not settings.cecchino_legacy_modules_enabled:
         return
     import threading
 
@@ -51,7 +52,8 @@ def warm_pattern_cache() -> None:
 def warm_bet_builder_results_cache() -> None:
     """Risultati del Bet Builder pre-calcolati in sottofondo, 60 secondi dopo l'avvio: la prima ricerca
     sulla pagina Risultati non attende il calcolo di due mesi di partite."""
-    if not getattr(settings, "cecchino_warm_bet_builder_results", True):
+    # 05/12/2026: Bet Builder congelato, niente calcolo di due mesi di partite in memoria all'avvio
+    if not getattr(settings, "cecchino_warm_bet_builder_results", True) or not settings.cecchino_legacy_modules_enabled:
         return
     import threading
     import time

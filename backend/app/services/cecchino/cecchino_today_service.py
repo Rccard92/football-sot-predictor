@@ -403,14 +403,24 @@ def _persist_post_calc_snapshot(
             run_metrics.deferred_xg_row_ids.append(int(row.id))
         else:
             maybe_ensure_xg_for_eligible_row(db, row)
-        _maybe_sync_kpi_signals_for_fixture(db, int(row.id))
-        _maybe_sync_purchasability_validation_for_fixture(db, int(row.id))
+        if _legacy_modules_enabled():
+            # congelati dal 05/12/2026: Segnali KPI e Acquistabilita' non servono ne' al Diario ne' alla V5
+            _maybe_sync_kpi_signals_for_fixture(db, int(row.id))
+            _maybe_sync_purchasability_validation_for_fixture(db, int(row.id))
+        # Balance V5 resta acceso: il Diario analisi legge cecchino_balance_v5_evaluations (analyst/table.py)
         _maybe_sync_balance_empirical_for_fixture(db, int(row.id))
         if run_metrics is not None:
             run_metrics.record_transition(
                 classify_eligible_success_transition(previous_status)
             )
     return row, eligibility_status
+
+
+def _legacy_modules_enabled() -> bool:
+    """Moduli congelati il 05/12/2026 (vedi app/core/legacy_freeze.py)."""
+    from app.core.legacy_freeze import legacy_modules_enabled
+
+    return legacy_modules_enabled()
 
 
 def _maybe_sync_kpi_signals_for_fixture(db: Session, today_fixture_id: int) -> None:
@@ -680,7 +690,7 @@ def _upsert_today_snapshot(
     ):
         row.match_display_status = MATCH_UPCOMING
     db.flush()
-    if eligibility_status == ELIGIBILITY_ELIGIBLE and isinstance(cecchino_output, dict):
+    if eligibility_status == ELIGIBILITY_ELIGIBLE and isinstance(cecchino_output, dict) and _legacy_modules_enabled():
         sync_cecchino_signal_activations(db, int(row.id))
     if existing_map is not None:
         existing_map[provider_fixture_id] = row
@@ -2130,7 +2140,10 @@ def run_scan(
         progress=progress,
         warnings=warnings,
     )
-    signal_sync_summary = sync_signals_for_scan_date(db, resolved_date)
+    if _legacy_modules_enabled():
+        signal_sync_summary = sync_signals_for_scan_date(db, resolved_date)
+    else:
+        signal_sync_summary = {"frozen": 1}  # Monitoraggio segnali congelato il 05/12/2026
     db.commit()
 
     logger.info("Cecchino retention cleanup disabled: historical data is preserved")
@@ -3006,7 +3019,8 @@ def get_today_fixture_detail(db: Session, today_fixture_id: int) -> dict[str, An
         balance_analysis=balance_analysis,
         kpi_panel=kpi_panel,
     )
-    sync_cecchino_signal_activations(db, int(row.id))
+    if _legacy_modules_enabled():
+        sync_cecchino_signal_activations(db, int(row.id))
     today_id = int(row.id)
     provider_fid = int(row.provider_fixture_id)
     local_fid = int(row.local_fixture_id) if row.local_fixture_id else None

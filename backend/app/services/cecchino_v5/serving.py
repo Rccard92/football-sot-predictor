@@ -43,6 +43,8 @@ ENGINE_LABELS: dict[str, tuple[str, str]] = {
     "tutti_i_mercati": ("Tutti i mercati (riferimento)", "Riferimento"),
 }
 ENGINE_ORDER = list(ENGINE_LABELS)
+# caricatori di app/services/audit/models_compare.py usati quando i moduli legacy sono congelati
+FROZEN_COMPARE_LOADERS = {"v4", "v5"}
 ADVISED_ENGINES = {f"v5_{s.key}" for s in STAT_SPECIALISTS if s.status == STATUS_ADVISED}
 V5_ENGINES = {k for k in ENGINE_LABELS if k.startswith("v5_")}
 
@@ -112,7 +114,12 @@ def _compute(db: Session, days: int) -> dict[str, Any]:
     now = time.time()
     date_to = today_rome()
     date_from = date_to - timedelta(days=days - 1)
-    plays, errors = load_plays(db, date_from, date_to)
+    from app.core.legacy_freeze import legacy_modules_enabled
+
+    # 05/12/2026: con i moduli legacy congelati il confronto carica solo V4 e V5. Bet Builder, segnali e
+    # acquistabilita' erano il calcolo pesante che gonfiava la memoria del server (fino a 12 GB).
+    only = None if legacy_modules_enabled() else FROZEN_COMPARE_LOADERS
+    plays, errors = load_plays(db, date_from, date_to, only=only)
 
     totals = []
     for row in summarize(plays, "engine"):

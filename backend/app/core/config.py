@@ -82,6 +82,11 @@ class Settings(BaseSettings):
 
     # Precarica i Master Pattern all'avvio del server (prima scheda partita piu' veloce)
     cecchino_warm_pattern_cache: bool = False
+    # Congelamento del 05/12/2026: i moduli che non servono ne' al Diario analisi ne' alla V5 sono fermi
+    # (segnali KPI, segnali SI, acquistabilita', anteprima Goal Intensity V5, linee Bet365, registro live
+    # V2/V2.5/V3.2, precaricamenti Bet Builder e Master Pattern, Confronto motori ridotto a V4 e V5).
+    # I dati restano tutti; CECCHINO_LEGACY_MODULES_ENABLED=true riaccende tutto senza toccare il codice.
+    cecchino_legacy_modules_enabled: bool = False
     # Diario analisi (09/11/2026): quota di chiusura delle giocate 60 minuti prima del calcio d'inizio
     analyst_closing_enabled: bool = True
     # Diario analisi (18/11/2026): seconda lettura a 75', calendario con le coppe, formazioni e indisponibili

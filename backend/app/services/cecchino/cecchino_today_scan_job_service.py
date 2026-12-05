@@ -381,12 +381,16 @@ def _run_live_registry(db: Session, job: CecchinoTodayScanJob, job_id: str) -> d
         except Exception:  # noqa: BLE001 - senza dati nuovi il registro lavora con quelli presenti
             logger.exception("CecchinoTodayJob job_id=%s data connector fallito", job_id)
             db.rollback()
-        try:
-            lines = store_lines_for_scan_date(db, scan_date=job.scan_date)
-            logger.info("CecchinoTodayJob job_id=%s bet365_lines=%s", job_id, lines)
-        except Exception:  # noqa: BLE001
-            logger.exception("CecchinoTodayJob job_id=%s linee Bet365 fallite", job_id)
-            db.rollback()
+        from app.core.legacy_freeze import legacy_modules_enabled
+
+        # linee Bet365: nessuno le legge (ne' Diario ne' V5), congelate il 05/12/2026
+        if legacy_modules_enabled():
+            try:
+                lines = store_lines_for_scan_date(db, scan_date=job.scan_date)
+                logger.info("CecchinoTodayJob job_id=%s bet365_lines=%s", job_id, lines)
+            except Exception:  # noqa: BLE001
+                logger.exception("CecchinoTodayJob job_id=%s linee Bet365 fallite", job_id)
+                db.rollback()
         summary = record_predictions(db, scan_date=job.scan_date)
         settled = settle_predictions(db)
         logger.info("CecchinoTodayJob job_id=%s live_registry=%s settled=%s", job_id, summary, settled)
@@ -423,6 +427,10 @@ def _record_post_scan_api_usage(
 
 
 def _run_goal_intensity_preview(db: Session, job: CecchinoTodayScanJob, job_id: str) -> None:
+    from app.core.legacy_freeze import legacy_modules_enabled
+
+    if not legacy_modules_enabled():
+        return  # anteprima Goal Intensity V5 (Monitoraggio moduli): congelata il 05/12/2026, il Diario non la usa
     try:
         from app.models.cecchino_today_fixture import (
             ELIGIBILITY_ELIGIBLE,
