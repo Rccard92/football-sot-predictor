@@ -445,30 +445,52 @@ function ProbableLines({ lines, withTitle }: { lines: V5ProbableLine[]; withTitl
   )
 }
 
-/** Titolari con almeno 1 tiro probabile (esame C2 passato il 05/12/2026), dalla formazione ufficiale. */
+/** Titolari dalla formazione ufficiale (motore M1, esame passato il 05/12/2026): almeno 1 tiro e almeno 1 tiro in
+ * porta, con la quota minima e, per i tiri, la quota Bet365 quando c'e'. */
 function PlayerLines({ players }: { players: V5PlayerLine[] }) {
+  const groups: { stat: 'shots' | 'sot'; title: string }[] = [
+    { stat: 'shots', title: 'Giocatori: almeno 1 tiro' },
+    { stat: 'sot', title: 'Giocatori: almeno 1 tiro in porta' },
+  ]
   return (
-    <div className="mt-4" data-testid="v5-players">
-      <div className="mb-1 text-[13px] font-medium uppercase tracking-wide text-slate-500">Giocatori: almeno 1 tiro</div>
-      <ul className="divide-y divide-slate-100">
-        {players.map((x) => (
-          <li key={x.label} className="flex items-center gap-3 py-2.5 last:pb-0">
-            <div className="min-w-0 flex-1">
-              <div className="text-[15px] font-semibold leading-snug text-slate-900">{x.name}</div>
-              <div className={LABEL}>
-                {x.team ? <>{x.team} · </> : null}probabilità <b className="text-slate-800">{pct(x.probability)}</b>
-                {x.result === 'vinta' ? <> · <span className="font-medium text-emerald-700">vinta</span></> : null}
-                {x.result === 'persa' ? <> · <span className="font-medium text-rose-700">persa</span></> : null}
-              </div>
-            </div>
-            <div className="shrink-0 text-right">
-              <div className="text-xl font-semibold tabular-nums text-slate-900">≥ {num(x.min_quota)}</div>
-              <div className="text-[11px] text-slate-500">quota minima</div>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <>
+      {groups.map((g) => {
+        const rows = players.filter((x) => (x.stat ?? 'shots') === g.stat)
+        if (!rows.length) return null
+        return (
+          <div key={g.stat} className="mt-4" data-testid={`v5-players-${g.stat}`}>
+            <div className="mb-1 text-[13px] font-medium uppercase tracking-wide text-slate-500">{g.title}</div>
+            <ul className="divide-y divide-slate-100">
+              {rows.map((x) => {
+                const above = x.bet365 != null && x.bet365 >= x.min_quota
+                return (
+                  <li key={x.label} className="flex items-center gap-3 py-2.5 last:pb-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[15px] font-semibold leading-snug text-slate-900">{x.name}</div>
+                      <div className={LABEL}>
+                        {x.team ? <>{x.team} · </> : null}probabilità <b className="text-slate-800">{pct(x.probability)}</b>
+                        {x.bet365 != null ? (
+                          <>
+                            {' · '}Bet365 <b className={above ? 'text-emerald-700' : 'text-slate-800'}>{num(x.bet365)}</b>
+                            {above ? null : <span className="text-slate-500"> (sotto la minima)</span>}
+                          </>
+                        ) : null}
+                        {x.result === 'vinta' ? <> · <span className="font-medium text-emerald-700">vinta</span></> : null}
+                        {x.result === 'persa' ? <> · <span className="font-medium text-rose-700">persa</span></> : null}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="text-xl font-semibold tabular-nums text-slate-900">≥ {num(x.min_quota)}</div>
+                      <div className="text-[11px] text-slate-500">quota minima</div>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )
+      })}
+    </>
   )
 }
 

@@ -270,13 +270,16 @@ export type V5ProbableLine = {
   min_quota: number
 }
 
-/** Giocatore titolare, almeno 1 tiro (esame C2): solo con la formazione ufficiale. */
+/** Giocatore titolare, almeno 1 tiro o tiro in porta (motore M1; prima del 05/12 sera C2): solo con la formazione ufficiale. */
 export type V5PlayerLine = {
   name: string
   team: string | null
   label: string
+  stat?: 'shots' | 'sot'
   probability: number
   min_quota: number
+  /** quota Bet365 sigillata, quando c'era (solo tiri) */
+  bet365?: number | null
   result: string | null
 }
 

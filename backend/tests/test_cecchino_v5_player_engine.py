@@ -65,3 +65,29 @@ def test_variants_and_distribution():
     # binomiale negativa: piu' code, piu' probabilita' per 3+ con la stessa media
     assert prob_at_least(1.0, 3, 2.0) > prob_at_least(1.0, 3, None)
     assert abs(prob_at_least(1.0, 1, 1e6) - (1 - math.exp(-1.0))) < 1e-4
+
+
+def test_engine_lines_live_from_official_lineup_and_settlement():
+    from app.services.cecchino_v5.players_live import M1_MARKETS, engine_lines, m1_market_key, settle_player
+
+    fixtures, rows = _data(star_last=True)
+    model, share = PlayerModel(rows, fixtures), ShareModel(rows, fixtures)
+    day = fixtures[507].match_date + timedelta(days=7)
+    home = [{"id": p, "pos": "G" if p == 1 else ("F" if p == 9 else "M"), "name": f"P{p}"} for p in [1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11]]
+    away = [{"id": 100 + i, "pos": "M", "name": f"Q{i}"} for i in range(11)]
+    f = SimpleNamespace(match_date=day, league_code="I1", home_team_api_id=7, away_team_api_id=8, home_team="A", away_team="B",
+                        lineups_json={"home": {"starters": home}, "away": {"starters": away}})
+    lines = engine_lines(model, share, f, lambda stat, side: 20.0 if stat == "shots" else 7.0)
+    shots = [x for x in lines if x["stat"] == "shots"]
+    sot = [x for x in lines if x["stat"] == "sot"]
+    assert shots and shots[0]["name"] == "P9" and shots[0]["probability"] > 0.95
+    assert len(shots) <= M1_MARKETS["shots"]["max"] and len(sot) <= M1_MARKETS["sot"]["max"]
+    assert sot and sot[0]["name"] == "P9" and sot[0]["market_key"] == m1_market_key("sot", 9) == "PLAYER:sot:1:9"
+    assert all(x["probability"] >= 0.60 and x["min_quota"] == round(1.05 / x["probability"], 2) for x in lines)
+    assert all(x["side"] == "home" for x in lines)  # l'ospite non ha formazioni passate: nessuna linea
+    assert not any(x["name"] in ("P1", "P11") for x in lines)  # portiere e giocatore senza 450 minuti fuori
+    f.lineups_json = {"home": {"starters": home}, "away": {"starters": away[:9]}}
+    assert engine_lines(model, share, f, lambda stat, side: 20.0) == []
+    assert settle_player(SimpleNamespace(minutes=80, shots_total=3, shots_on=0), "sot", 1) == "persa"
+    assert settle_player(SimpleNamespace(minutes=80, shots_total=3, shots_on=1), "sot", 1) == "vinta"
+    assert settle_player(SimpleNamespace(minutes=0, shots_total=None, shots_on=None), "sot", 1) == "void"
