@@ -404,6 +404,8 @@ def _previous_season_lengths(db: Session, pairs: set[tuple[int, int]]) -> dict[t
 
 
 ODDS_OLD_HOURS = 12
+SECOND_READ_BEFORE = timedelta(minutes=75)  # come signs.SECOND_READ_BEFORE
+SECOND_READ_LATE = timedelta(minutes=10)
 
 
 def _reliability(
@@ -415,6 +417,8 @@ def _reliability(
     kickoff: datetime | None,
     cards: dict[str, dict[str, Any]],
     lineups_known: bool | None = None,
+    second_read: dict[str, Any] | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Indice di affidabilita' della gara (Modifica 1 di Giovanni, 18/11/2026).
 
@@ -433,6 +437,10 @@ def _reliability(
     odds_at, kickoff = _aware(odds_at), _aware(kickoff)
     if odds_at and kickoff and (kickoff - odds_at).total_seconds() > ODDS_OLD_HOURS * 3600:
         yellow.append(f"Quote lette più di {ODDS_OLD_HOURS} ore prima della gara")
+    # 05/12/2026 (correttivi, prompt 3): la seconda lettura prevista e' passata da piu' di 10 minuti e non c'e'
+    sr = second_read or {}
+    if sr.get("planned") and not sr.get("done") and sr.get("due") and now and kickoff and sr["due"] + SECOND_READ_LATE < now < kickoff:
+        yellow.append("2ª lettura mancante")
     if not all((c or {}).get("available") for c in cards.values()):
         yellow.append("Ammonizioni mancanti")
     if lineups_known is False:
@@ -507,6 +515,15 @@ def _table(rows: list[tuple[int, int, int, int]], names: dict[int, str], side: s
         {"rank": i + 1, "team_id": t, "team": names.get(t), **acc[t], "gd": acc[t]["gf"] - acc[t]["ga"]}
         for i, t in enumerate(order)
     ]
+
+
+def _second_read_planned(rules: dict[str, Any], f: CecchinoTodayFixture) -> bool:
+    from app.services.analyst.odds_reads import has_sign_in_range
+
+    try:
+        return bool(has_sign_in_range(rules, f))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def league_tables(db: Session, today_fixture_id: int) -> dict[str, Any] | None:
@@ -646,6 +663,9 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
     weather = weather_for(db, {int(r.id) for r in locals_.values()})
     zones = zones_for(db, pairs)
     computed_at = now.isoformat()
+    from app.services.analyst.rules import load_rules
+
+    rules_now = load_rules(db)
     balance = {
         int(fid): (float(idx) if idx is not None else None, cls)
         for fid, idx, cls in db.execute(
@@ -721,16 +741,23 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
             )
         except Exception:  # noqa: BLE001 - un avviso non deve mai togliere la gara dalla Tabella
             season_end = None
+        # 05/12/2026 (correttivi, prompt 3): l'affidabilita' usa SEMPRE la lettura piu' recente (la seconda, se c'e')
+        move = extra.get("odds_move") or {}
+        second_done = move.get("status") == "ok" and bool(move.get("read_at"))
+        latest_read = datetime.fromisoformat(move["read_at"]) if second_done else odds_read_at(f)
+        planned = _second_read_planned(rules_now, f)
         reliability = _reliability(
             problems=problems,
             future_games=[
                 g for gs in games.values() for g in gs if target["kickoff"] and g["kickoff"] and g["kickoff"] >= target["kickoff"]
             ],
             standings_complete=complete,
-            odds_at=odds_read_at(f),
+            odds_at=latest_read,
             kickoff=target["kickoff"],
             cards=cards,
             lineups_known=bool(squads) and all((squads.get(s) or {}).get("habitual") for s in ("home", "away")),
+            second_read={"planned": planned, "done": second_done, "due": target["kickoff"] - SECOND_READ_BEFORE if target["kickoff"] else None},
+            now=now,
         )
         out.append(
             {
@@ -759,6 +786,8 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
                 "reliability": reliability,
                 # ora in cui il tool ha letto le quote (09/11/2026): sopra le quote, avviso oltre 12 ore (18/11)
                 "odds_checked_at": _iso_or_none(odds_read_at(f)),
+                # 05/12/2026: seconda lettura prevista (solo le gare con almeno un segno in fascia, regola del 26/11)
+                "second_read_planned": planned,
                 # dal 18/11/2026
                 "data_check": {"level": "red", "problems": problems} if problems else {"level": "ok", "problems": []},
                 "moved": moved,

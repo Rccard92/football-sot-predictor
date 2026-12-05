@@ -227,3 +227,43 @@ def kpi_quotes(fx: CecchinoTodayFixture) -> tuple[dict[str, float], dict[str, fl
             if v and v > 1.0:
                 target[key] = v
     return book, cec
+
+
+SECOND_READ_LOOP_SECONDS = 120
+_SECOND_READ_LOCK = 20261205  # un solo giro alla volta, anche con due copie del backend durante un riavvio
+
+
+def second_read_loop() -> None:
+    """Thread del backend per la seconda lettura (correttivi del 04/12/2026, prompt 3): ogni 2 minuti, fuori dal giro
+    lungo della chiusura (che dura anche 20-25 minuti e faceva arrivare la lettura in ritardo o saltare)."""
+    import time
+
+    from sqlalchemy import text
+
+    from app.core.database import SessionLocal
+    from app.services.api_football_client import ApiFootballClient
+
+    time.sleep(60)
+    client = ApiFootballClient()
+    while True:
+        db = SessionLocal()
+        try:
+            from app.core.config import get_settings
+
+            enabled = getattr(get_settings(), "analyst_extras_enabled", True)
+            postgres = db.get_bind().dialect.name == "postgresql"
+            if enabled and (not postgres or db.execute(text("select pg_try_advisory_lock(:k)"), {"k": _SECOND_READ_LOCK}).scalar()):
+                try:
+                    res = run_second_read(db, client)
+                    if res.get("due"):
+                        logger.info("seconda lettura %s", res)
+                finally:
+                    if postgres:
+                        db.execute(text("select pg_advisory_unlock(:k)"), {"k": _SECOND_READ_LOCK})
+                        db.commit()
+        except Exception:  # noqa: BLE001
+            logger.exception("seconda lettura: giro fallito")
+            db.rollback()
+        finally:
+            db.close()
+        time.sleep(SECOND_READ_LOOP_SECONDS)

@@ -91,6 +91,10 @@ def start_analyst_closing() -> None:
     from app.services.analyst.closing import closing_loop
 
     threading.Thread(target=closing_loop, name="analyst-closing", daemon=True).start()
+    # 05/12/2026 (correttivi di Giovanni, prompt 3): seconda lettura in un giro suo, ogni 2 minuti
+    from app.services.analyst.odds_reads import second_read_loop
+
+    threading.Thread(target=second_read_loop, name="analyst-second-read", daemon=True).start()
 
 
 @app.exception_handler(SQLAlchemyError)

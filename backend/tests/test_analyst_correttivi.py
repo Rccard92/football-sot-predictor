@@ -134,3 +134,27 @@ def test_field_counts_and_compare():
     after = field_counts([{**row, "season_end": None}], ev)
     diff = compare(before, after)
     assert "fine_campionato" in diff["scese"] and "avviso_p27" in diff["scese"]
+
+
+def test_reliability_uses_latest_read_and_flags_missing_second_read():
+    # prompt 3: con la seconda lettura fatta l'affidabilita' guarda l'ultima lettura, non la prima
+    from app.services.analyst.table import SECOND_READ_BEFORE, _reliability
+
+    ko = datetime(2026, 12, 5, 20, 0, tzinfo=timezone.utc)
+    cards = {"home": {"available": True}, "away": {"available": True}}
+    base = dict(problems=[], future_games=[], standings_complete=True, kickoff=ko, cards=cards)
+    old = _reliability(**base, odds_at=ko - timedelta(hours=14))
+    assert "Quote lette più di 12 ore prima della gara" in old["yellow"]
+    fresh = _reliability(**base, odds_at=ko - timedelta(minutes=75))
+    assert fresh["level"] == "green"
+    due = ko - SECOND_READ_BEFORE
+    late = _reliability(**base, odds_at=ko - timedelta(hours=3), second_read={"planned": True, "done": False, "due": due}, now=due + timedelta(minutes=11))
+    assert "2ª lettura mancante" in late["yellow"]
+    on_time = _reliability(**base, odds_at=ko - timedelta(hours=3), second_read={"planned": True, "done": False, "due": due}, now=due + timedelta(minutes=9))
+    assert on_time["level"] == "green"
+    not_planned = _reliability(**base, odds_at=ko - timedelta(hours=3), second_read={"planned": False, "done": False, "due": due}, now=due + timedelta(minutes=30))
+    assert not_planned["level"] == "green"
+    done = _reliability(**base, odds_at=ko - timedelta(minutes=70), second_read={"planned": True, "done": True, "due": due}, now=due + timedelta(minutes=30))
+    assert done["level"] == "green"
+    after_ko = _reliability(**base, odds_at=ko - timedelta(hours=3), second_read={"planned": True, "done": False, "due": due}, now=ko + timedelta(minutes=5))
+    assert "2ª lettura mancante" not in after_ko["yellow"]
