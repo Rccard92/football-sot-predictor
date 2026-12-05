@@ -70,3 +70,17 @@ Da `docs/v5/esami/FASE2_FORZA_DINAMICA_RISULTATO.md`:
   cartellini × totale/casa/ospite) la linea più alta in quota con probabilità tarata ≥ 70% e quota ≥ 1,20, migliore
   tra Bet365 e Betfair. Il margine sulla quota (probabilità × quota ≥ 1,03) è solo il bollino "anche valore", non
   un filtro. Nessun massimo giornaliero. Specialisti `gioc_<statistica>_<tot|casa|osp>`.
+
+## Aggiornamento del 05/12/2026, sera (stessa versione v5_live_v3_20261205)
+
+- **Cecchino Today mostra solo la V5** nella scheda partita. V2, V2.5, V3 e V3.2 non si calcolano più a ogni clic
+  (la scheda chiede solo l'intestazione, `?light=true`). Il Diario analisi continua a usare il dettaglio completo,
+  il pannello KPI, la forma, le quote, le classifiche e il registro V3: nulla di questo è cambiato.
+- **Verdetto in cima alla scheda** ("Cosa ti propone la V5"): fino a 3 giocabili consigliate, ordinate per
+  probabilità. Tiri e tiri in porta sempre, angoli solo con bollino valore, cartellini mai
+  (`docs/v5/esami/FASE2_DIAGNOSI.md`). Se non ce n'è nessuna, la scheda lo dice e spiega perché.
+- **Combo della partita** (specialista `combo_gioc`, osservazione): 2-4 giocabili di tiri, tiri in porta e angoli
+  con la quota più alta fra quelle con probabilità congiunta ≥ 40%. Probabilità congiunta con i legami misurati
+  fra tiri in porta e angoli di casa e ospite; tiri e tiri in porta mai insieme. Quota = prodotto delle singole
+  (il book può pagare meno). Sigillata una per partita.
+- Le statistiche e le tabelle della V5 restano sotto "Mostra statistiche e dettagli della V5".
