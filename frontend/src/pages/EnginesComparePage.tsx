@@ -56,6 +56,7 @@ function kickoff(iso: string | null): string {
 
 function StatusBadge({ meta }: { meta: Pick<EngineMeta, 'v5_status'> }) {
   if (!meta.v5_status) return null
+  if (meta.v5_status === 'giocabile') return <span className={todayBadgeActive}>giocabile</span>
   return meta.v5_status === 'consigliata' ? (
     <span className={todayBadgeOk}>consigliata</span>
   ) : (
