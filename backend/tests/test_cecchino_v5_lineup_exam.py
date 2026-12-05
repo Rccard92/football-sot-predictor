@@ -49,3 +49,22 @@ def test_rates_use_only_previous_matches():
 def test_nb_logpmf_sums_to_one():
     total = sum(math.exp(nb_logpmf(x, 4.5, 6.0)) for x in range(80))
     assert abs(total - 1.0) < 1e-6
+
+
+def test_player_model_lambda_from_past_and_poisson():
+    from app.services.cecchino_v5.player_exam import PlayerModel, poisson_at_least
+
+    fixtures, rows = {}, []
+    start = date(2026, 9, 1)
+    for i in range(6):
+        fid = 200 + i
+        fixtures[fid] = SimpleNamespace(id=fid, match_date=start + timedelta(days=7 * i), league_code="I1", home_team_api_id=7,
+                                        away_team_api_id=8, home="A", away="B")
+        rows.append(SimpleNamespace(fixture_id=fid, team_api_id=7, player_api_id=9, position="F", minutes=90, started=True,
+                                    shots_total=3, shots_on=1))
+    m = PlayerModel(rows, fixtures)
+    day = start + timedelta(days=7 * 5)
+    lam = m.lam(9, "F", "I1", day, "sot")
+    assert 0.8 < lam < 1.1  # 1 tiro in porta a partita, minuti attesi poco sotto 90
+    assert len(m.samples) == 6
+    assert abs(poisson_at_least(1.0, 1) - (1 - math.exp(-1.0))) < 1e-9
