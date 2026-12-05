@@ -160,6 +160,24 @@ class CecchinoV4FixtureFull(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class CecchinoV4PlayerOdds(Base):
+    """Quote dei mercati giocatore (tiri, tiri in porta, falli, parate, marcatori) dalle stesse risposte /odds gia'
+    scaricate per i mercati di squadra (dal 05/12/2026, nessuna chiamata in piu'). `bets_json` e' com'e' arrivato;
+    `lines_json` e' la lettura: giocatore, mercato, direzione, linea, quota e id del giocatore quando si collega."""
+
+    __tablename__ = "cecchino_v4_player_odds"
+    __table_args__ = (Index("ix_cecchino_v4_player_odds_fixture_taken", "fixture_id", "taken_at"),)
+
+    id: Mapped[int] = mapped_column(PkInteger, primary_key=True, autoincrement=True)
+    fixture_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cecchino_v4_fixtures.id", ondelete="CASCADE"), nullable=False)
+    bookmaker_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # mattina|pomeriggio|sera|chiusura
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    bets_json: Mapped[list[dict[str, Any]]] = mapped_column(PortableJSON, nullable=False)
+    lines_json: Mapped[list[dict[str, Any]]] = mapped_column(PortableJSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class CecchinoV4Injury(Base):
     """Assenze per partita (infortuni, squalifiche) da /injuries per campionato e stagione (storico, dal 24/10/2026)."""
 
@@ -332,6 +350,7 @@ V4_TABLES = (
     CecchinoV4LeagueDay.__table__,
     CecchinoV4PlayerMinutes.__table__,
     CecchinoV4FixtureFull.__table__,
+    CecchinoV4PlayerOdds.__table__,
     CecchinoV4Run.__table__,
     CecchinoV4Prediction.__table__,
     CecchinoV4Explanation.__table__,
