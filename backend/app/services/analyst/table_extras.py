@@ -58,8 +58,6 @@ def _odds_moves(db, fixtures, locals_, targets, seasons, picked, out, yellows) -
             "status": r.status,
             "read_at": _aware(r.read_at).isoformat() if r.read_at else None,
             "markets": movement(morning, r.markets_json or {}, cecchino) if r.status == "ok" else [],
-            # 05/12/2026 sera (Giovanni, prompt F): tutte le quote della seconda lettura, non solo i 9 mercati del movimento
-            "quotes": {str(k): float(v) for k, v in (r.markets_json or {}).items() if v} if r.status == "ok" else {},
         }
 
 
