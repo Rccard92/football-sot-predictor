@@ -59,7 +59,7 @@ def data_health(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, Any
         # completo piu' lungo (seconda fase, Ecuador 40) resta giusto
         if fmt is None:
             no_format.add(f"{country} · {league}")
-        elif rem.get("phase") != "knockout" and rem.get("season_games") is not None and int(rem["season_games"]) < int(fmt.giornate):
+        elif fmt.giornate and rem.get("phase") != "knockout" and rem.get("season_games") is not None and int(rem["season_games"]) < int(fmt.giornate):
             season.append(f"{_game(r)}: {rem['season_games']} giornate, formato {fmt.giornate}")
         # A: mai «motivazione n.d.» senza il motivo
         text = str((r.get("season_end") or {}).get("text") or "")

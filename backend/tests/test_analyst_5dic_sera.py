@@ -347,3 +347,15 @@ def test_salute_dei_dati_full_calendar_longer_than_the_format_is_fine():
     r = {"today_fixture_id": 1, "home_team": "A", "away_team": "B", "country": "Switzerland", "league": "Super League",
          "remaining": {"home": {"season_games": 38}}, "season_end": None, "reliability": {"yellow": []}, "quotes": []}
     assert {c["key"]: c for c in data_health([r], {})}["giornate_formato"]["status"] == OK
+
+
+def test_salute_dei_dati_format_row_without_rounds_and_third_teams():
+    # 05/12/2026 sera, dopo la pubblicazione: riga del formato senza giornate (Turchia 2. Lig, "da compilare") = niente
+    # errore 500; le terze squadre (Real Madrid III) sono riserve
+    from app.services.analyst.data_health import OK, data_health
+    from app.services.reserve_teams import is_reserve_team
+
+    r = {"today_fixture_id": 1, "home_team": "A", "away_team": "B", "country": "Turkey", "league": "2. Lig",
+         "remaining": {"home": {"season_games": 32}}, "season_end": None, "reliability": {"yellow": []}, "quotes": []}
+    assert {c["key"]: c for c in data_health([r], {})}["giornate_formato"]["status"] == OK
+    assert is_reserve_team("Real Madrid III") and is_reserve_team("A Madrid III") and not is_reserve_team("Willem II")

@@ -15,8 +15,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
-# suffissi maiuscoli esatti: « II» e « B» (mai «b» minuscola)
-_SUFFIX_EXACT = re.compile(r"\s(?:II|B)$")
+# suffissi maiuscoli esatti: « II», « III» (terze squadre, Real Madrid III) e « B» (mai «b» minuscola)
+_SUFFIX_EXACT = re.compile(r"\s(?:II|III|B)$")
 _SUFFIX_ANY = re.compile(r"(?:\s\((?:am|amateure)\)|\sU-?(?:19|20|21|23)|\sreserves?|\sres\.)$", re.IGNORECASE)
 _PREFIX = re.compile(r"^jong\s", re.IGNORECASE)
 
