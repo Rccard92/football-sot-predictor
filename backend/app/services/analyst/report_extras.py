@@ -33,7 +33,9 @@ COVER_FROM: dict[str, tuple[str, ...]] = {
     "X_TWO": ("AWAY", "DRAW"),
 }
 SAME_SLOT = timedelta(minutes=15)
-PROB_BANDS = ((60, 65), (65, 70), (70, 75), (75, 80), (80, 101))
+# 05/12/2026 (correttivi del 04/12, prompt 6): anche "sotto 60" e la riga "n.d.", la somma torna alle giocate chiuse
+PROB_BANDS = ((0, 60), (60, 65), (65, 70), (70, 75), (75, 80), (80, 101))
+FASCIA_CODES = {"sotto_minimo", "sopra_massimo"}
 
 
 def _aware(dt: datetime | None) -> datetime | None:
@@ -50,9 +52,27 @@ def _num(v: Any) -> float | None:
     return out if out > 1 else None
 
 
-def coverage_ids(db: Session, entries: list[AnalystEntry]) -> set[int]:
-    """Giocate fuori regola che sono una copertura (la lista va gia' filtrata sulle eccezioni)."""
-    candidates = [e for e in entries if e.market_key in COVER_FROM and e.today_fixture_id]
+def coverage_ids(
+    db: Session,
+    entries: list[AnalystEntry],
+    codes: dict[int, set[str]] | None = None,
+    rules: dict[str, Any] | None = None,
+) -> set[int]:
+    """Giocate fuori regola che sono una copertura (la lista va gia' filtrata sulle eccezioni).
+
+    Dal 05/12/2026 (correttivi del 04/12, prompt 4) e' copertura SOLO quando l'unico motivo per cui la giocata e'
+    fuori regola e' la quota del segno piu' largo (codes) e il segno stretto della stessa gara sarebbe stato dentro
+    TUTTE le regole (rules): fascia del sito, nessun divieto come "niente Under in squilibrio", book >= Cecchino.
+    Le altre restano eccezioni con il loro codice."""
+    from app.services.analyst.rules import QUOTA_CODES
+
+    def only_quota(e: AnalystEntry) -> bool:
+        if codes is None:
+            return True
+        mine = codes.get(int(e.id), set()) & set(QUOTA_CODES)
+        return bool(mine) and mine <= FASCIA_CODES
+
+    candidates = [e for e in entries if e.market_key in COVER_FROM and e.today_fixture_id and only_quota(e)]
     if not candidates:
         return set()
     ids = {int(e.today_fixture_id) for e in candidates}
@@ -71,14 +91,26 @@ def coverage_ids(db: Session, entries: list[AnalystEntry]) -> set[int]:
         kpi = {str(r["market_key"]): r for r in ((fx.kpi_panel_json or {}).get("rows") or []) if isinstance(r, dict) and r.get("market_key")}
         read = reads.get(int(e.today_fixture_id))
         later = (read.markets_json or {}) if read is not None and _aware(read.read_at) and _aware(e.created_at) and _aware(read.read_at) <= _aware(e.created_at) else {}
-        for narrow in COVER_FROM[e.market_key]:
-            row = kpi.get(narrow) or {}
-            book = _num(later.get(narrow)) or _num(row.get("quota_book"))
-            qc = _num(row.get("quota_cecchino"))
-            if book and qc and book >= qc:
-                out.add(int(e.id))
-                break
+        if narrow_inside(rules, e.market_key, kpi, later, (e.rule_check_json or {}).get("match_type")):
+            out.add(int(e.id))
     return out
+
+
+def narrow_inside(rules: dict[str, Any] | None, market_key: str, kpi: dict[str, dict[str, Any]], later: dict[str, Any], match_type: str | None) -> bool:
+    """Almeno un segno stretto della stessa direzione dentro le regole: book >= quota Cecchino e (con rules) nessun
+    avviso del sito (fascia, segno da evitare, Under in squilibrio)."""
+    from app.services.analyst.rules import quota_warnings
+
+    for narrow in COVER_FROM.get(market_key, ()):
+        row = kpi.get(narrow) or {}
+        book = _num(later.get(narrow)) or _num(row.get("quota_book"))
+        qc = _num(row.get("quota_cecchino"))
+        if not (book and qc and book >= qc):
+            continue
+        if rules is not None and quota_warnings(rules, narrow, book, qc, match_type):
+            continue  # il segno stretto era fuori fascia, da evitare o Under in squilibrio
+        return True
+    return False
 
 
 def advice_beyond(entries: list[AnalystEntry], *, day_limit: int, slot_limit: int) -> set[int]:
@@ -138,23 +170,22 @@ def exception_summary(entries: list[AnalystEntry]) -> dict[str, Any]:
 
 
 def prob_bands(entries: list[AnalystEntry]) -> list[dict[str, Any]]:
-    """Resa reale per fascia della probabilita' del tool (60-65, 65-70, 70-75, 75-80, oltre 80)."""
+    """Resa reale per fascia della probabilita' del tool: sotto 60, 60-65, ..., oltre 80 e n.d. (senza probabilita')."""
+
+    def prob_of(e: AnalystEntry) -> float | None:
+        tool = e.tool_json or {}
+        prob = tool.get("probability", tool.get("prob_cecchino"))
+        try:
+            p = float(prob) if prob is not None else None
+        except (TypeError, ValueError):
+            return None
+        return None if p is None else (p * 100 if p <= 1 else p)
+
+    probs = [(e, prob_of(e)) for e in entries]
     rows = []
     for low, high in PROB_BANDS:
-        plays = []
-        for e in entries:
-            tool = e.tool_json or {}
-            prob = tool.get("probability", tool.get("prob_cecchino"))
-            try:
-                p = float(prob) if prob is not None else None
-            except (TypeError, ValueError):
-                p = None
-            if p is None:
-                continue
-            p = p * 100 if p <= 1 else p
-            if low <= p < high:
-                plays.append(e)
-        s = _summary(plays)
-        rows.append({"band": f"{low}-{high}" if high <= 100 else f"oltre {low}", "low": low, "high": high, **s})
-    rows[-1]["band"] = "oltre 80"
+        plays = [e for e, p in probs if p is not None and low <= p < high]
+        band = "sotto 60" if low == 0 else "oltre 80" if high > 100 else f"{low}-{high}"
+        rows.append({"band": band, "low": low, "high": high, **_summary(plays)})
+    rows.append({"band": "n.d.", "low": None, "high": None, **_summary([e for e, p in probs if p is None])})
     return rows

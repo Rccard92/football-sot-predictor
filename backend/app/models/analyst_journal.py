@@ -135,6 +135,9 @@ class AnalystEntryReview(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(_PK, ForeignKey("app_users.id"), nullable=False, index=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)  # motivi d'errore scelti da chi rivede
+    # correttivi del 04/12/2026 (prompt 11): per le eccezioni, "Il motivo ha retto?" (si | no | in_parte) e nota
+    held: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    held_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class AnalystSetting(Base, TimestampMixin):

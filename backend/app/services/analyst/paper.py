@@ -196,4 +196,11 @@ def group_summary(plays: list[Any]) -> dict[str, Any]:
         "won": sum(1 for p in settled if p.outcome == "won"),
         "lost": sum(1 for p in settled if p.outcome == "lost"),
         "units": round(sum(float(p.profit_units or 0) for p in settled), 2),
+        # CLV medio delle giocate vere (sulla carta non c'e'): correttivi del 04/12/2026, prompt 11
+        **_clv([getattr(p, "clv", None) for p in plays]),
     }
+
+
+def _clv(values: list[Any]) -> dict[str, Any]:
+    vals = [float(v) for v in values if v is not None]
+    return {"clv_n": len(vals), "clv_avg_pct": round(100 * sum(vals) / len(vals), 1) if vals else None}

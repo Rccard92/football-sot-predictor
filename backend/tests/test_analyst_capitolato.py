@@ -58,15 +58,46 @@ def test_juve_stabia_catanzaro_four_signs():
     assert over_pt["reasons"][0]["text"] == "R1 · book 17% sotto il Cecchino"
 
 
-def test_out_of_range_and_avoid_come_first():
-    assert sign_state(RULES, "DRAW", 4.20, 3.0, None, None)["state"] == STATE_OUT  # oltre 3,80
-    assert sign_state(RULES, "OVER_3_5", 3.0, 3.0, None, None)["state"] == STATE_OUT  # da evitare
+def test_out_of_range_only_for_the_quota_avoid_is_blocked():
+    # correttivi del 04/12/2026 (prompt 9): "fuori fascia" solo per la quota; il segno da evitare va nei bloccati
+    assert sign_state(RULES, "DRAW", 4.20, 4.0, None, None)["state"] == STATE_OUT  # oltre 3,80
+    avoid = sign_state(RULES, "OVER_3_5", 3.0, 3.0, None, None)
+    assert avoid["state"] == STATE_BLOCKED and avoid["reasons"][0]["code"] == "segno_da_evitare"
 
 
-def test_anomaly_over_30_percent_is_to_check():
+def test_anomaly_over_30_percent_is_a_block():
+    # decisione di Giovanni del 05/12/2026: l'anomalia su un segno e' un blocco (prima "da verificare")
     s = sign_state(RULES, "DRAW", 3.60, 2.70, None, _home())  # valore +33%
-    assert s["state"] == STATE_CHECK
-    assert "anomalia >30%" in s["reasons"][0]["text"]
+    assert s["state"] == STATE_BLOCKED and s["state"] != STATE_CHECK
+    assert s["reasons"][0] == {"code": "anomalia", "rule": "anomalia", "text": "anomalia: book 33% sopra il Cecchino", "short": "anomalia"}
+
+
+def test_every_reason_is_shown_not_only_the_first():
+    # Over 2,5 a 2,10 con Cecchino 2,80: oltre la quota massima 2,00 E R1 25% sotto il Cecchino
+    rules = {**RULES, "markets": {**RULES["markets"], "OVER_2_5": {"min": 1.5, "max": 2.0}}}
+    s = sign_state(rules, "OVER_2_5", 2.10, 2.80, None, _home())
+    assert s["state"] == STATE_BLOCKED
+    assert [r["code"] for r in s["reasons"]] == ["sopra_massimo", "r1"]
+    assert s["reasons"][1]["text"] == "R1 · book 25% sotto il Cecchino"
+    # 1X a 1,70 con Cecchino 1,20: oltre la quota massima e anomalia +42%
+    rules = {**RULES, "markets": {**RULES["markets"], "ONE_X": {"min": 1.2, "max": 1.55}}}
+    s = sign_state(rules, "ONE_X", 1.70, 1.20, None, _home())
+    assert [r["code"] for r in s["reasons"]] == ["sopra_massimo", "anomalia"] and s["state"] == STATE_BLOCKED
+
+
+def test_single_figure_for_the_minimum_and_disagreement_on_one_two():
+    from app.services.analyst.rules import quota_warnings
+    from app.services.analyst.signs import disagreement
+
+    rules = {**RULES, "markets": {**RULES["markets"], "UNDER_2_5": {"min": 2.0}}}
+    assert quota_warnings(rules, "UNDER_2_5", 1.70, 1.56)[0]["text"] == "Sotto la quota minima 2,00"
+    signs = [
+        {"key": "HOME", "label": "1", "value": 0.63, "prob_cecchino": 0.53, "prob_book": 0.30},
+        {"key": "DRAW", "label": "X", "value": 0.9, "prob_cecchino": 0.2, "prob_book": 0.3},
+        {"key": "AWAY", "label": "2", "value": -0.63, "prob_cecchino": 0.17, "prob_book": 0.42},
+    ]
+    assert [d["key"] for d in disagreement(RULES, signs)] == ["HOME", "AWAY"]
+    assert disagreement(RULES, [{**signs[0], "value": 0.2}]) == []
 
 
 def test_squilibrio_no_under_is_a_block_with_the_site_text():

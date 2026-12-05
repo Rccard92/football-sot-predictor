@@ -30,6 +30,7 @@ import {
   listEntries,
   saveBuyRules,
   saveEntryReview,
+  type ExceptionHeld,
   updateCycle,
   updateEntry,
   type BuyRules,
@@ -244,20 +245,29 @@ function reviewDate(iso: string): string {
   return new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Rome' })
 }
 
+const HELD_LABELS: Record<ExceptionHeld, string> = { si: 'sì', no: 'no', in_parte: 'in parte' }
+
 /** Revisione dopo la partita (07/11/2026): la scrivono l'analista e gli amministratori, anche a partita chiusa,
  *  per rianalizzare soprattutto le gare sbagliate. Ognuno ha la sua, con nome e data. */
 function ReviewBox({ entry, meta, canWrite, onChanged }: { entry: JournalEntry; meta: JournalMeta; canWrite: boolean; onChanged: () => void }) {
   const mineReview = (entry.reviews ?? []).find((r) => r.mine)
-  const others = (entry.reviews ?? []).filter((r) => !r.mine && r.text.trim())
+  const others = (entry.reviews ?? []).filter((r) => !r.mine && (r.text.trim() || r.held))
   const [text, setText] = useState(mineReview?.text ?? '')
   const [tags, setTags] = useState<string[]>(mineReview?.tags ?? [])
+  // correttivi del 04/12/2026 (prompt 11): sulle eccezioni "Il motivo ha retto?" (si / no / in parte) e una nota
+  const [held, setHeld] = useState<ExceptionHeld | null>(mineReview?.held ?? null)
+  const [heldNote, setHeldNote] = useState(mineReview?.held_note ?? '')
   const [busy, setBusy] = useState(false)
+  const isException = Boolean(entry.is_exception)
   const autoCodes = (entry.error_codes ?? []).filter((c) => meta.error_codes?.[c])
-  const changed = text !== (mineReview?.text ?? '') || [...tags].sort().join() !== [...(mineReview?.tags ?? [])].sort().join()
+  const changed =
+    text !== (mineReview?.text ?? '') ||
+    [...tags].sort().join() !== [...(mineReview?.tags ?? [])].sort().join() ||
+    (isException && (held !== (mineReview?.held ?? null) || heldNote !== (mineReview?.held_note ?? '')))
   const save = async () => {
     setBusy(true)
     try {
-      await saveEntryReview(entry.id, text, tags)
+      await saveEntryReview(entry.id, text, tags, isException ? { held, held_note: heldNote } : undefined)
       toast.success('Revisione salvata')
       onChanged()
     } catch (e) {
@@ -282,10 +292,37 @@ function ReviewBox({ entry, meta, canWrite, onChanged }: { entry: JournalEntry; 
           </span>{' '}
           {r.text}
           {r.tags?.length ? <span className="block text-[12px] text-slate-500">Motivi: {r.tags.map((t) => meta.review_tags?.[t] ?? t).join(' · ')}</span> : null}
+          {r.held ? (
+            <span className="block text-[12px] text-slate-500">
+              Il motivo ha retto? <b>{HELD_LABELS[r.held]}</b>
+              {r.held_note ? ` · ${r.held_note}` : ''}
+            </span>
+          ) : null}
         </p>
       ))}
       {canWrite ? (
         <>
+          {isException ? (
+            <div className="space-y-1 rounded-lg bg-white px-2.5 py-2" data-testid="motivo-ha-retto">
+              <p className="text-[13px] text-slate-700">
+                <b>Il motivo ha retto?</b> <span className="text-slate-500">(eccezione: {entry.exception_reason ?? 'motivo n.d.'})</span>
+              </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {(Object.keys(HELD_LABELS) as ExceptionHeld[]).map((k) => (
+                  <label key={k} className="flex items-center gap-1.5 text-[13px] text-slate-700">
+                    <input type="radio" name={`retto-${entry.id}`} checked={held === k} onChange={() => setHeld(k)} />
+                    {HELD_LABELS[k]}
+                  </label>
+                ))}
+              </div>
+              <input
+                className={`${inputClass} bg-white`}
+                placeholder="Nota: cosa ha retto e cosa no"
+                value={heldNote}
+                onChange={(e) => setHeldNote(e.target.value)}
+              />
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {Object.entries(meta.review_tags ?? {}).map(([key, label]) => (
               <label key={key} className="flex items-center gap-1.5 text-[13px] text-slate-700">
@@ -1370,6 +1407,35 @@ function RuleValuePanel({ value, rule, alert, onRule, onAlert }: { value: RuleVa
         </tbody>
       </table>
       <R1Verdict value={value} />
+      {value.exception_rows?.length ? (
+        // correttivi del 04/12/2026 (prompt 11): una riga per ogni codice di blocco, con il CLV
+        <table className="mt-3 w-full max-w-2xl text-[13px] tabular-nums" data-testid="eccezioni-per-codice">
+          <thead>
+            <tr className="border-b border-slate-200 text-[12px] text-slate-500">
+              <th className="py-1 text-left font-medium">Eccezioni per motivo di blocco</th>
+              <th className="py-1 text-right font-medium">Giocate</th>
+              <th className="py-1 text-right font-medium">Vinte</th>
+              <th className="py-1 text-right font-medium">Perse</th>
+              <th className="py-1 text-right font-medium">Unità</th>
+              <th className="py-1 text-right font-medium">CLV</th>
+            </tr>
+          </thead>
+          <tbody>
+            {value.exception_rows.map((g) => (
+              <tr key={g.key} className={`border-b border-slate-100 ${g.entries ? '' : 'text-slate-400'}`}>
+                <td className="py-1.5">
+                  <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[12px] font-medium text-rose-800">{g.label}</span>
+                </td>
+                <td className="py-1.5 text-right">{g.entries}</td>
+                <td className="py-1.5 text-right">{g.won}</td>
+                <td className="py-1.5 text-right">{g.lost}</td>
+                <td className={`py-1.5 text-right font-semibold ${g.units > 0 ? 'text-emerald-700' : g.units < 0 ? 'text-rose-700' : ''}`}>{signedNum(g.settled ? g.units : null, ' u')}</td>
+                <td className="py-1.5 text-right">{signedNum(g.clv_avg_pct ?? null, '%')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
       {value.alert_rows?.length ? (
         <table className="mt-3 w-full max-w-2xl text-[13px] tabular-nums">
           <thead>
@@ -1412,9 +1478,11 @@ function RuleValuePanel({ value, rule, alert, onRule, onAlert }: { value: RuleVa
         «Tolte dalle regole»: i segni bloccati che l&apos;analista ha scelto e non ha registrato come eccezione, salvati senza puntata con il loro esito. Se
         restano in perdita, la regola sta lavorando. Giudizio dopo 50 giocate, e anche dopo si continua a contare. Il filtro per regola vale per eccezioni e
         tolte; il filtro per avviso per tutti i gruppi (avvisi salvati dal 26/11/2026). «Copertura»: giocata fuori regola su un segno più largo nella stessa
-        direzione (Under 2,5 → 3,5, Under 1,5 → 2,5, Under 0,5 PT → 1,5 PT, 1 → 1X, 2 → X2, X → 1X o X2) quando il segno stretto aveva book ≥ quota
-        Cecchino: non entra nelle eccezioni. «Fuori perimetro»: campionati non ammessi, a parte. «Oltre la soglia consigliata»: solo informazione, quelle
-        giocate restano anche nel loro gruppo.
+        direzione (Under 2,5 → 3,5, Under 1,5 → 2,5, Under 0,5 PT → 1,5 PT, 1 → 1X, 2 → X2, X → 1X o X2), solo quando l&apos;unico motivo fuori regola è
+        la quota del segno più largo e il segno stretto era dentro tutte le regole (fascia, book ≥ quota Cecchino, niente Under in squilibrio): non entra
+        nelle eccezioni. «Fuori perimetro»: campionati non ammessi, a parte e mai «dentro». Le eccezioni non sono mai «dentro»: sotto, una riga per ogni
+        motivo di blocco (una giocata con due motivi conta in tutte e due). «Oltre la soglia consigliata»: solo informazione, quelle giocate restano anche
+        nel loro gruppo.
       </p>
     </section>
   )
@@ -1509,7 +1577,7 @@ function ReportTab({ filters }: { filters: Filters }) {
       />
       <ReportTable
         title="Dentro e fuori dalle regole"
-        subtitle="Le stesse giocate del riquadro «Quanto vale ogni regola» (che separa anche copertura e fuori perimetro): eccezioni comprese le giocate «fuori regola» di prima del 26/11."
+        subtitle="Stesso conto del riquadro «Quanto vale ogni regola»: «dentro» senza eccezioni né campionati fuori perimetro (le eccezioni qui comprendono la copertura e le giocate «fuori regola» di prima del 26/11)."
         rows={(report.rules ?? []).map((r) => ({ key: r.key, first: r.key === 'fuori' ? 'Eccezioni (fuori regola)' : r.label, row: r }))}
         firstLabel="Giocate"
         showMoney={euro}
@@ -1596,7 +1664,7 @@ function ProbBandsTable({ bands }: { bands: NonNullable<JournalReport['prob_band
         <tbody>
           {bands.map((b) => (
             <tr key={b.band} className="border-b border-slate-100">
-              <td className="py-1.5">{b.band}%</td>
+              <td className="py-1.5">{b.band === 'n.d.' ? 'n.d. (senza probabilità)' : `${b.band}%`}</td>
               <td className="py-1.5 text-right">
                 {b.settled}
                 {b.settled && b.settled < 30 ? <span className="ml-1 text-[11px] text-amber-700">campione piccolo</span> : null}
@@ -1605,6 +1673,13 @@ function ProbBandsTable({ bands }: { bands: NonNullable<JournalReport['prob_band
               <td className={`py-1.5 text-right ${b.units > 0 ? 'text-emerald-700' : b.units < 0 ? 'text-rose-700' : ''}`}>{b.settled ? unitsText(b.units) : '—'}</td>
             </tr>
           ))}
+          {/* correttivi del 04/12/2026 (prompt 6): con «sotto 60» e «n.d.» il totale torna alle giocate chiuse */}
+          <tr className="font-semibold">
+            <td className="py-1.5">Totale = giocate chiuse</td>
+            <td className="py-1.5 text-right">{bands.reduce((n, b) => n + b.settled, 0)}</td>
+            <td className="py-1.5 text-right" />
+            <td className="py-1.5 text-right">{unitsText(bands.reduce((n, b) => n + b.units, 0))}</td>
+          </tr>
         </tbody>
       </table>
     </section>

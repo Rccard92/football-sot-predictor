@@ -60,9 +60,13 @@ export function signLabel(label: string): string {
 /** Pulsante «Salva giocata» nella testata (modifica 15): tre stati. */
 export function saveButtonFor(sign: EvaluatedSign | null): { tone: 'off' | 'blue' | 'red'; text: string; short: string } {
   if (!sign) return { tone: 'off', text: '+ Salva giocata · scegli un segno', short: '+ Salva · scegli un segno' }
-  if (sign.state === 'blocked') {
-    const why = sign.reasons[0]?.short ?? sign.reasons[0]?.rule ?? 'regola'
-    return { tone: 'red', text: `🔒 ${signLabel(sign.label)} bloccato · ${why}`, short: `🔒 ${signLabel(sign.label)} · ${why}` }
+  // correttivi del 04/12/2026 (prompt 11): fuori e bloccati si comprano solo come eccezione, con il motivo
+  if (sign.state === 'blocked' || sign.state === 'out') {
+    return {
+      tone: 'red',
+      text: `🔒 Compra come eccezione · ${signLabel(sign.label)} a ${q2(sign.q)}`,
+      short: `🔒 Eccezione · ${signLabel(sign.label)} a ${q2(sign.q)}`,
+    }
   }
   return { tone: 'blue', text: `+ Salva giocata · ${signLabel(sign.label)} a ${q2(sign.q)}`, short: `+ Salva · ${signLabel(sign.label)} a ${q2(sign.q)}` }
 }

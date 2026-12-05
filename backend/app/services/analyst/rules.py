@@ -83,8 +83,10 @@ CODE_LABELS = {
     "r1": "R1 · book sotto il Cecchino",
     "r2_casa": "R2 · casa con pochi punti in casa",
     "r2_pt": "R2 · casa con tanti 0-0 al PT",
+    # correttivi del 04/12/2026 (prompt 9): l'anomalia e' un blocco
+    "anomalia": "Anomalia · book oltre il 30% sopra il Cecchino",
 }
-QUOTA_CODES = ("sotto_minimo", "sopra_massimo", "segno_da_evitare", "under_squilibrio", "r1", "r2_casa", "r2_pt")
+QUOTA_CODES = ("sotto_minimo", "sopra_massimo", "segno_da_evitare", "under_squilibrio", "r1", "r2_casa", "r2_pt", "anomalia")
 # motivi che sceglie chi rivede la giocata
 MANUAL_TAGS = {
     "motivo_generico": "Motivo generico, non convincente",
@@ -236,7 +238,9 @@ def quota_warnings(
             floor = round(qc * mult, 2)
             why = f"quota Cecchino {_q(qc)} × {_q(mult).rstrip('0').rstrip(',')}"
         if floor is not None and q < floor:
-            out.append({"code": "sotto_minimo", "text": f"Sotto la quota minima {_q(floor)} ({why})"})
+            # una sola cifra quando la quota minima e' il minimo del sito (prompt 9 del 04/12/2026)
+            text = f"Sotto la quota minima {_q(floor)}" + (f" ({why})" if why and not why.startswith("minimo") else "")
+            out.append({"code": "sotto_minimo", "text": text})
         top = _num(rule.get("max"))
         if top is not None and q > top:
             out.append({"code": "sopra_massimo", "text": f"Oltre la quota massima {_q(top)}"})

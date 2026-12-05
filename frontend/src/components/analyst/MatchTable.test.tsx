@@ -183,8 +183,8 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     expect((save as HTMLButtonElement).disabled).toBe(true)
     await userEvent.click(within(d).getByLabelText('Scegli X'))
     expect(within(d).getByTestId('salva-giocata').textContent).toContain('+ Salva giocata · X a 3,50')
-    await userEvent.click(within(d).getByLabelText('Scegli Over 2.5 (bloccato)'))
-    expect(within(d).getByTestId('salva-giocata').textContent).toContain('🔒 Over 2,5 bloccato · R1')
+    await userEvent.click(within(d).getByLabelText('Compra Over 2.5 come eccezione'))
+    expect(within(d).getByTestId('salva-giocata').textContent).toContain('🔒 Compra come eccezione · Over 2,5 a 1,75')
   })
 
   it('cinque riquadri e «Segni · decidi qui» (modifiche 2, 3 e 5)', async () => {
@@ -195,15 +195,16 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     expect(within(d).getByText('n.d. · n.d.')).toBeTruthy()
     expect(within(d).getByText('ultime 10 gare · nessun avviso')).toBeTruthy()
     expect(within(d).getAllByText(/14°C/).length).toBeGreaterThan(0)
-    // tabella dei segni: gruppi, bloccati con il motivo, fuori fascia nascosti
+    // tabella dei segni: gruppi, bloccati con il motivo, fuori fascia visibili (correttivi del 04/12/2026, prompt 9)
     expect(within(d).getByText('ESITO FINALE')).toBeTruthy()
-    expect(within(d).getByText('BLOCCATI')).toBeTruthy()
+    expect(within(d).getByText('BLOCCATI · R1, anomalia, da evitare, squilibrio, R2 PT')).toBeTruthy()
+    expect(within(d).getByText('FUORI FASCIA')).toBeTruthy()
     expect(within(d).getByText('R1 · book 23% sotto il Cecchino')).toBeTruthy()
     expect(within(d).getByText('−7%')).toBeTruthy()
     expect(within(d).getByText('+10%')).toBeTruthy()
-    expect(within(d).queryByText('Oltre la quota massima 1,55')).toBeNull()
-    await userEvent.click(within(d).getByText(/altri 1 segni fuori fascia o da evitare/))
     expect(within(d).getByText('Oltre la quota massima 1,55')).toBeTruthy()
+    expect(within(d).getAllByRole('button', { name: /come eccezione/ }).length).toBe(3)
+    expect(within(d).queryByTestId('disaccordo')).toBeNull()
     expect(within(d).getByText(/Quote Bet365 delle 06:03/)).toBeTruthy()
   })
 

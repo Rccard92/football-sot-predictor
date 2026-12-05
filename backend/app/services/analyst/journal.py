@@ -559,6 +559,8 @@ def build_report(
     codes: dict[int, set[str]] | None = None,
     code_labels: dict[str, str] | None = None,
     quota_codes: set[str] | None = None,
+    inside_ids: set[int] | None = None,
+    perimeter_ids: set[int] | None = None,
 ) -> dict[str, Any]:
     """Report come nel file (segni per mese e gruppo, gestione cassa) + confronto con il tool e scheda.
 
@@ -587,7 +589,13 @@ def build_report(
         mine = codes.get(e.id, set())
         for code in mine:
             _add(by_code[code], e)
-        _add(by_rule["fuori" if mine & quota_codes else "dentro"], e)
+        # 05/12/2026 (correttivi del 04/12, prompt 5): stesso conto del valore delle regole, i campionati fuori
+        # perimetro non sono mai "dentro" e le eccezioni nemmeno
+        if inside_ids is not None:
+            key = "perimetro" if e.id in (perimeter_ids or set()) else "dentro" if e.id in inside_ids else "fuori"
+        else:
+            key = "fuori" if mine & quota_codes else "dentro"
+        _add(by_rule[key], e)
     labels = {c["key"]: c["label"] for c in CHECKLIST}
     from app.services.analyst.report_extras import prob_bands
 
@@ -615,8 +623,8 @@ def build_report(
             for c, b in sorted(by_code.items(), key=lambda x: (-x[1]["lost"], -x[1]["entries"]))
         ],
         "rules": [
-            {"key": k, "label": "Dentro le regole" if k == "dentro" else "Fuori dalle regole", **_finish(by_rule[k])}
-            for k in ("dentro", "fuori")
+            {"key": k, "label": {"dentro": "Dentro le regole", "fuori": "Fuori dalle regole", "perimetro": "Fuori perimetro"}[k], **_finish(by_rule[k])}
+            for k in ("dentro", "fuori", "perimetro")
             if k in by_rule
         ],
     }

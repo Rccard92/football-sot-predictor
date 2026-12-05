@@ -4,12 +4,12 @@
   Stati, colori, R1, valore e conteggi si calcolano su Q; le giocate gia' salvate non cambiano.
 - Probabilita' del book senza margine: 1/Q diviso la somma di 1/q del mercato (doppia chance dall'1X2).
 - Probabilita' Cecchino = 1 / quota Cecchino; valore secondo il Cecchino = Q / quota Cecchino - 1.
-- Quattro stati, provati in quest'ordine (vale il primo si'):
-  1. fuori fascia: quota fuori dai limiti del sito o segno da evitare (nascosto dietro "altri N segni");
-  2. bloccato, sempre con il motivo: R1 (Q sotto la quota Cecchino x 0,90), R2 (casa con meno di 4 punti su 15 in
-     casa su 1 e 1X; almeno 3 volte 0-0 al PT su Over PT 0,5), regole del sito ("squilibrio: niente Under");
-  3. da verificare: valore secondo il Cecchino sopra +30% (di solito e' un errore del modello);
-  4. giocabile: tutti gli altri.
+- Stati (dal 05/12/2026, correttivi del 04/12, prompt 9): con TUTTI i motivi, non solo il primo
+  1. fuori fascia: solo la quota fuori dai limiti del sito;
+  2. bloccato: R1 (Q sotto la quota Cecchino x 0,90), anomalia (valore oltre +30%), segno da evitare, R2 (casa con
+     meno di 4 punti su 15 in casa su 1 e 1X, se acceso; almeno 3 volte 0-0 al PT su Over PT 0,5), "squilibrio:
+     niente Under"; anche insieme alla fascia;
+  3. giocabile: tutti gli altri. Lo stato "da verificare" non si usa piu'.
 """
 
 from __future__ import annotations
@@ -133,27 +133,39 @@ def sign_state(
     match_type: str | None,
     home_block: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Stato del segno con i motivi (modifica 3)."""
+    """Stato del segno con TUTTI i motivi (modifica 3; correttivi del 04/12/2026, prompt 9 e 11).
+
+    - fuori fascia: l'unico motivo e' la quota fuori dalla fascia del sito;
+    - bloccato: R1, anomalia (valore oltre anomaly_pct: decisione di Giovanni del 05/12, prima era "da verificare"),
+      segno da evitare, Under in squilibrio, R2 PT (e R2 casa se acceso), anche insieme alla fascia;
+    - giocabile: nessun motivo.
+    Fuori e bloccati si possono comprare solo come eccezione, con il motivo."""
     warnings = quota_warnings(rules, key, q, qc, match_type)
     codes = {w["code"] for w in warnings}
     value = round(q / qc - 1, 4) if q and qc else None
-    base = {"value": value, "notes": []}
+    fascia = [{**w, "rule": "sito", "short": "fuori"} for w in warnings if w["code"] in ("sotto_minimo", "sopra_massimo")]
+    blocked: list[dict[str, str]] = []
     if "segno_da_evitare" in codes:
-        return {**base, "state": STATE_OUT, "reasons": [{"code": "segno_da_evitare", "rule": "sito", "text": "segno da evitare", "short": "da evitare"}]}
-    fascia = [w for w in warnings if w["code"] in ("sotto_minimo", "sopra_massimo")]
-    if fascia:
-        return {**base, "state": STATE_OUT, "reasons": [{**w, "rule": "sito", "short": "fuori fascia"} for w in fascia]}
-    blocked, notes = _block_reasons(rules, key, q, qc, home_block, codes)
-    base["notes"] = notes
-    if blocked:
-        return {**base, "state": STATE_BLOCKED, "reasons": blocked}
-    if value is not None and value > float(rules.get("anomaly_pct", 30)) / 100:
-        return {
-            **base,
-            "state": STATE_CHECK,
-            "reasons": [{"code": "anomalia", "rule": "controllo", "text": f"anomalia >{int(rules.get('anomaly_pct', 30))}%: probabile errore del modello", "short": "anomalia"}],
-        }
-    return {**base, "state": STATE_PLAYABLE, "reasons": []}
+        blocked.append({"code": "segno_da_evitare", "rule": "sito", "text": "segno da evitare", "short": "evitare"})
+    more, notes = _block_reasons(rules, key, q, qc, home_block, codes)
+    blocked += more
+    pct = float(rules.get("anomaly_pct", 30))
+    if value is not None and value > pct / 100:
+        n = half_up(value * 100)
+        blocked.append({"code": "anomalia", "rule": "anomalia", "text": f"anomalia: book {n}% sopra il Cecchino", "short": "anomalia"})
+    reasons = fascia + blocked
+    state = STATE_BLOCKED if blocked else STATE_OUT if fascia else STATE_PLAYABLE
+    return {"value": value, "notes": notes, "state": state, "reasons": reasons}
+
+
+def disagreement(rules: dict[str, Any], signs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Cecchino e book in disaccordo oltre anomaly_pct su 1 o 2 (prompt 9): solo un avviso in testa alla scheda."""
+    pct = float(rules.get("anomaly_pct", 30)) / 100
+    return [
+        {"key": s["key"], "label": s["label"], "prob_cecchino": s.get("prob_cecchino"), "prob_book": s.get("prob_book"), "value": s.get("value")}
+        for s in signs
+        if s["key"] in ("HOME", "AWAY") and s.get("value") is not None and abs(s["value"]) > pct
+    ]
 
 
 def evaluate_row(rules: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
@@ -190,6 +202,7 @@ def evaluate_row(rules: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
     return {
         "signs": signs,
         "counts": counts,
+        "disagreement": disagreement(rules, signs),
         "odds_at": row.get("odds_checked_at"),
         "second_read": {"done": t75, "at": second.get("read_at") if t75 else None, "due": second_read_due(row.get("kickoff"))},
     }

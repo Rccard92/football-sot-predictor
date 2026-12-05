@@ -241,7 +241,7 @@ export function JournalDialog({
     if (stake !== null && !(stake > 0)) return setError('Puntata non valida')
     if (ANSWERS.some((a) => !answers[a.key])) return setError('Rispondi alle tre domande (sì, no o non verificato)')
     if (risk.trim().length < RISK_MIN) return setError(`Scrivi cosa potrebbe smentire questa giocata (almeno ${RISK_MIN} caratteri)`)
-    if (exception && exceptionReason.trim().length < EXCEPTION_MIN) return setError(`Scrivi perché la vuoi registrare lo stesso (almeno ${EXCEPTION_MIN} caratteri)`)
+    if (exception && exceptionReason.trim().length < EXCEPTION_MIN) return setError(`Scrivi il motivo dell'eccezione: senza motivo non si salva (almeno ${EXCEPTION_MIN} caratteri)`)
     if (photos.some((p) => p.caption.trim().length < CAPTION_MIN)) return setError(`Ogni foto ha bisogno della didascalia (almeno ${CAPTION_MIN} caratteri)`)
     const minutes = Math.max(1, Math.round((Date.now() - openedAt.current) / 60000))
     setBusy(true)
@@ -303,7 +303,7 @@ export function JournalDialog({
       <div className="w-full max-w-2xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">{exception ? 'Registra eccezione' : 'Prima di salvare'}</h2>
+            <h2 className="text-base font-semibold text-slate-900">{exception ? `Compra come eccezione · ${signLabel(sign?.label ?? '')} a ${q2(sign?.q ?? null)}` : 'Prima di salvare'}</h2>
             {fx ? (
               <p className="text-sm text-slate-600">
                 {fx.home_team} – {fx.away_team} · {fx.league_name}
@@ -501,7 +501,7 @@ export function JournalDialog({
             disabled={busy || !info || fx?.started}
             className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${exception ? 'bg-[#B03030] hover:bg-[#962828]' : 'bg-slate-900 hover:bg-slate-800'}`}
           >
-            {busy ? 'Salvo…' : exception ? 'Registra eccezione' : 'Salva nel diario'}
+            {busy ? 'Salvo…' : exception ? 'Salva eccezione' : 'Salva nel diario'}
           </button>
         </div>
       </div>
@@ -530,10 +530,10 @@ function SignStateBox({ check, reason, onReason }: { check: PlayCheck; reason: s
       <div className="space-y-2">
         <div className="space-y-2 rounded-xl border-2 border-[#B03030] p-3" role="alert">
           <p className="font-semibold" style={{ color: C.loss.text }}>
-            Questa giocata è fuori regola
+            {s.state === 'out' ? 'Fuori fascia' : 'Bloccato'}: si compra solo come eccezione
           </p>
           <p className="text-[13px] text-slate-700">
-            {signLabel(s.label)} a {q2(s.q)} ·{' '}
+            {s.state === 'out' ? 'Fuori fascia per' : 'Bloccato da'}:{' '}
             {s.reasons.map((r) => (
               <span key={r.code} className="mr-1 inline-block rounded-md px-1.5 py-0.5 text-[12px] font-medium" style={{ color: C.loss.text, background: C.loss.bg }}>
                 {r.text}
@@ -541,7 +541,7 @@ function SignStateBox({ check, reason, onReason }: { check: PlayCheck; reason: s
             ))}
           </p>
           <label className="block">
-            <span className="text-[13px] font-semibold text-slate-800">Perché la vuoi registrare lo stesso?</span> <span className="text-[12px] text-slate-400">(obbligatorio)</span>
+            <span className="text-[13px] font-semibold text-slate-800">Motivo dell'eccezione *</span> <span className="text-[12px] text-slate-400">(obbligatorio: senza motivo non si salva)</span>
             <textarea
               className="mt-1 min-h-[56px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               placeholder="es. «formazione ufficiale con 3 attaccanti titolari, uscita dopo la lettura del mattino»"
@@ -549,7 +549,10 @@ function SignStateBox({ check, reason, onReason }: { check: PlayCheck; reason: s
               onChange={(e) => onReason(e.target.value)}
             />
           </label>
-          <p className="text-[12px] text-slate-500">Sarà contata a parte, nelle «eccezioni», e non nel rendimento delle regole.</p>
+          <p className="text-[12px] text-slate-500">
+            Sarà contata a parte, nelle «eccezioni» (una riga per ogni motivo di blocco), mai «dentro le regole». Dopo la gara, nella revisione: «Il
+            motivo ha retto?» sì · no · in parte, con una nota.
+          </p>
           {check.exceptions_so_far && check.exceptions_so_far.settled ? (
             <p className="text-[13px] font-medium" style={{ color: check.exceptions_so_far.units < 0 ? C.loss.text : C.win.text }}>
               Eccezioni finora: {check.exceptions_so_far.won} vinte su {check.exceptions_so_far.settled}, {unitsText(check.exceptions_so_far.units)}

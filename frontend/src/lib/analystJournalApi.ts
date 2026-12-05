@@ -277,16 +277,29 @@ export type JournalReport = {
   checklist: (ReportRow & { key: string; label: string; value: ChecklistValue })[]
   groups: string[]
   errors?: (ReportRow & { code: string; label: string })[]
-  rules?: (ReportRow & { key: 'dentro' | 'fuori'; label: string })[]
+  rules?: (ReportRow & { key: 'dentro' | 'fuori' | 'perimetro'; label: string })[]
   /** quanto vale ogni regola (modifica 11) */
   rule_value?: RuleValue
   /** resa reale per fascia della probabilita' del tool (prompt 18) */
   prob_bands?: { band: string; settled: number; won: number; win_pct: number | null; units: number }[]
 }
 
-export type RuleGroup = { key: string; label: string; entries: number; settled: number; won: number; lost: number; units: number }
+export type RuleGroup = {
+  key: string
+  label: string
+  entries: number
+  settled: number
+  won: number
+  lost: number
+  units: number
+  /** CLV medio delle giocate vere (correttivi del 04/12/2026, prompt 11) */
+  clv_n?: number
+  clv_avg_pct?: number | null
+}
 export type RuleValue = {
   groups: RuleGroup[]
+  /** una riga per ogni codice di blocco delle eccezioni (correttivi del 04/12/2026, prompt 11) */
+  exception_rows?: RuleGroup[]
   hypothesis: RuleGroup
   /** ipotesi 2: gare sulla carta dal 26/11/2026, verdetto a 100 */
   hypothesis_verdict?: { from: string; target: number; entries: number; settled: number; won: number; lost: number; units: number }
@@ -507,6 +520,8 @@ export type RowEvaluation = {
   counts: Record<SignState, number>
   odds_at: string | null
   second_read: { done: boolean; at: string | null; due: string | null }
+  /** Cecchino e book in disaccordo oltre il 30% su 1 o 2 (correttivi del 04/12/2026, prompt 9): solo avviso */
+  disagreement?: { key: string; label: string; prob_cecchino: number | null; prob_book: number | null; value: number | null }[]
 }
 export type WeatherHour = { at: string; temperature: number | null; precipitation: number | null; wind: number | null; code: number | null; icon: string; text: string }
 export type WeatherView = { status: 'ok' | 'nd'; fetched_at: string | null; kickoff?: WeatherHour; hours?: WeatherHour[] }
@@ -665,9 +680,20 @@ export type MatchStandings = {
   penalties?: { team_id: number; team: string | null; penalty: number }[]
 }
 export const getMatchStandings = (todayFixtureId: number) => request<MatchStandings>(`/table/standings/${todayFixtureId}`)
-export type EntryReview = { user_id: number; user_name: string | null; text: string; tags?: string[]; updated_at: string | null; mine: boolean }
-export const saveEntryReview = (entryId: number, text: string, tags?: string[]) =>
-  send<{ entry_id: number; review: EntryReview }>('POST', `/entries/${entryId}/review`, { text, tags })
+/** «Il motivo ha retto?» sulle eccezioni (correttivi del 04/12/2026, prompt 11) */
+export type ExceptionHeld = 'si' | 'no' | 'in_parte'
+export type EntryReview = {
+  user_id: number
+  user_name: string | null
+  text: string
+  tags?: string[]
+  held?: ExceptionHeld | null
+  held_note?: string | null
+  updated_at: string | null
+  mine: boolean
+}
+export const saveEntryReview = (entryId: number, text: string, tags?: string[], held?: { held: ExceptionHeld | null; held_note: string }) =>
+  send<{ entry_id: number; review: EntryReview }>('POST', `/entries/${entryId}/review`, { text, tags, ...(held ?? {}) })
 
 // --- regole di acquisto (07/11/2026) ---
 export type RuleWarning = { code: string; text: string }

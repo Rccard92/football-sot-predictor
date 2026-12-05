@@ -261,13 +261,33 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
 
 const GROUP_ORDER = ['ESITO FINALE', 'DOPPIA CHANCE', 'UNDER / OVER', 'PRIMO TEMPO', 'GOL PRIMO TEMPO']
 
-/** Stato corto (03/12/2026, prompt 7): ✓, R1, R2, R1 R2, verifica, fuori; il motivo intero va sotto il segno. */
+const FASCIA_CODES = ['sotto_minimo', 'sopra_massimo']
+const TAG_OF: Record<string, string> = { r1: 'R1', anomalia: 'anomalia', segno_da_evitare: 'evitare', under_squilibrio: 'squil.', r2_pt: 'R2', r2_casa: 'R2' }
+
+/** Stato corto (03/12/2026, prompt 7; 05/12 prompt 9): ✓, fuori, R1, anomalia, evitare, squil., R2; i motivi interi
+ *  (tutti, non solo il primo) vanno sotto il segno. */
 function stateTag(s: EvaluatedSign): string {
   if (s.state === 'playable') return '✓'
   if (s.state === 'check') return 'verifica'
   if (s.state === 'out') return 'fuori'
-  const rules = [...new Set(s.reasons.map((r) => (r.code === 'under_squilibrio' ? 'squil.' : r.rule ?? r.short ?? '')))].filter(Boolean)
-  return rules.join(' ') || 'bloccato'
+  const tags = [...new Set(s.reasons.filter((r) => !FASCIA_CODES.includes(r.code)).map((r) => TAG_OF[r.code] ?? r.short ?? r.rule ?? ''))].filter(Boolean)
+  return tags.join(' ') || 'bloccato'
+}
+
+function pctPlain(v: number | null | undefined): string {
+  return v == null ? 'n.d.' : `${Math.round(v * 100)}%`
+}
+
+/** Cecchino e book in disaccordo oltre il 30% su 1/2 (correttivi del 04/12/2026, prompt 9): solo informazione. */
+function DisagreementBanner({ evaluation }: { evaluation: RowEvaluation }) {
+  const rows = evaluation.disagreement ?? []
+  if (!rows.length) return null
+  const detail = rows.map((d) => `${signLabel(d.label)}: Cecchino ${pctPlain(d.prob_cecchino)}, book ${pctPlain(d.prob_book)}`).join('; ')
+  return (
+    <p className="mt-1.5 rounded-lg border-l-4 px-3 py-2 text-[13px]" style={{ color: C.warn.text, background: C.warn.bg, borderColor: '#E0A400' }} role="status" data-testid="disaccordo">
+      ⚠ Cecchino e book in disaccordo oltre il 30% su 1/2 ({detail}). Solo informazione: controlla classifica e risultati prima di scegliere.
+    </p>
+  )
 }
 
 const TAG_STYLE: Record<SignState, { color: string; background: string }> = {
@@ -290,29 +310,38 @@ function MoveArrow({ s }: { s: EvaluatedSign }) {
 }
 
 function SignRow({ s, selected, onPick }: { s: EvaluatedSign; selected: boolean; onPick?: () => void }) {
-  const pickable = Boolean(onPick) && s.state !== 'out'
+  const live = s.state === 'playable' || s.state === 'check'
   const reasons = s.state === 'playable' ? [] : s.reasons
   return (
     <tr className={`border-b border-slate-100 align-top ${selected ? 'bg-[#E3EDFF]' : ''}`}>
       <td className="py-1.5 pl-2 pr-1">
         <span className="flex items-start gap-1.5">
           <span className="inline-flex w-5 shrink-0 justify-center pt-px">
-            {pickable ? (
-              s.state === 'blocked' ? (
-                <button type="button" onClick={onPick} title="Segno bloccato: si salva solo con «Registra eccezione»" aria-label={`Scegli ${s.label} (bloccato)`} aria-pressed={selected}>
-                  🔒
-                </button>
-              ) : (
-                <input type="radio" name="segno-scelto" checked={selected} onChange={onPick} aria-label={`Scegli ${s.label}`} />
-              )
+            {live && onPick ? (
+              <input type="radio" name="segno-scelto" checked={selected} onChange={onPick} aria-label={`Scegli ${s.label}`} />
+            ) : s.state === 'blocked' ? (
+              <span aria-hidden>🔒</span>
             ) : null}
           </span>
           <span className="min-w-0">
-            <span className={`block ${s.state === 'playable' || s.state === 'check' ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{signLabel(s.label)}</span>
+            <span className={`block ${live ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{signLabel(s.label)}</span>
             {reasons.length ? (
               <span className="block text-[11px] leading-4" style={{ color: s.state === 'check' ? C.warn.text : s.state === 'out' ? C.even.text : C.loss.text }}>
                 {reasons.map((r) => r.text).join(' · ')}
               </span>
+            ) : null}
+            {/* correttivi del 04/12/2026 (prompt 11): ogni segno fuori o bloccato si puo' comprare come eccezione */}
+            {!live && onPick ? (
+              <button
+                type="button"
+                onClick={onPick}
+                aria-pressed={selected}
+                aria-label={`Compra ${s.label} come eccezione`}
+                className="mt-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
+                style={{ color: C.cmd.text, background: '#E3EDFF' }}
+              >
+                compra come eccezione
+              </button>
             ) : null}
             {s.notes.map((n) => (
               <span key={n.code} className="block text-[11px] leading-4" style={{ color: C.warn.text }} title="Solo un avviso: non blocca (prova storica del 26/11/2026)">
@@ -366,7 +395,6 @@ export function SignsTable({
   selectedKey: string | null
   onPick?: (key: string) => void
 }) {
-  const [showOut, setShowOut] = useState(false)
   if (!evaluation || !evaluation.signs.length) {
     return (
       <section className="rounded-xl border border-slate-200 p-3">
@@ -385,6 +413,7 @@ export function SignsTable({
   return (
     <section className="rounded-xl border border-slate-200 p-3">
       <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Segni · decidi qui</p>
+      <DisagreementBanner evaluation={evaluation} />
       {/* 03/12/2026 (prompt 7): colonne a larghezza fissa che entrano nella scheda, niente barra orizzontale */}
       <table className="mt-1.5 w-full table-fixed text-[13px]">
         <colgroup>
@@ -421,15 +450,11 @@ export function SignsTable({
           {groups.map(({ g, rows }) => (
             <SignGroup key={g} label={g} rows={rows} selectedKey={selectedKey} pick={pick} />
           ))}
-          {blocked.length ? <SignGroup label="BLOCCATI" rows={blocked} selectedKey={selectedKey} pick={pick} /> : null}
-          {showOut ? out.map((s) => <SignRow key={s.key} s={s} selected={false} />) : null}
+          {/* correttivi del 04/12/2026 (prompt 9): due sottotitoli, sempre visibili, con «compra come eccezione» */}
+          {out.length ? <SignGroup label="FUORI FASCIA" rows={out} selectedKey={selectedKey} pick={pick} /> : null}
+          {blocked.length ? <SignGroup label="BLOCCATI · R1, anomalia, da evitare, squilibrio, R2 PT" rows={blocked} selectedKey={selectedKey} pick={pick} /> : null}
         </tbody>
       </table>
-      {out.length ? (
-        <button type="button" className="mt-1 text-[13px] font-medium" style={{ color: C.cmd.text }} onClick={() => setShowOut((v) => !v)}>
-          {showOut ? '▾' : '▸'} altri {out.length} segni fuori fascia o da evitare
-        </button>
-      ) : null}
       <p className="mt-1 text-[12px] text-slate-500">
         Grigio = mercato (il dato più affidabile). Azzurro = modello Cecchino (solo controllo). Quote Bet365 delle {readTime(evaluation)}. ▲ ▼ = movimento
         della quota dal mattino (dettaglio al passaggio del mouse).

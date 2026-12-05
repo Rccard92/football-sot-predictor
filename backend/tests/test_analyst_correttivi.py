@@ -158,3 +158,62 @@ def test_reliability_uses_latest_read_and_flags_missing_second_read():
     assert done["level"] == "green"
     after_ko = _reliability(**base, odds_at=ko - timedelta(hours=3), second_read={"planned": True, "done": False, "due": due}, now=ko + timedelta(minutes=5))
     assert "2ª lettura mancante" not in after_ko["yellow"]
+
+
+def test_coverage_only_when_the_narrow_sign_was_inside_every_rule():
+    # prompt 4: PAU-Nantes 1X oltre il massimo con l'1 fuori fascia non e' copertura; Under stretto in squilibrio nemmeno
+    from app.services.analyst.report_extras import narrow_inside
+    from app.services.analyst.rules import DEFAULT_RULES
+
+    rules = {**DEFAULT_RULES, "markets": {"HOME": {"min": 1.5, "max": 2.5}, "DRAW": {"min": 2.8, "max": 3.8}, "UNDER_2_5": {"min": 1.6}}}
+    kpi = {"HOME": {"quota_book": 2.70, "quota_cecchino": 2.40}, "DRAW": {"quota_book": 3.40, "quota_cecchino": 3.60}}
+    assert narrow_inside(rules, "ONE_X", kpi, {}, None) is False  # 1 oltre 2,50, X sotto il Cecchino
+    assert narrow_inside(rules, "ONE_X", {**kpi, "HOME": {"quota_book": 2.10, "quota_cecchino": 2.00}}, {}, None) is True
+    under = {"UNDER_2_5": {"quota_book": 1.80, "quota_cecchino": 1.70}}
+    assert narrow_inside(rules, "UNDER_3_5", under, {}, None) is True
+    assert narrow_inside(rules, "UNDER_3_5", under, {}, "Squilibrio") is False
+    assert narrow_inside(None, "UNDER_3_5", under, {}, "Squilibrio") is True  # senza regole: solo book >= Cecchino
+
+
+def test_probability_bands_add_up_to_settled_plays():
+    # prompt 6: "sotto 60" e "n.d." perche' la somma delle fasce torni alle giocate chiuse
+    from types import SimpleNamespace
+
+    from app.services.analyst.report_extras import prob_bands
+
+    plays = [SimpleNamespace(tool_json={"probability": p}, outcome="won", profit_units=0.5) for p in (0.41, 0.58, 0.62, 0.81, None)]
+    bands = {b["band"]: b for b in prob_bands(plays)}
+    assert list(bands)[0] == "sotto 60" and list(bands)[-1] == "n.d."
+    assert bands["sotto 60"]["settled"] == 2 and bands["n.d."]["settled"] == 1 and bands["oltre 80"]["settled"] == 1
+    assert sum(b["settled"] for b in bands.values()) == len(plays)
+
+
+def test_rules_table_never_counts_out_of_perimeter_or_exceptions_inside():
+    # prompt 5: "dentro" uguale in tutte le tabelle
+    from datetime import date
+    from types import SimpleNamespace
+
+    from app.services.analyst.journal import build_report
+
+    def entry(i: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            id=i, match_date=date(2026, 12, 4), market_key="ONE_X", source="diario", outcome="won", quota=1.5, stake=None,
+            profit_units=0.5, profit=None, minutes_spent=None, tool_json={}, checklist_json=None, clv=None, clv_ratio=None,
+            closing_prob=None, closing_quota=None,
+        )
+
+    rows = [entry(i) for i in range(1, 6)]
+    out = build_report(rows, codes={}, inside_ids={1, 2, 3}, perimeter_ids={4})
+    by = {r["key"]: r["entries"] for r in out["rules"]}
+    assert by == {"dentro": 3, "fuori": 1, "perimetro": 1}
+
+
+def test_group_summary_has_the_clv():
+    from types import SimpleNamespace
+
+    from app.services.analyst.paper import group_summary
+
+    plays = [SimpleNamespace(outcome="won", profit_units=0.7, clv=0.04), SimpleNamespace(outcome="lost", profit_units=-1, clv=-0.02), SimpleNamespace(outcome="pending", profit_units=None)]
+    s = group_summary(plays)
+    assert s["entries"] == 3 and s["won"] == 1 and s["units"] == -0.3
+    assert s["clv_n"] == 2 and s["clv_avg_pct"] == 1.0

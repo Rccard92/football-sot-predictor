@@ -127,7 +127,7 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
     }
     render(<AddToJournalButton todayFixtureId={7} source="tabella" marketKey="UNDER_2_5" />)
     await userEvent.click(screen.getByTestId('add-to-journal'))
-    expect(await screen.findByText('Questa giocata è fuori regola')).toBeTruthy()
+    expect(await screen.findByText('Bloccato: si compra solo come eccezione')).toBeTruthy()
     expect(screen.getByText('R1 · book 15% sotto il Cecchino')).toBeTruthy()
     expect(savePaperPlay).toHaveBeenCalledWith(7, 'UNDER_2_5')
     // promemoria della modifica 17 sotto «Motivazione particolare»
@@ -138,9 +138,9 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
     await userEvent.type(screen.getByPlaceholderText('es. Bet365'), 'Bet365')
     await fillAnswers()
     await userEvent.type(screen.getByPlaceholderText(/Il Catanzaro ha giocato/), 'Se il pressing alto non regge al ritmo')
-    const register = screen.getByRole('button', { name: 'Registra eccezione' })
+    const register = screen.getByRole('button', { name: 'Salva eccezione' })
     await userEvent.click(register)
-    expect(await screen.findByText(/Scrivi perché la vuoi registrare lo stesso/)).toBeTruthy()
+    expect(await screen.findByText(/Scrivi il motivo dell'eccezione/)).toBeTruthy()
     await userEvent.type(screen.getByPlaceholderText(/formazione ufficiale con 3 attaccanti/), 'formazione ufficiale uscita dopo le 6')
     await userEvent.click(register)
     expect(createEntry).toHaveBeenCalledTimes(1)

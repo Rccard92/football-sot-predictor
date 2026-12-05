@@ -621,7 +621,7 @@ def check_play(body: dict[str, Any], principal: Principal = Depends(journal_prin
         mine = list(db.execute(select(AnalystEntry).where(AnalystEntry.user_id == principal.user.id)).scalars())
         mine_codes = {e.id: entry_codes(e, rules, set()) for e in mine}
         flagged = [e for e in mine if _is_exception(e, mine_codes[e.id])]
-        covered = coverage_ids(db, flagged)
+        covered = coverage_ids(db, flagged, mine_codes, rules)
         exceptions_so_far = exception_summary([e for e in flagged if e.id not in covered])
         day_count, slot_count = advice_counts(db, principal.user.id, fx.scan_date, fx.kickoff)
         day_limit, slot_limit = int(rules.get("advice_day", 3)), int(rules.get("advice_slot", 2))
@@ -691,13 +691,13 @@ def list_entries(
     _fill_rule_checks(db, rows, rules)
     # 03/12/2026: copertura (prompt 19) e fuori perimetro (prompt 13) sulla scheda della giocata
     codes_all = {e.id: entry_codes(e, rules, {t for rv in reviews.get(e.id, []) for t in (rv.tags or [])}) for e in rows}
-    covered = coverage_ids(db, [e for e in rows if _is_exception(e, codes_all[e.id])])
+    covered = coverage_ids(db, [e for e in rows if _is_exception(e, codes_all[e.id])], codes_all, rules)
     return {
         "entries": [
             {
                 **entry_payload(e, user_name=names.get(e.user_id), now=now),
                 "table_note": table_notes.get((e.user_id, e.today_fixture_id)),
-                "reviews": [_review_payload(rv, names, me) for rv in reviews.get(e.id, []) if rv.text.strip() or rv.user_id == me],
+                "reviews": [_review_payload(rv, names, me) for rv in reviews.get(e.id, []) if rv.text.strip() or rv.held or rv.user_id == me],
                 **_rule_fields(e, rules, reviews.get(e.id, [])),
                 "coverage": e.id in covered,
                 "out_of_perimeter": not league_admitted(e.country_name, e.league_name),
@@ -739,6 +739,9 @@ def _rule_fields(e: AnalystEntry, rules: dict[str, Any], reviews: list[AnalystEn
     }
 
 
+HELD_VALUES = ("si", "no", "in_parte")
+
+
 def _review_payload(rv: AnalystEntryReview, names: dict[int, str], me: int | None) -> dict[str, Any]:
     updated = rv.updated_at or rv.created_at
     if updated is not None and updated.tzinfo is None:
@@ -748,6 +751,8 @@ def _review_payload(rv: AnalystEntryReview, names: dict[int, str], me: int | Non
         "user_name": names.get(rv.user_id),
         "text": rv.text,
         "tags": rv.tags or [],
+        "held": getattr(rv, "held", None),
+        "held_note": getattr(rv, "held_note", None),
         "updated_at": updated.isoformat() if updated else None,
         "mine": rv.user_id == me,
     }
@@ -761,16 +766,27 @@ def save_entry_review(entry_id: int, body: dict[str, Any], principal: Principal 
     text = str((body or {}).get("text") or "")[:5000]
     raw_tags = (body or {}).get("tags")
     tags = sorted({str(t) for t in raw_tags if str(t) in MANUAL_TAGS or str(t) in CODE_LABELS}) if isinstance(raw_tags, list) else None
+    # correttivi del 04/12/2026 (prompt 11): "Il motivo ha retto?" solo sulle eccezioni, con la nota
+    held = str((body or {}).get("held") or "") or None
+    if held is not None and held not in HELD_VALUES:
+        raise HTTPException(status_code=400, detail="Il motivo ha retto? Scegli sì, no o in parte")
+    if held is not None and not entry.is_exception:
+        raise HTTPException(status_code=400, detail="«Il motivo ha retto?» vale solo per le giocate salvate come eccezione")
+    held_note = " ".join(str((body or {}).get("held_note") or "").split())[:2000] or None
     rv = db.execute(
         select(AnalystEntryReview).where(AnalystEntryReview.entry_id == entry.id, AnalystEntryReview.user_id == user.id)
     ).scalar_one_or_none()
     if rv is None:
         rv = AnalystEntryReview(entry_id=entry.id, user_id=user.id, text=text, tags=tags or None)
+        if "held" in (body or {}):
+            rv.held, rv.held_note = held, held_note
         db.add(rv)
     else:
         rv.text = text  # svuotata resta come riga vuota: niente si cancella
         if tags is not None:
             rv.tags = tags or None
+        if "held" in (body or {}):
+            rv.held, rv.held_note = held, held_note
         rv.updated_at = _now()
     db.commit()
     db.refresh(rv)
@@ -1010,9 +1026,9 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
     if state in (STATE_BLOCKED, "out"):
         motivo = "; ".join(r["text"] for r in (sign or {}).get("reasons") or []) or "fuori regola"
         if not exception:
-            raise HTTPException(status_code=400, detail=f"Segno bloccato ({motivo}): si salva solo con «Registra eccezione»")
+            raise HTTPException(status_code=400, detail=f"Segno bloccato ({motivo}): si compra solo con «Compra come eccezione» e il motivo")
         if len(exception_reason or "") < EXCEPTION_MIN:
-            raise HTTPException(status_code=400, detail=f"Scrivi perché la vuoi registrare lo stesso (almeno {EXCEPTION_MIN} caratteri)")
+            raise HTTPException(status_code=400, detail=f"Scrivi il motivo dell'eccezione: senza motivo non si salva (almeno {EXCEPTION_MIN} caratteri)")
     else:
         exception, exception_reason = False, None
     check = _entry_check(db, fx, market_key, quota)
@@ -1316,7 +1332,11 @@ def reports(
         for rv in db.execute(select(AnalystEntryReview).where(AnalystEntryReview.entry_id.in_([e.id for e in rows]))).scalars():
             tags.setdefault(rv.entry_id, set()).update(rv.tags or [])
     codes = {e.id: entry_codes(e, rules, tags.get(e.id)) for e in rows}
-    out = build_report(rows, codes=codes, code_labels={**CODE_LABELS, **MANUAL_TAGS}, quota_codes=set(QUOTA_CODES))
+    perimeter_ids = {e.id for e in rows if not league_admitted(e.country_name, e.league_name)}
+    inside_ids = {e.id for e in rows if e.id not in perimeter_ids and not _is_exception(e, codes.get(e.id, set()))}
+    out = build_report(
+        rows, codes=codes, code_labels={**CODE_LABELS, **MANUAL_TAGS}, quota_codes=set(QUOTA_CODES), inside_ids=inside_ids, perimeter_ids=perimeter_ids
+    )
     try:
         settle_paper(db)
     except Exception:  # noqa: BLE001 - il resoconto si mostra anche se la chiusura sulla carta non riesce
@@ -1331,6 +1351,7 @@ RULE_FILTERS = {
     "R1": {"r1"},
     "R2": {"r2_casa", "r2_pt"},
     "sito": {"sotto_minimo", "sopra_massimo", "segno_da_evitare", "under_squilibrio"},
+    "anomalia": {"anomalia"},
 }
 ALERT_FILTERS = {
     "ravvicinata": "gara ravvicinata",
@@ -1343,6 +1364,15 @@ ALERT_FILTERS = {
 }
 
 
+EXCEPTION_ROWS = (
+    ("fascia", "eccezioni fascia", {"sotto_minimo", "sopra_massimo"}),
+    ("r1", "eccezioni R1", {"r1"}),
+    ("anomalia", "eccezioni anomalia", {"anomalia"}),
+    ("segno_da_evitare", "eccezioni segno da evitare", {"segno_da_evitare"}),
+    ("under_squilibrio", "eccezioni Under in squilibrio", {"under_squilibrio"}),
+    ("r2_pt", "eccezioni R2 PT", {"r2_pt"}),
+    ("r2_casa", "eccezioni R2 casa", {"r2_casa"}),
+)
 HYPOTHESIS_FROM = date(2026, 11, 26)
 HYPOTHESIS_TARGET = 100
 
@@ -1382,8 +1412,8 @@ def rule_value(
     perimeter = [e for e in rows if not league_admitted(e.country_name, e.league_name)]
     in_scope = [e for e in rows if league_admitted(e.country_name, e.league_name)]
     flagged = [e for e in in_scope if _is_exception(e, codes.get(e.id, set()))]
-    covered = coverage_ids(db, flagged)
     rules_now = load_rules(db)
+    covered = coverage_ids(db, flagged, codes, rules_now)
     beyond = advice_beyond(rows, day_limit=int(rules_now.get("advice_day", 3)), slot_limit=int(rules_now.get("advice_slot", 2)))
     inside = [e for e in in_scope if not _is_exception(e, codes.get(e.id, set()))]
     exceptions = [e for e in flagged if e.id not in covered]
@@ -1400,6 +1430,11 @@ def rule_value(
         exceptions = [e for e in exceptions if want_alert in alerts_of(e)]
         coverage = [e for e in coverage if want_alert in alerts_of(e)]
         removed = [p for p in removed if want_alert in paper_codes(p)[1]]
+    # 05/12/2026 (correttivi del 04/12, prompt 11): una riga per ogni codice di blocco delle eccezioni, con il CLV
+    exception_rows = [
+        {"key": key, "label": label, **group_summary([e for e in exceptions if codes.get(e.id, set()) & want])}
+        for key, label, want in EXCEPTION_ROWS
+    ]
     groups = [
         {"key": "dentro", "label": "dentro le regole", **group_summary(inside)},
         {"key": "eccezioni", "label": "eccezioni (fuori regola)", **group_summary(exceptions)},
@@ -1409,6 +1444,7 @@ def rule_value(
     ]
     return {
         "groups": groups,
+        "exception_rows": exception_rows,
         "hypothesis": {"key": "ipotesi_2", "label": "ipotesi 2 · casa senza obiettivi, ospite in lotta (sulla carta)", **group_summary(hypothesis)},
         "hypothesis_verdict": {"from": HYPOTHESIS_FROM.isoformat(), "target": HYPOTHESIS_TARGET, **group_summary(hypothesis_all)},
         "alert_rows": alert_rows,
