@@ -18,6 +18,7 @@ import {
   CLASS_STYLE,
   MATCH_TYPE_HELP,
   matchTypeTitle,
+  boxName,
   OUTCOME_FILL,
   balanceDisagree,
   calendarSummary,
@@ -596,7 +597,7 @@ function GameCard({ g }: { g: TableGame }) {
         title={g.opponent ?? undefined}
         data-testid="forma-avversaria"
       >
-        {g.opponent ?? '?'}
+        {boxName(g.opponent)}
       </p>
       <p className="text-[11px] leading-4 text-slate-500">
         {g.opponent_rank ? `${g.opponent_rank}ª · ` : ''}

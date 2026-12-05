@@ -29,6 +29,26 @@ export const CLASS_STYLE: Record<string, { color: string; background: string; bo
 export const MATCH_TYPE_HELP =
   'Squilibrio: X almeno 4,00 e la quota più alta fra 1 e 2 è almeno il doppio dell’altra. Equilibrio: rapporto fra 1 e 2 sotto 1,5 e X fino a 3,60. Equilibrio aperto: rapporto sotto 1,5 e X sopra 3,60. Altrimenti Scala 1X o X2, verso la favorita.'
 export const OPEN_BALANCE_HELP = 'quote 1 e 2 vicine, X alta: il book aspetta gol'
+// 05/12/2026 sera (prompt K): parole lunghe e comuni a molte squadre, accorciate solo nelle caselle della forma
+const NAME_SHORT: [RegExp, string][] = [
+  [/\bUniversidad\b/g, 'U.'],
+  [/\bUniversitatea\b/g, 'U.'],
+  [/\bUniversitario\b/g, 'Univ.'],
+  [/\bDeportivo\b/g, 'Dep.'],
+  [/\bDeportes\b/g, 'Dep.'],
+  [/\bAtlético\b/g, 'Atl.'],
+  [/\bAtletico\b/g, 'Atl.'],
+  [/\bSporting\b/g, 'Sp.'],
+  [/\bInternacional\b/g, 'Inter.'],
+]
+/** Nome dell'avversaria per una casella stretta: le parole comuni si accorciano, cosi' due «Universidad de ...» si
+ *  distinguono; il nome intero resta al passaggio del mouse. I nomi fino a 14 lettere restano come sono. */
+export function boxName(name: string | null | undefined): string {
+  if (!name) return '?'
+  if (name.length <= 14) return name
+  return NAME_SHORT.reduce((s, [re, to]) => s.replace(re, to), name)
+}
+
 /** Testo al passaggio del mouse sul tipo partita (prompt M: l'equilibrio aperto ha il suo). */
 export function matchTypeTitle(matchType: string | null | undefined, fallback: string): string {
   return matchType === 'Equilibrio aperto' ? OPEN_BALANCE_HELP : fallback

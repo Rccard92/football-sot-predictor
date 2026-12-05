@@ -1239,7 +1239,7 @@ function DataHealthBox() {
   }, [])
   if (error) return <p className="text-sm text-rose-700">Salute dei dati: {error}</p>
   if (!data) return <p className="text-sm text-slate-500">Controllo la salute dei dati…</p>
-  const summary = !data.errors && !data.to_check ? 'tutto a posto' : [data.errors ? `${data.errors} errori` : null, data.to_check ? `${data.to_check} da verificare` : null].filter(Boolean).join(' · ')
+  const summary = !data.errors && !data.to_check ? 'tutto a posto' : [data.errors ? `${data.errors} ${data.errors === 1 ? 'errore' : 'errori'}` : null, data.to_check ? `${data.to_check} da verificare` : null].filter(Boolean).join(' · ')
   return (
     <section className={`${todayCard} ${todayCardPadding}`} data-testid="salute-dati">
       <h3 className={todaySectionTitle}>Salute dei dati · oggi</h3>
