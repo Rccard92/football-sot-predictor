@@ -155,6 +155,23 @@ class FakeClient:
                 return it
         return None
 
+    def get_fixtures_by_ids(self, api_fixture_ids: list[int]) -> list[dict[str, Any]]:
+        wanted = [int(i) for i in api_fixture_ids]
+        self._record("fixtures", {"ids": "-".join(str(i) for i in wanted)})
+        out = []
+        for it in self._response("fixtures"):
+            fid = int(it["fixture"]["id"])
+            if fid not in wanted:
+                continue
+            lineups = self._response("lineups")
+            remap = self._LINEUP_TEAM_REMAP.get(fid)
+            if remap:
+                for lu in lineups:
+                    lu["team"]["id"] = remap.get(int(lu["team"]["id"]), lu["team"]["id"])
+            it.update(events=self._response("events"), lineups=lineups, statistics=self._response("statistics"), players=self._response("players"))
+            out.append(it)
+        return out
+
     def get_fixture_statistics(self, fixture_id: int) -> list[dict[str, Any]]:
         self._record("fixtures/statistics", {"fixture": fixture_id})
         return self._response("statistics")

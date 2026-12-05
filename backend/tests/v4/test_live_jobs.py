@@ -403,3 +403,31 @@ def test_apply_lineup_starters_uses_official_lineup():
     # formazione assente o incompleta: si lascia quello che dice la risposta
     same = apply_lineup_starters(SimpleNamespace(lineups_json=None), [{"player_api_id": 50, "started": True}])
     assert same[0]["started"] is True
+
+
+def test_history_players_saves_full_fixtures_in_batches(db):
+    from app.models.cecchino_v4 import CecchinoV4FixtureFull
+
+    _run(db, "fixtures", params={"days": 0})
+    later = NOW + timedelta(days=1)
+    job, fake = _run(db, "history_players", now=later)
+    assert job.status == "done", job.error_message
+    batch_calls = [p for e, p in fake.calls if e == "fixtures" and "ids" in p]
+    assert batch_calls == [{"ids": "1003"}]  # una chiamata per 20 partite, solo le finite
+    assert "fixtures/players" not in fake.endpoints()  # la chiamata completa basta
+    assert job.result_json["full_fixtures"] == 1 and job.result_json["full_missing"] == 0
+
+    fx = _fixture(db, 1003)
+    full = db.get(CecchinoV4FixtureFull, fx.id)
+    assert full is not None and {"events", "lineups", "statistics", "players"} <= set(full.payload_json)
+    assert fx.referee == "M. Guida"
+    assert fx.stats_json["home"]["possession"] == 55 and fx.stats_json["home"]["xg"] == 1.87
+    assert fx.events_json and fx.lineups_status == "ufficiali"
+    assert fx.lineups_json["home"]["coach"]
+    rows = db.scalars(select(CecchinoV4PlayerMinutes).where(CecchinoV4PlayerMinutes.fixture_id == fx.id)).all()
+    assert rows and fx.player_stats_fetched_at is not None
+    starters = {int(s["id"]) for side in ("home", "away") for s in fx.lineups_json[side]["starters"]}
+    assert all(r.started == (r.player_api_id in starters) for r in rows)
+
+    job2, fake2 = _run(db, "history_players", now=later)
+    assert [p for e, p in fake2.calls if e == "fixtures" and "ids" in p] == []  # gia' salvata: nessuna nuova chiamata

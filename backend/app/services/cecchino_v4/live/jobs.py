@@ -24,6 +24,7 @@ from app.services.api_football_client import ApiFootballError, ApiFootballQuotaE
 from app.services.api_usage_context import BudgetGuardStop
 from app.models.cecchino_v4 import (
     CecchinoV4Fixture,
+    CecchinoV4FixtureFull,
     CecchinoV4Injury,
     CecchinoV4Job,
     CecchinoV4LeagueDay,
@@ -845,6 +846,85 @@ def _fill_season_start(ctx: JobContext, spend: Callable[[], None], counts: dict[
         counts["season_start_lists"] += 1
 
 
+# 05/12/2026: tutto quello che API-Football ha sulle partite finite della stagione in corso, una chiamata ogni 20
+# partite (/fixtures?ids=): arbitro, eventi (gol, sostituzioni, cartellini, espulsioni), formazioni con allenatori,
+# moduli e panchine, statistiche di squadra (possesso, xG, ...) e di ogni giocatore (tiri, tiri in porta, falli,
+# cartellini, ...). La risposta intera resta in cecchino_v4_fixture_full; statistiche, eventi e formazioni gia'
+# salvati non si toccano, si completano solo dove mancano; le righe giocatore si aggiornano (titolari compresi).
+FULL_SEASON_LABEL = "2026/2027"
+FULL_BATCH = 20
+FULL_MIN_AGE = timedelta(hours=6)  # statistiche e giocatori si assestano qualche ora dopo la fine
+
+
+def apply_full_item(ctx: JobContext, fx: CecchinoV4Fixture, item: dict[str, Any]) -> None:
+    """Una partita completa da /fixtures?ids=: salva la risposta e completa i campi normalizzati. Niente commit."""
+    fields = normalize_fixture(item)
+    if fields is not None:
+        upsert_fixture(ctx, fields)  # stato, risultato, arbitro
+    home, away = int(fx.home_team_api_id), int(fx.away_team_api_id)
+    now = ctx.clock()
+    stats = normalize_statistics(item.get("statistics") or [], home, away)
+    if stats is not None and not fx.stats_json:
+        fx.stats_json = stats
+        fx.stats_fetched_at = now
+    events = normalize_events(item.get("events") or [], home, away)
+    if events and not fx.events_json:
+        fx.events_json = events
+    if fx.lineups_status != LINEUPS_OFFICIAL:
+        lineups, status = normalize_lineups(item.get("lineups") or [], home, away, fetched_at=now)
+        if lineups is not None:
+            fx.lineups_json = lineups
+            fx.lineups_status = status
+    players = apply_lineup_starters(fx, normalize_players(item.get("players") or []))
+    if players:
+        _merge_player_stats(ctx, fx, players)
+        if fx.players_fetched_at is None:
+            fx.players_fetched_at = now
+        fx.player_stats_fetched_at = now
+    row = ctx.db.get(CecchinoV4FixtureFull, fx.id)
+    if row is None:
+        ctx.db.add(CecchinoV4FixtureFull(fixture_id=fx.id, api_fixture_id=int(fx.api_fixture_id), payload_json=item, fetched_at=now))
+    else:
+        row.payload_json = item
+        row.fetched_at = now
+
+
+def _fill_full_season(ctx: JobContext, spend: Callable[[], None], counts: dict[str, int]) -> None:
+    done = select(CecchinoV4FixtureFull.fixture_id)
+    todo = list(
+        ctx.db.scalars(
+            select(CecchinoV4Fixture)
+            .where(
+                CecchinoV4Fixture.season_label == FULL_SEASON_LABEL,
+                CecchinoV4Fixture.status.in_(tuple(FINAL_STATUSES)),
+                CecchinoV4Fixture.kickoff_at < ctx.now - FULL_MIN_AGE,
+                CecchinoV4Fixture.id.notin_(done),
+            )
+            .order_by(CecchinoV4Fixture.kickoff_at.desc())
+        ).all()
+    )
+    for start in range(0, len(todo), FULL_BATCH):
+        chunk = todo[start : start + FULL_BATCH]
+        spend()
+        items = _history_call(ctx.client.fixtures_by_ids, [int(f.api_fixture_id) for f in chunk])
+        counts["full_calls"] += 1
+        by_id: dict[int, dict[str, Any]] = {}
+        for it in items or []:
+            try:
+                by_id[int((it.get("fixture") or {}).get("id"))] = it
+            except (TypeError, ValueError):
+                continue
+        for fx in chunk:
+            item = by_id.get(int(fx.api_fixture_id))
+            if item is None:
+                counts["full_missing"] += 1
+                continue
+            apply_full_item(ctx, fx, item)
+            counts["full_fixtures"] += 1
+        ctx.db.commit()
+        ctx.heartbeat(f"partite complete {FULL_SEASON_LABEL}: {min(start + FULL_BATCH, len(todo))}/{len(todo)}", None)
+
+
 def _merge_player_stats(ctx: JobContext, fx: CecchinoV4Fixture, players: list[dict[str, Any]]) -> int:
     existing = {
         r.player_api_id: r
@@ -896,6 +976,7 @@ def job_history_players(ctx: JobContext) -> dict[str, Any]:
     counts = {
         "fixtures_lists": 0, "injury_lists": 0, "injuries": 0, "players_fixtures": 0, "player_rows": 0,
         "player_stats_fixtures": 0, "player_stats_rows_added": 0, "season_start_lists": 0, "season_start_fixtures": 0,
+        "full_calls": 0, "full_fixtures": 0, "full_missing": 0,
     }
 
     def spend() -> None:
@@ -904,7 +985,8 @@ def job_history_players(ctx: JobContext) -> dict[str, Any]:
 
     try:
         _fill_season_start(ctx, spend, counts)  # partite di agosto e settembre 2026, mai caricate in V4
-        _backfill_player_stats(ctx, spend, counts)  # prima la V5 fase 2: stagione in corso, poi indietro
+        _fill_full_season(ctx, spend, counts)  # tutto della stagione in corso, 20 partite a chiamata
+        _backfill_player_stats(ctx, spend, counts)  # solo le partite che la chiamata completa non ha restituito
         past = bool(ctx.params.get("past_seasons", HISTORY_PAST_SEASONS_ENABLED))
         for season in (HISTORY_SEASONS if past else ()):
             label = f"{season}/{season + 1}"

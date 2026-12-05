@@ -147,6 +147,19 @@ class CecchinoV4PlayerMinutes(Base):
     dribbles_success: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class CecchinoV4FixtureFull(Base):
+    """Risposta completa di /fixtures?ids= per una partita finita (dal 05/12/2026): arbitro, eventi (gol, sostituzioni,
+    cartellini, espulsioni), formazioni con allenatori, moduli e panchine, statistiche di squadra (possesso, xG, ...)
+    e di ogni giocatore, com'e' arrivata. Tabella a parte per non caricarla ogni volta che si leggono le partite."""
+
+    __tablename__ = "cecchino_v4_fixture_full"
+
+    fixture_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cecchino_v4_fixtures.id"), primary_key=True)
+    api_fixture_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(PortableJSON, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class CecchinoV4Injury(Base):
     """Assenze per partita (infortuni, squalifiche) da /injuries per campionato e stagione (storico, dal 24/10/2026)."""
 
@@ -318,6 +331,7 @@ V4_TABLES = (
     CecchinoV4OddsSnapshot.__table__,
     CecchinoV4LeagueDay.__table__,
     CecchinoV4PlayerMinutes.__table__,
+    CecchinoV4FixtureFull.__table__,
     CecchinoV4Run.__table__,
     CecchinoV4Prediction.__table__,
     CecchinoV4Explanation.__table__,
