@@ -94,9 +94,19 @@ export function HeaderTypeLine({ row }: { row: MatchTableRow }) {
     <>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
         <span className="uppercase tracking-wide text-slate-400">Tipo partita (quote Bet365)</span>
-        <ClassPill cls={row.match_type} title={MATCH_TYPE_HELP}>
-          {row.match_type}
-        </ClassPill>
+        {row.match_type ? (
+          <ClassPill cls={row.match_type} title={MATCH_TYPE_HELP}>
+            {row.match_type}
+          </ClassPill>
+        ) : (
+          // correttivi del 04/12/2026 (prompt 7): ogni gara ha un tipo; se nessuna regola lo assegna, il motivo
+          <>
+            <ClassPill cls="Transizione" title={MATCH_TYPE_HELP}>
+              Non classificata
+            </ClassPill>
+            {row.match_type_reason ? <span className="text-slate-500">{row.match_type_reason}</span> : null}
+          </>
+        )}
         <span className="tabular-nums text-slate-400">{main.map((v) => q2(v)).join(' · ')}</span>
         <span className="text-slate-300">|</span>
         <span className="uppercase tracking-wide text-slate-400">Equilibrio Cecchino</span>
@@ -596,6 +606,8 @@ export function FormBlock({ row, averagesId }: { row: MatchTableRow; averagesId?
   const [mode, setMode] = useState<'cf' | 'tot'>('cf')
   const g = row.goal_form
   const pt = row.pt_form
+  const shownG = mode === 'cf' ? g : row.goal_form_total
+  const shownPt = mode === 'cf' ? pt : row.pt_form_total
   const lines =
     mode === 'cf'
       ? [
@@ -646,15 +658,24 @@ export function FormBlock({ row, averagesId }: { row: MatchTableRow; averagesId?
         «Più forte» o «più debole»: alla data della gara la squadra avversaria faceva almeno 0,3 punti a partita in più o in meno; altrimenti «alla pari» (soglia
         provvisoria).
       </p>
-      <div id={averagesId} className="mt-2 flex scroll-mt-2 flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-slate-800 px-3 py-2.5 text-white">
-        <p className="text-[11px] uppercase tracking-wide opacity-80">Medie · ultime 10 gare delle due squadre</p>
-        <Stat label="Gol a gara" value={dec1(g?.avg)} />
-        <Stat label="Gol PT" value={dec1(pt?.avg)} />
-        <Stat label="X PT" value={pt ? `${pt.x_pct}%` : 'n.d.'} />
-        <Stat label="Under 1,5 PT" value={pt ? `${pt.u15_pct}%` : 'n.d.'} />
+      {/* correttivi del 04/12/2026 (prompt 12): il riquadro segue l'interruttore; gli avvisi (2,7 gol e 1,5 PT) restano
+          sempre su Casa/Fuori, come la prova del 9/11 */}
+      <div
+        id={averagesId}
+        data-testid="medie-forma"
+        className="mt-2 flex scroll-mt-2 flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-slate-800 px-3 py-2.5 text-white"
+      >
+        <p className="text-[11px] uppercase tracking-wide opacity-80">
+          {mode === 'cf' ? `Medie · 5 in casa (${row.home_team}) + 5 fuori (${row.away_team})` : 'Medie · ultime 5 totali di ciascuna'}
+        </p>
+        <Stat label="Gol a gara" value={dec1(shownG?.avg)} />
+        <Stat label="Gol PT" value={dec1(shownPt?.avg)} />
+        <Stat label="X PT" value={shownPt ? `${shownPt.x_pct}%` : 'n.d.'} />
+        <Stat label="Under 1,5 PT" value={shownPt ? `${shownPt.u15_pct}%` : 'n.d.'} />
         {g?.alert ? <Pill style={WARN_PILL}>avviso Under</Pill> : null}
         {pt?.alert ? <Pill style={WARN_PILL}>avviso PT</Pill> : null}
       </div>
+      {mode === 'tot' ? <p className="mt-1 text-[12px] text-slate-500">ℹ avvisi gol (2,7) e PT (1,5) calcolati su Casa/Fuori, come la prova del 9/11</p> : null}
     </section>
   )
 }

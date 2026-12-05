@@ -280,11 +280,11 @@ function ListFormRow({ label, block }: { label: string; block: TableBlock }) {
 /** Forma della gara nell'elenco: casa (IN CASA e TOTALE) e ospite (FUORI e TOTALE). */
 function ListForm({ row }: { row: MatchTableRow }) {
   return (
+    // correttivi del 04/12/2026 (prompt 8): il nome delle squadre e' gia' nella colonna PARTITA, qui non si ripete
     <span className="flex flex-col gap-0.5">
-      <span className="text-[11px] font-semibold text-slate-700">{row.home_team}</span>
       <ListFormRow label="in casa" block={row.blocks.forma_casa} />
       <ListFormRow label="totale" block={row.blocks.forma_totale_casa} />
-      <span className="mt-1 text-[11px] font-semibold text-slate-700">{row.away_team}</span>
+      <span className="mt-1.5" aria-hidden />
       <ListFormRow label="fuori" block={row.blocks.forma_fuori} />
       <ListFormRow label="totale" block={row.blocks.forma_totale_fuori} />
     </span>
@@ -298,36 +298,51 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
     <button
       type="button"
       onClick={onSelect}
-      className={`grid w-full grid-cols-[48px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-b border-slate-100 px-3 py-2.5 text-left text-[13px] transition 2xl:grid-cols-[48px_minmax(0,1fr)_auto_64px_110px] ${
+      className={`grid w-full grid-cols-[48px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-b border-slate-100 px-3 py-2.5 text-left text-[13px] transition 2xl:grid-cols-[48px_minmax(190px,1fr)_auto_64px_110px] ${
         selected ? 'border-l-4 border-l-[#2457B3] bg-[#E3EDFF]/60' : 'hover:bg-slate-50'
       } ${row.started ? 'opacity-70' : ''}`}
       aria-pressed={selected}
     >
       <span className="pt-0.5 text-[15px] font-semibold tabular-nums text-slate-900">{kickoffTime(row.kickoff)}</span>
-      <span className="min-w-0">
-        <span className="flex items-center gap-1.5 font-semibold text-slate-900">
-          <ReliabilityDot r={row.reliability} />
+      {/* correttivi del 04/12/2026 (prompt 8): casa e ospite su righe proprie con la posizione accanto, mai sopra il
+          blocco forma; campionato per intero; «indice 49»; niente punto isolato prima del meteo */}
+      <span className="min-w-0 break-words">
+        <span className="flex items-start gap-1.5 font-semibold leading-5 text-slate-900">
+          <span className="pt-1.5">
+            <ReliabilityDot r={row.reliability} />
+          </span>
           <span className="min-w-0">
-            {row.home_team}
-            <RankWithPenalty rank={row.home_rank} penalty={row.penalties?.home} size="sm" />
-            <span className="mx-1 text-slate-300">–</span>
-            {row.away_team}
-            <RankWithPenalty rank={row.away_rank} penalty={row.penalties?.away} size="sm" />
+            <span className="block" data-testid="partita-casa">
+              {row.home_team}
+              <RankWithPenalty rank={row.home_rank} penalty={row.penalties?.home} size="sm" />
+            </span>
+            <span className="block" data-testid="partita-ospite">
+              {row.away_team}
+              <RankWithPenalty rank={row.away_rank} penalty={row.penalties?.away} size="sm" />
+            </span>
           </span>
         </span>
+        {showLeague ? (
+          <span className="mt-0.5 block text-[12px] leading-4 text-slate-500" data-testid="partita-campionato">
+            {[row.country, row.league].filter(Boolean).join(' · ')}
+          </span>
+        ) : null}
         <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-          {showLeague ? <span className="truncate text-[12px] text-slate-500">{row.league}</span> : null}
-          {row.weather?.kickoff ? (
-            <span className="text-[12px]" title={`Meteo al via: ${row.weather.kickoff.text}`}>
-              · {row.weather.kickoff.icon}
-            </span>
-          ) : null}
           {row.match_type ? (
             <ClassPill cls={row.match_type} title="Tipo partita dalle quote Bet365 e indice di equilibrio Cecchino (0-100)">
               {row.match_type}
             </ClassPill>
+          ) : (
+            <ClassPill cls="Transizione" title={row.match_type_reason ?? 'nessuna regola del tipo partita la copre'}>
+              Non classificata
+            </ClassPill>
+          )}
+          {row.balance?.index != null ? <span className="text-[12px] tabular-nums text-slate-500">indice {Math.round(row.balance.index)}</span> : null}
+          {row.weather?.kickoff ? (
+            <span className="text-[12px]" title={`Meteo al via: ${row.weather.kickoff.text}`}>
+              {row.weather.kickoff.icon}
+            </span>
           ) : null}
-          {row.balance?.index != null ? <span className="text-[12px] tabular-nums text-slate-500">{Math.round(row.balance.index)}</span> : null}
           {row.my_note.trim() ? <span className="text-[12px] text-indigo-700" title="Hai scritto una nota">● nota</span> : null}
           {row.started ? <span className="text-[12px] text-slate-400">iniziata</span> : null}
           {row.data_check?.level === 'red' ? (

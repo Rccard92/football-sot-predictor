@@ -457,6 +457,8 @@ export type MatchTableRow = {
   quotes: TableQuote[]
   /** Equilibrio, Squilibrio, Scala 1X o Scala X2 dalle quote 1-X-2 (regola di Giovanni, solo nel Diario) */
   match_type?: string | null
+  /** senza tipo: perche' e' «non classificata» (correttivi del 04/12/2026, prompt 7) */
+  match_type_reason?: string | null
   my_note: string
   other_notes: { user_name: string | null; note: string }[]
   started: boolean
@@ -473,6 +475,9 @@ export type MatchTableRow = {
   /** gare di campionato che mancano, compresa questa (18/11/2026) */
   remaining?: { home: Remaining | null; away: Remaining | null }
   pt_form?: PtForm | null
+  /** le stesse medie sulle ultime 5 TOTALI di ciascuna (correttivi del 04/12/2026, prompt 12); avvisi sempre da Casa/Fuori */
+  goal_form_total?: GoalForm | null
+  pt_form_total?: PtForm | null
   reliability?: Reliability
   /** seconda lettura Bet365 a 75' dal via (18/11/2026, 8 settimane) */
   odds_move?: OddsMove | null

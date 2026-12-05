@@ -127,6 +127,20 @@ def match_type(home: Any, draw: Any, away: Any) -> str | None:
     return None
 
 
+def match_type_reason(home: Any, draw: Any, away: Any) -> str | None:
+    """Perche' una gara e' "non classificata" (correttivi del 04/12/2026, prompt 7): nessuna regola del tipo partita la
+    copre. None se il tipo c'e'."""
+    if match_type(home, draw, away) is not None:
+        return None
+    h, d, a = _num(home), _num(draw), _num(away)
+    if h is None or d is None or a is None:
+        return "quote 1X2 n.d."
+    if h == a:
+        why = "X sopra 3,60" if d > 3.60 else "X sotto 4,00"
+        return f"1 e 2 uguali ({_q(h)}), {why}: nessuna regola del tipo partita la copre"
+    return "nessuna regola del tipo partita la copre"
+
+
 def load_rules(db: Session) -> dict[str, Any]:
     row = db.get(AnalystSetting, RULES_KEY)
     rules = copy.deepcopy(DEFAULT_RULES)

@@ -167,7 +167,7 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     expect(within(list).getByText('2 ✕')).toBeTruthy()
     expect(within(list).getByText('1,90 · 3,50 · 3,90')).toBeTruthy()
     expect(within(list).getByText('Scala 1X')).toBeTruthy()
-    expect(within(list).getByText('39')).toBeTruthy()
+    expect(within(list).getByText('indice 39')).toBeTruthy()
     expect(within(list).queryByText('+0,10')).toBeNull()
     expect(screen.getByText('quote delle 06:03')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Solo con segni giocabili' })).toBeTruthy()
@@ -305,6 +305,38 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     const d = screen.getByRole('heading', { level: 2 }).closest('aside')!
     expect(within(d).getByText(/possibile turnover: Catanzaro gioca Coppa Italia/)).toBeTruthy()
     expect(within(d).queryByText(/stagione regolare finita/)).toBeNull()
+  })
+
+  it('colonna PARTITA, riquadro medie con l interruttore, gara non classificata (correttivi del 04/12/2026, prompt 8, 12 e 7)', async () => {
+    const api = await import('../../lib/analystJournalApi')
+    const r = {
+      ...row,
+      match_type: null,
+      match_type_reason: '1 e 2 uguali (2,45), X sopra 3,60: nessuna regola del tipo partita la copre',
+      goal_form_total: { goals: 27, games: 10, avg: 2.7, alert: true, threshold: 2.7, markets: [] },
+      pt_form_total: { goals: 10, games: 10, avg: 1.0, alert: false, threshold: 1.5, markets: [], x_pt: 6, u15_pt: 7, x_pct: 60, u15_pct: 70 },
+    }
+    vi.mocked(api.getMatchTable).mockResolvedValueOnce({ ...response, rows: [r] })
+    render(<MatchTable />)
+    await screen.findAllByText('Juve Stabia')
+    const list = screen.getAllByRole('button', { pressed: true })[0]
+    expect(within(list).getByTestId('partita-casa').textContent).toContain('Juve Stabia')
+    expect(within(list).getByTestId('partita-ospite').textContent).toContain('Catanzaro')
+    expect(within(list).getByText('indice 39')).toBeTruthy()
+    expect(within(list).getByText('Non classificata')).toBeTruthy()
+    // il nome della squadra non si ripete nel blocco forma dell'elenco
+    expect(within(list).getAllByText('Juve Stabia').length).toBe(1)
+    const d = screen.getByRole('heading', { level: 2 }).closest('aside')!
+    expect(within(d).getByText(/1 e 2 uguali \(2,45\)/)).toBeTruthy()
+    const box = within(d).getByTestId('medie-forma')
+    expect(box.textContent).toContain('Medie · 5 in casa (Juve Stabia) + 5 fuori (Catanzaro)')
+    expect(box.textContent).toContain('2,2')
+    await userEvent.click(within(d).getByRole('button', { name: 'Totale' }))
+    expect(within(d).getByTestId('medie-forma').textContent).toContain('Medie · ultime 5 totali di ciascuna')
+    expect(within(d).getByTestId('medie-forma').textContent).toContain('2,7')
+    // l'avviso resta quello di Casa/Fuori (2,2: nessun avviso), con la nota
+    expect(within(within(d).getByTestId('medie-forma')).queryByText('avviso Under')).toBeNull()
+    expect(within(d).getByText(/calcolati su Casa\/Fuori/)).toBeTruthy()
   })
 
   it('classifica e giorno dopo restano', async () => {

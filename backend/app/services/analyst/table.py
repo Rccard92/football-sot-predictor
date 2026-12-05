@@ -61,7 +61,7 @@ from app.services.analyst.table_extras import compute_extras
 from app.services.analyst.weather import weather_for, weather_view
 from app.services.analyst.zones import penalties_for, zone_of_group, zones_for
 from app.services.analyst.journal import MARKETS, odds_read_at
-from app.services.analyst.rules import match_type
+from app.services.analyst.rules import match_type, match_type_reason
 
 MIN_GAMES = 3
 MAX_GAMES = 5
@@ -777,11 +777,17 @@ def compute_day(db: Session, day: date) -> list[dict[str, Any]]:
                 "away_rank": ranks.get(away),
                 "quotes": quotes,
                 "match_type": match_type(*(main.get(k) for k in ("HOME", "DRAW", "AWAY"))),
+                # correttivi del 04/12/2026 (prompt 7): senza tipo, "non classificata" con il motivo
+                "match_type_reason": match_type_reason(*(main.get(k) for k in ("HOME", "DRAW", "AWAY"))),
                 "editable": not reasons,
                 "not_editable_reason": " · ".join(reasons) if reasons else None,
                 "goal_form": goal_form(blocks["forma_casa"], blocks["forma_fuori"]),
                 # riquadro primo tempo con la media delle due squadre e avviso sopra 1,5 gol PT (18/11/2026)
                 "pt_form": pt_form(blocks["forma_casa"], blocks["forma_fuori"]),
+                # correttivi del 04/12/2026 (prompt 12): le stesse medie sulle ultime 5 TOTALI di ciascuna, per l'interruttore
+                # Totale della scheda; gli avvisi restano calcolati su Casa/Fuori (goal_form e pt_form)
+                "goal_form_total": goal_form(blocks["forma_totale_casa"], blocks["forma_totale_fuori"]),
+                "pt_form_total": pt_form(blocks["forma_totale_casa"], blocks["forma_totale_fuori"]),
                 # indice di affidabilita' dei dati della gara (18/11/2026)
                 "reliability": reliability,
                 # ora in cui il tool ha letto le quote (09/11/2026): sopra le quote, avviso oltre 12 ore (18/11)

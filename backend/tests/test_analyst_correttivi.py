@@ -217,3 +217,26 @@ def test_group_summary_has_the_clv():
     s = group_summary(plays)
     assert s["entries"] == 3 and s["won"] == 1 and s["units"] == -0.3
     assert s["clv_n"] == 2 and s["clv_avg_pct"] == 1.0
+
+
+def test_match_without_type_is_not_classified_with_the_reason():
+    # prompt 7: FC Thun-FC Luzern 2,45 · 4,00 · 2,45
+    from app.services.analyst.rules import match_type, match_type_reason
+
+    assert match_type(2.45, 4.00, 2.45) is None
+    assert match_type_reason(2.45, 4.00, 2.45) == "1 e 2 uguali (2,45), X sopra 3,60: nessuna regola del tipo partita la copre"
+    assert match_type_reason(2.0, 3.4, 3.6) is None
+    assert match_type_reason(None, 3.4, 3.6) == "quote 1X2 n.d."
+
+
+def test_total_averages_for_the_switch_keep_their_own_numbers():
+    # prompt 12: Club Guarani-Sportivo Trinidense, Casa/Fuori 2,1 gol e Totale diverso; la funzione e' la stessa
+    from app.services.analyst.form import goal_form, pt_form
+
+    def block(fts, hts):
+        return {"enough": True, "results": [{"ft": f, "ht": h} for f, h in zip(fts, hts)]}
+
+    cf = goal_form(block(["1-0", "2-1", "1-1", "1-1", "3-1"], ["0-0"] * 5), block(["1-2", "0-1", "2-0", "1-0", "1-1"], ["0-0"] * 5))
+    tot = goal_form(block(["3-1", "1-1", "1-0", "2-0", "2-1"], ["1-0"] * 5), block(["2-2", "0-3", "2-1", "1-1", "2-1"], ["1-1"] * 5))
+    assert cf["avg"] == 2.1 and tot["avg"] == 2.7
+    assert pt_form(block(["3-1"] * 5, ["1-0"] * 5), block(["2-2"] * 5, ["1-1"] * 5))["avg"] == 1.5
