@@ -24,6 +24,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.services.cecchino_v5.constants import (
+    DYNAMIC_PARAMS,
     LEAGUE_FALLBACK_BELOW,
     LEAGUE_MIN_MATCHES,
     REFEREE_SHRINK,
@@ -218,10 +219,11 @@ def _v4_matches(db: Session, since: date, seen: set[tuple[str, date, str, str]])
     return out
 
 
-def load_history(db: Session, *, since: date = date(2023, 7, 1), with_v4: bool = False) -> History:
+def load_history(db: Session, *, since: date = date(2023, 7, 1), with_v4: bool = False, dynamic: bool = False) -> History:
     """Storico football-data del Lab (16 campionati) da `since`: basta per la finestra di 30 partite.
 
     Con `with_v4` aggiunge le partite V4 finite che il Lab non ha ancora (il Lab si aggiorna a mano).
+    Con `dynamic` costruisce anche la forza dinamica delle squadre (DYNAMIC_PARAMS, esame fase 2).
     """
     rows = db.execute(
         text(
@@ -273,11 +275,18 @@ def load_history(db: Session, *, since: date = date(2023, 7, 1), with_v4: bool =
         seen = {(m.division, m.day, m.home, m.away) for m in matches}
         matches.extend(_v4_matches(db, since, seen))
         matches.sort(key=lambda m: m.day)
-    return History(
+    hist = History(
         matches=matches,
         indexes={s: _build_index(matches, s) for s in STATS},
         goals_index=_build_index(matches, "goals"),
     )
+    if dynamic:
+        from app.services.cecchino_v5.dynamic import DynParams, build_dynamic
+
+        hist.dynamic = {
+            stat: build_dynamic(matches, hist.indexes[stat], stat, DynParams(*params)) for stat, params in DYNAMIC_PARAMS.items()
+        }
+    return hist
 
 
 def _strength(entries: list[tuple[date, float, float]], day: date, k: float) -> tuple[float, float, int]:

@@ -29,6 +29,7 @@ from app.services.cecchino_v5.constants import (
     BOOKMAKERS,
     COMBO_FROM,
     COMBO_KEY,
+    HISTORY_DYNAMIC,
     HISTORY_WITH_V4,
     LEAGUE_LEADS,
     LEAGUE_LEADS_FROM,
@@ -39,6 +40,7 @@ from app.services.cecchino_v5.constants import (
     STAT_PRUDENCE,
     STAT_SPECIALISTS,
     STATUS_OBSERVATION,
+    STATUS_PLAYABLE,
     VALID_LINES,
     VALORE_CALIBRATION,
     VALORE_KEY,
@@ -274,7 +276,7 @@ class V5Report:
         return {"day": self.day, "fixtures": self.fixtures, "created": self.created, "settled": self.settled, "errors": self.errors}
 
 
-def _insert(db: Session, specialist: str, status: str, c: Candidate, now: datetime) -> None:
+def _insert(db: Session, specialist: str, status: str, c: Candidate, now: datetime, legs: dict[str, Any] | None = None) -> None:
     f = c.fixture
     db.add(
         CecchinoV5Play(
@@ -292,6 +294,7 @@ def _insert(db: Session, specialist: str, status: str, c: Candidate, now: dateti
             quota=c.quota,
             bookmaker_id=c.bookmaker_id,
             taken_at=c.taken_at,
+            legs_json=legs,
             created_at=now,
         )
     )
@@ -336,7 +339,7 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
         report.created[specialist] = n
 
     try:
-        hist = history or load_history(db, with_v4=HISTORY_WITH_V4)
+        hist = history or load_history(db, with_v4=HISTORY_WITH_V4, dynamic=HISTORY_DYNAMIC)
     except Exception as exc:  # noqa: BLE001 - senza storico restano solo le giocate Valore
         logger.exception("storico V5 non caricato")
         report.errors.append(f"storico: {exc.__class__.__name__}: {exc}"[:300])
@@ -353,6 +356,9 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
                 if cands:
                     best.append(max(cands, key=lambda c: c.score))
             place(spec.key, spec.status, best, STAT_MAX_PER_DAY)
+
+        # linee giocabili (docs/v5/esami/FASE2_FORZA_DINAMICA_RISULTATO.md): prima la probabilita', valore come bollino
+        _place_playable(db, fixtures, odds, hist, taken, report, now)
 
     best_valore: list[Candidate] = []
     for f in fixtures:
@@ -383,6 +389,27 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
         report.created[COMBO_KEY] = _place_combos(db, fixtures, goals, odds, hist, taken, now)
     db.commit()
     return report
+
+
+def _place_playable(db: Session, fixtures, odds, hist: History, taken, report: V5Report, now: datetime) -> None:
+    """Una giocabile per mercato (statistica x totale/casa/ospite) e partita, senza massimo giornaliero."""
+    from app.services.cecchino_v5.playable import picks_for_fixture, playable_key
+
+    for f in fixtures:
+        try:
+            picks = picks_for_fixture(hist, f, odds.get(f.id, {}))
+        except Exception as exc:  # noqa: BLE001 - una partita sbagliata non ferma la lista
+            report.errors.append(f"giocabili {f.id}: {exc.__class__.__name__}: {exc}"[:300])
+            continue
+        for p in picks:
+            key = playable_key(p.stat, p.side)
+            if (key, f.id) in taken:
+                continue
+            c = Candidate(f, p.market_key, p.expected, p.p_cal, p.p_cal, p.quota, p.bookmaker_id, p.taken_at)
+            legs = {"kind": "giocabile", "p_model": p.p_model, "valore": p.valore, "side": p.side, "line": p.line, "direction": p.direction}
+            _insert(db, key, STATUS_PLAYABLE, c, now, legs)
+            taken.add((key, f.id))
+            report.created[key] = report.created.get(key, 0) + 1
 
 
 def _place_combos(db: Session, fixtures, goals, odds, hist, taken, now: datetime) -> int:
@@ -594,7 +621,8 @@ def plays_for_day(db: Session, day: date) -> list[dict[str, Any]]:
                 "result": p.result,
                 "profit_units": p.profit_units,
                 "score": f"{f.ft_home}-{f.ft_away}" if f.ft_home is not None else None,
-                "combo": p.legs_json,
+                "combo": p.legs_json if p.specialist == COMBO_KEY else None,
+                "detail": p.legs_json if p.specialist != COMBO_KEY else None,
             }
         )
     return out

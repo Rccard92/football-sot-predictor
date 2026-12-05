@@ -16,7 +16,8 @@ Motori (fonti nella mappa dati dell'audit):
 - tutti_i_mercati: riferimento, ogni mercato valutato di ogni partita Today (quanto costa giocare tutto);
 - v4: shortlist Cecchino V4 (giocate chiuse o regolate);
 - v32_evidenza / v25_evidenza_senza_v3: osservazione V3.2 dal 26/10/2026 (giocata in evidenza C; V2.5 solo senza V3);
-- v5_<specialista>: liste sigillate della V5 dal vivo (tiri, tiri_porta, angoli, cartellini, valore; dal 22/10/2026, tiri dal 05/12/2026).
+- v5_<specialista>: liste sigillate della V5 dal vivo (tiri, tiri_porta, angoli, cartellini, valore; dal 22/10/2026, tiri dal 05/12/2026;
+  gioc_<statistica>: linee giocabili della fase 2, tutti i lati insieme, dal 05/12/2026).
 Quote: quelle registrate prima della partita (non di chiusura), tranne la V4 che misura anche il CLV.
 """
 
@@ -239,6 +240,13 @@ def _plays_v4(db: Session, d_from: date, d_to: date) -> list[Play]:
     ]
 
 
+def _v5_engine(specialist: str) -> str:
+    """Le giocabili (gioc_<statistica>_<tot|casa|osp>) si confrontano per statistica, non per lato."""
+    if specialist.startswith("gioc_"):
+        return specialist.rsplit("_", 1)[0]
+    return specialist
+
+
 def _plays_v5(db: Session, d_from: date, d_to: date) -> list[Play]:
     rows = db.execute(
         text(
@@ -252,7 +260,7 @@ def _plays_v5(db: Session, d_from: date, d_to: date) -> list[Play]:
         {"a": d_from, "b": d_to},
     ).all()
     return [
-        Play(f"v5_{specialist}", day, league, market, float(q), result == "vinta", _prob(p), _f(clv))
+        Play(f"v5_{_v5_engine(specialist)}", day, league, market, float(q), result == "vinta", _prob(p), _f(clv))
         for day, league, specialist, market, q, result, p, clv in rows
         if _f(q) is not None and float(q) > 1.0
     ]

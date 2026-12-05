@@ -21,8 +21,13 @@ from app.models.cecchino_v4 import CecchinoV4Fixture, CecchinoV4Prediction
 from app.models.cecchino_v5 import CecchinoV5Play
 from app.services.cecchino_v4.selection.labels import market_label
 from app.services.cecchino_v5.constants import (
+    COMBO_KEY,
+    HISTORY_DYNAMIC,
     HISTORY_WITH_V4,
     MIN_EDGE,
+    PLAYABLE_MIN_QUOTA,
+    PLAYABLE_STATS,
+    PLAYABLE_THRESHOLD,
     SPECIALIST_LABELS,
     STAT_MAX_QUOTA,
     STAT_MIN_QUOTA,
@@ -63,7 +68,7 @@ def cached_history(db: Session) -> History:
     with _history_lock:
         if _history is not None and time.time() - _history[0] < HISTORY_TTL_SECONDS:
             return _history[1]
-        hist = load_history(db, with_v4=HISTORY_WITH_V4)
+        hist = load_history(db, with_v4=HISTORY_WITH_V4, dynamic=HISTORY_DYNAMIC)
         _history = (time.time(), hist)
         return hist
 
@@ -169,6 +174,76 @@ def _valore_block(f: CecchinoV4Fixture, goals: dict[str, Any] | None, books: dic
     }
 
 
+DYNAMIC_LINES = 5  # linee vicine all'attesa mostrate per mercato, oltre alla giocabile
+
+
+def _dynamic_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str, Any]:
+    """Statistiche dinamiche: da dove viene l'attesa (campionato, forze delle squadre, arbitro) e linee giocabili.
+
+    Per ogni mercato: le linee vicine all'attesa con probabilita' del modello, probabilita' tarata e quota del book,
+    e la giocabile (linea piu' alta in quota con probabilita' tarata >= 70%), con il bollino valore se c'e'.
+    """
+    from app.services.cecchino_v5.playable import _quote, breakdown, line_table, market_lines, picks_for_fixture
+
+    base = {"threshold": PLAYABLE_THRESHOLD, "min_quota": PLAYABLE_MIN_QUOTA, "dynamic": bool(hist.dynamic)}
+    if not f.home_team_history or not f.away_team_history:
+        return {**base, "reason": "Squadre non collegate allo storico.", "stats": []}
+    picks = {(p.stat, p.side): p for p in picks_for_fixture(hist, f, books)}
+    stats = []
+    for stat, (_, label) in PLAYABLE_STATS.items():
+        b = breakdown(
+            hist, stat, division=f.league_code, day=f.match_date, home=f.home_team_history, away=f.away_team_history,
+            referee=f.referee,
+        )
+        if b is None:
+            stats.append({"stat": stat, "label": label, "breakdown": None, "markets": []})
+            continue
+        markets = []
+        for side, mean in (("total", b.total), ("home", b.home), ("away", b.away)):
+            quoted = market_lines(books, stat, side)
+            lines = sorted(quoted or _nearest_lines(mean, VALID_LINES[(stat, side)], DYNAMIC_LINES), key=lambda x: abs(x - mean))
+            shown = set(lines[:DYNAMIC_LINES])
+            pick = picks.get((stat, side))
+            if pick is not None:
+                shown.add(pick.line)
+            table = line_table(stat, side, mean, sorted(shown))
+            rows = []
+            for line in sorted(shown):
+                row: dict[str, Any] = {"line": line}
+                for direction in ("over", "under"):
+                    p, p_cal = table[(line, direction)]
+                    q = _quote(books, f"STAT:{stat}:{side}:{direction}:{line:.1f}")
+                    row[direction] = {
+                        "p_model": round(p, 4),
+                        "p_cal": round(p_cal, 4),
+                        "quota": q[0] if q else None,
+                        "bookmaker": _book(q[1]) if q else None,
+                    }
+                rows.append(row)
+            markets.append(
+                {
+                    "side": side,
+                    "expected": round(mean, 2),
+                    "lines": rows,
+                    "pick": None
+                    if pick is None
+                    else {
+                        "market_key": pick.market_key,
+                        "label": market_label(pick.market_key, f.home_team, f.away_team),
+                        "line": pick.line,
+                        "direction": pick.direction,
+                        "p_model": pick.p_model,
+                        "p_cal": pick.p_cal,
+                        "quota": pick.quota,
+                        "bookmaker": _book(pick.bookmaker_id),
+                        "valore": pick.valore,
+                    },
+                }
+            )
+        stats.append({"stat": stat, "label": label, "breakdown": b.as_dict(), "markets": markets})
+    return {**base, "reason": None, "stats": stats}
+
+
 def _combos_block(hist: History, f: CecchinoV4Fixture, goals: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Le 3 combo coerenti piu' probabili con quota equa tra 1,90 e 2,60 (docs/combo/COMBO_V1_RISULTATO.md)."""
     from app.services.cecchino_v5.combo import MAX_P, MIN_P, combo_dict, fixture_combos
@@ -222,6 +297,7 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
         },
         "specialists": [_stat_block(s, hist, f, goals, odds) for s in STAT_SPECIALISTS] + [_valore_block(f, goals, odds)],
         "specialist_labels": SPECIALIST_LABELS,
+        "dynamic": _dynamic_block(hist, f, odds),
         "combos": _combos_block(hist, f, goals),
         "plays": [
             {
@@ -238,7 +314,8 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
                 "clv": p.clv,
                 "result": p.result,
                 "profit_units": p.profit_units,
-                "combo": p.legs_json,
+                "combo": p.legs_json if p.specialist == COMBO_KEY else None,
+                "detail": p.legs_json if p.specialist != COMBO_KEY else None,
             }
             for p in plays
         ],
