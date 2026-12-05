@@ -345,6 +345,7 @@ class NormalizedOdds:
     bookmaker_name: str | None
     markets: dict[str, float] = field(default_factory=dict)
     unmapped_bets: list[str] = field(default_factory=list)
+    player_bets: list[dict[str, Any]] = field(default_factory=list)  # mercati giocatore com'erano (player_bets_of)
 
 
 _HALF_RE = re.compile(r"\b(first half|1st half|half time|halftime|second half|2nd half|ht)\b")
@@ -518,8 +519,125 @@ def normalize_odds_item(item: dict[str, Any], *, bookmaker_ids: set[int] | None 
         if bid is None or (bookmaker_ids is not None and bid not in bookmaker_ids):
             continue
         markets, unmapped = normalize_bets(bk.get("bets") or [])
-        out[bid] = NormalizedOdds(bookmaker_id=bid, bookmaker_name=bk.get("name"), markets=markets, unmapped_bets=unmapped)
+        out[bid] = NormalizedOdds(
+            bookmaker_id=bid, bookmaker_name=bk.get("name"), markets=markets, unmapped_bets=unmapped,
+            player_bets=player_bets_of(bk.get("bets") or []),
+        )
     return out
+
+
+# --- mercati giocatore (05/12/2026) ---------------------------------------------------------------------------------
+_PLAYER_BET_WORDS = ("player", "goalkeeper", "goal scorer", "goalscorer", "score or assist")
+_PLAYER_MARKETS = (  # ordine: il primo che compare nel nome del bet
+    ("shots on target", "sot"), ("shotontarget", "sot"), ("shots", "shots"), ("fouls committed", "fouls"),
+    ("fouls", "fouls"), ("saves", "saves"), ("score or assist", "goal_or_assist"), ("goal scorer", "goal"),
+    ("goalscorer", "goal"), ("assist", "assist"), ("card", "card"), ("tackles", "tackles"),
+)
+_P_OU_RE = re.compile(r"^(?P<name>.*?)\s*[-:]?\s*\b(?P<dir>over|under)\b\s*(?P<line>\d+(?:\.\d+)?)\s*$", re.IGNORECASE)
+_P_PLUS_RE = re.compile(r"^(?P<name>.*?)\s*[-:]?\s*(?P<n>\d+)\s*\+\s*$")
+_P_NUM_RE = re.compile(r"^(?P<name>.*?)\s+[-:]\s+(?P<n>\d+)\s*$")
+
+
+def is_player_bet(name: str) -> bool:
+    n = _clean_bet_name(name)
+    return any(w in n for w in _PLAYER_BET_WORDS) or n in ("anytime goal scorer",)
+
+
+def player_bets_of(bets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bet dei mercati giocatore com'erano: [{"bet": nome, "id": id, "values": [voce grezza, ...]}]."""
+    out = []
+    for bet in bets or []:
+        name = str(bet.get("name") or "")
+        if name and is_player_bet(name):
+            out.append({"bet": name, "id": bet.get("id"), "values": [dict(v) for v in bet.get("values") or [] if isinstance(v, dict)]})
+    return out
+
+
+def _player_market(bet_name: str) -> str:
+    n = _clean_bet_name(bet_name).replace(".", " ")
+    for word, market in _PLAYER_MARKETS:
+        if word in n:
+            return market
+    return "other"
+
+
+def parse_player_value(bet_name: str, val: dict[str, Any]) -> dict[str, Any] | None:
+    """Una voce di un bet giocatore -> {market, side, player_name, direction, line, odd}; None senza quota.
+
+    Forme lette: "Nome - Over 0.5", "Nome Over 1.5", "Nome - 2+", "Nome - 2", solo "Nome" (marcatore, o linea nel campo
+    `handicap`). Quello che non si capisce resta con direction/line vuoti: la voce grezza e' comunque in `bets_json`."""
+    odd = _float(val.get("odd"))
+    raw = str(val.get("value") or "").strip()
+    if odd is None or odd <= 1.0 or not raw:
+        return None
+    n = _clean_bet_name(bet_name)
+    side = "home" if n.startswith("home ") else "away" if n.startswith("away ") else None
+    name, direction, line = raw, None, None
+    m = _P_OU_RE.match(raw)
+    if m:
+        name, direction, line = m.group("name"), m.group("dir").lower(), float(m.group("line"))
+    else:
+        m = _P_PLUS_RE.match(raw) or _P_NUM_RE.match(raw)
+        if m:
+            name, direction, line = m.group("name"), "over", float(m.group("n")) - 0.5
+        else:
+            hc = _float(val.get("handicap"))
+            if hc is not None:
+                word = raw.lower()
+                direction = word if word in ("over", "under") else "over"
+                if word in ("over", "under"):
+                    name = ""  # il giocatore non e' nel valore: resta solo nella voce grezza
+                line = hc if abs(hc - round(hc)) > 1e-9 else (hc - 0.5 if direction == "over" else hc + 0.5)
+    name = name.strip(" -:")
+    return {"market": _player_market(bet_name), "bet": bet_name, "side": side, "player_name": name or None,
+            "direction": direction, "line": line, "odd": odd}
+
+
+_NAME_FOLD = str.maketrans({"ø": "o", "æ": "ae", "ß": "ss", "ł": "l", "đ": "d", "ı": "i", "œ": "oe", "þ": "th", "ð": "d"})
+
+
+def fold_name(name: str | None) -> str:
+    """"R. Højlund" -> "r hojlund": minuscole, senza accenti, punti e trattini."""
+    import unicodedata
+
+    text = str(name or "").lower().translate(_NAME_FOLD)
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    text = re.sub(r"[.\-'`’]", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def link_player_name(name: str | None, candidates: list[tuple[int, str, str]], side: str | None = None) -> tuple[int, str] | None:
+    """Nome del bookmaker -> (id giocatore, lato) tra i candidati (id, nome API-Football, lato); solo se unico.
+
+    Prima il nome uguale, poi cognome uguale con la stessa iniziale, poi il solo cognome se e' l'unico."""
+    target = fold_name(name)
+    if not target:
+        return None
+    pool = [c for c in candidates if side is None or c[2] == side]
+    folded = [(pid, fold_name(n), s) for pid, n, s in pool]
+    t_words = target.split()
+
+    def unique(found: list[tuple[int, str, str]]) -> tuple[int, str] | None:
+        ids = {(pid, s) for pid, _, s in found}
+        return next(iter(ids)) if len(ids) == 1 else None
+
+    exact = unique([c for c in folded if c[1] == target])
+    if exact:
+        return exact
+    surname = t_words[-1]
+    same_surname = [c for c in folded if c[1].split() and c[1].split()[-1] == surname]
+    with_initial = [c for c in same_surname if c[1].split()[0][:1] == t_words[0][:1]]
+    return unique(with_initial) or unique(same_surname)
+
+
+def player_lines_of(player_bets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    lines = []
+    for bet in player_bets or []:
+        for val in bet.get("values") or []:
+            parsed = parse_player_value(str(bet.get("bet") or ""), val)
+            if parsed is not None:
+                lines.append(parsed)
+    return lines
 
 
 def odds_item_fixture_id(item: dict[str, Any]) -> int | None:

@@ -248,3 +248,40 @@ def test_market_family():
     assert market_family("AH_AWAY:+0.5") == "AH"
     assert market_family("STAT:sot:away:over:6.5") == "STAT:sot"
     assert market_family("BTTS") is None
+
+
+# --- mercati giocatore (05/12/2026) ---------------------------------------------------------------------------------
+def test_player_bets_are_kept_raw_and_read():
+    from app.services.cecchino_v4.live.normalize import normalize_bets, parse_player_value, player_bets_of, player_lines_of
+
+    bets = [
+        {"id": 1, "name": "Match Winner", "values": [{"value": "Home", "odd": "2.00"}]},
+        {"id": 2, "name": "Home Player Shots On Target", "values": [{"value": "Rasmus Højlund - Over 1.5", "odd": "3.40"}]},
+        {"id": 3, "name": "Away Player Shots", "values": [{"value": "Nikola Krstović 2+", "odd": "1.90"}]},
+        {"id": 4, "name": "Anytime Goal Scorer", "values": [{"value": "Rasmus Højlund", "odd": "2.50"}]},
+        {"id": 5, "name": "Player Fouls Committed", "values": [{"value": "Over", "odd": "1.70", "handicap": "1"}]},
+    ]
+    markets, unmapped = normalize_bets(bets)
+    assert markets == {"HOME": 2.0} and "Home Player Shots On Target" in unmapped  # i mercati di squadra non cambiano
+    raw = player_bets_of(bets)
+    assert [b["bet"] for b in raw] == ["Home Player Shots On Target", "Away Player Shots", "Anytime Goal Scorer", "Player Fouls Committed"]
+    lines = player_lines_of(raw)
+    sot, shots, goal, fouls = lines
+    assert sot == {"market": "sot", "bet": "Home Player Shots On Target", "side": "home", "player_name": "Rasmus Højlund",
+                   "direction": "over", "line": 1.5, "odd": 3.4}
+    assert (shots["market"], shots["side"], shots["player_name"], shots["line"]) == ("shots", "away", "Nikola Krstović", 1.5)
+    assert (goal["market"], goal["player_name"], goal["direction"]) == ("goal", "Rasmus Højlund", None)
+    assert (fouls["market"], fouls["direction"], fouls["line"]) == ("fouls", "over", 0.5)
+    assert parse_player_value("Player Shots", {"value": "X", "odd": "1.00"}) is None
+
+
+def test_player_names_link_only_when_unique():
+    from app.services.cecchino_v4.live.normalize import fold_name, link_player_name
+
+    assert fold_name("R. Højlund") == "r hojlund"
+    cands = [(1, "R. Højlund", "home"), (2, "S. McTominay", "home"), (3, "N. Krstović", "away"), (4, "A. Krstović", "away")]
+    assert link_player_name("Rasmus Højlund", cands) == (1, "home")
+    assert link_player_name("Nikola Krstovic", cands, "away") == (3, "away")  # stessa iniziale
+    assert link_player_name("Marco Krstovic", cands) is None  # due Krstović, iniziale diversa: non si indovina
+    assert link_player_name("Scott McTominay", cands, "away") is None  # lato sbagliato
+    assert link_player_name("", cands) is None
