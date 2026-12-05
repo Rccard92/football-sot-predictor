@@ -317,6 +317,8 @@ def run_exam() -> dict[str, Any]:
             "other_thresholds": {f"{int(t * 100)}%": {k: v for k, v in playable_summary(picked[t]).items() if k != "bands"} for t in INFO_THRESHOLDS if t != THRESHOLD},
             "checks": checks,
             "reliable": all(checks.values()),
+            "r_team_total": [round(r[0], 2), round(r[1], 2)],
+            "calibration_bins": {s: {str(b): v for b, v in sorted(cells.items())} for s, cells in bins.items()},
         }
 
     # profitto sulle quote del mattino V4 (misura): storico fresco, modello vincitore, taratura dello sviluppo
