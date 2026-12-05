@@ -78,9 +78,12 @@ class PlayerModel:
         role_rate = ((rs if stat == "shots" else ro) / (rm / 90.0)) if rm > 0 else 0.0
         m, s, o = _before(self.stats.get(player), day)
         rate = role_rate if role_only else ((s if stat == "shots" else o) + K * role_rate) / (m / 90.0 + K)
+        return rate * self.expected_minutes(player, day) / 90.0
+
+    def expected_minutes(self, player: int, day: date) -> float:
+        """Minuti attesi da titolare: (minuti da titolare + 2 * 80) / (partite da titolare + 2)."""
         sm, sn, _ = _before(self.starts.get(player), day)
-        exp_min = (sm + EXPECTED_MIN_PRIOR[0] * EXPECTED_MIN_PRIOR[1]) / (sn + EXPECTED_MIN_PRIOR[1])
-        return rate * exp_min / 90.0
+        return (sm + EXPECTED_MIN_PRIOR[0] * EXPECTED_MIN_PRIOR[1]) / (sn + EXPECTED_MIN_PRIOR[1])
 
 
 def _logloss(p: float, y: bool) -> float:
