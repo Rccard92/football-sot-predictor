@@ -25,6 +25,7 @@ from app.services.cecchino_v5.constants import (
     HISTORY_DYNAMIC,
     HISTORY_WITH_V4,
     MIN_EDGE,
+    PLAYABLE_EXAM_HIT,
     PLAYABLE_MIN_QUOTA,
     PLAYABLE_STATS,
     PLAYABLE_THRESHOLD,
@@ -177,6 +178,11 @@ def _valore_block(f: CecchinoV4Fixture, goals: dict[str, Any] | None, books: dic
 DYNAMIC_LINES = 5  # linee vicine all'attesa mostrate per mercato, oltre alla giocabile
 
 
+def _exam_hit(stat: str) -> dict[str, Any] | None:
+    hit = PLAYABLE_EXAM_HIT.get(stat)
+    return {"plays": hit[0], "win_pct": hit[1]} if hit else None
+
+
 def _dynamic_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str, Any]:
     """Statistiche dinamiche: da dove viene l'attesa (campionato, forze delle squadre, arbitro) e linee giocabili.
 
@@ -196,7 +202,7 @@ def _dynamic_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str
             referee=f.referee,
         )
         if b is None:
-            stats.append({"stat": stat, "label": label, "breakdown": None, "markets": []})
+            stats.append({"stat": stat, "label": label, "breakdown": None, "markets": [], "exam_hit": _exam_hit(stat)})
             continue
         markets = []
         for side, mean in (("total", b.total), ("home", b.home), ("away", b.away)):
@@ -240,7 +246,7 @@ def _dynamic_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str
                     },
                 }
             )
-        stats.append({"stat": stat, "label": label, "breakdown": b.as_dict(), "markets": markets})
+        stats.append({"stat": stat, "label": label, "breakdown": b.as_dict(), "markets": markets, "exam_hit": _exam_hit(stat)})
     return {**base, "reason": None, "stats": stats}
 
 

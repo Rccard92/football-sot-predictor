@@ -2,7 +2,8 @@
 
 import { requestJson } from './api'
 
-export type V5Status = 'consigliata' | 'osservazione'
+/** giocabile (fase 2, 05/12/2026): linea che vince spesso, a prescindere dal margine sulla quota */
+export type V5Status = 'consigliata' | 'osservazione' | 'giocabile'
 
 export type EngineMeta = {
   engine: string
@@ -89,6 +90,17 @@ export type V5Play = {
   profit_units: number | null
   score: string | null
   combo?: V5Combo | null
+  /** giocabili: probabilita' del modello, bollino valore, lato e linea */
+  detail?: V5PlayableDetail | null
+}
+
+export type V5PlayableDetail = {
+  kind: 'giocabile'
+  p_model: number
+  valore: boolean
+  side: 'total' | 'home' | 'away'
+  line: number
+  direction: 'over' | 'under'
 }
 
 export type V5Day = {
@@ -168,6 +180,56 @@ export type V5FixturePlay = {
   result: string | null
   profit_units: number | null
   combo?: V5Combo | null
+  detail?: V5PlayableDetail | null
+}
+
+// --- Fase 2: statistiche dinamiche e linee giocabili ---
+
+export type V5LineSide = { p_model: number; p_cal: number; quota: number | null; bookmaker: string | null }
+
+export type V5DynamicPick = {
+  market_key: string
+  label: string
+  line: number
+  direction: 'over' | 'under'
+  p_model: number
+  p_cal: number
+  quota: number
+  bookmaker: string | null
+  valore: boolean
+}
+
+export type V5DynamicMarket = {
+  side: 'total' | 'home' | 'away'
+  expected: number
+  lines: { line: number; over: V5LineSide; under: V5LineSide }[]
+  pick: V5DynamicPick | null
+}
+
+export type V5TeamStrength = { attack: number; defence: number; matches: number }
+
+export type V5DynamicStat = {
+  stat: string
+  label: string
+  breakdown: {
+    stat: string
+    league: { home: number; away: number; matches: number }
+    home_team: V5TeamStrength
+    away_team: V5TeamStrength
+    referee_factor: number | null
+    expected: { home: number; away: number; total: number }
+  } | null
+  markets: V5DynamicMarket[]
+  /** esame 2025/26: giocabili scelte con le quote del mattino, % vinte */
+  exam_hit?: { plays: number; win_pct: number } | null
+}
+
+export type V5Dynamic = {
+  threshold: number
+  min_quota: number
+  dynamic: boolean
+  reason: string | null
+  stats: V5DynamicStat[]
 }
 
 export type V5FixtureView = {
@@ -189,6 +251,7 @@ export type V5FixtureView = {
   specialists?: V5SpecialistView[]
   specialist_labels?: Record<string, string>
   combos?: V5Combo[]
+  dynamic?: V5Dynamic
   plays?: V5FixturePlay[]
 }
 

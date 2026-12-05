@@ -58,3 +58,15 @@ Da `docs/v5/esami/STATISTICI_V2_RISULTATO.md`:
 - Nuovo specialista **Tiri totali** (`tiri`, statistica `shots`), in osservazione.
 - **Tutti gli specialisti statistici sono in osservazione**: nessuno ha passato l'esame v2, Tiri in porta compreso.
 - I Cartellini giocano solo la linea principale di ogni mercato.
+
+## Aggiornamento del 05/12/2026, pomeriggio (versione v5_live_v3_20261205)
+
+Da `docs/v5/esami/FASE2_FORZA_DINAMICA_RISULTATO.md`:
+
+- **Forza dinamica** delle squadre al posto della media delle ultime 30 partite, in tutti gli specialisti
+  statistici: le partite recenti pesano di più (dimezzamento ogni 12 partite per tiri e tiri in porta, ogni 24
+  per angoli e cartellini) e ogni partita è corretta per la forza dell'avversaria.
+- **Linee giocabili** (stato `giocabile`, osservazione): per ogni partita e mercato (tiri, tiri in porta, angoli,
+  cartellini × totale/casa/ospite) la linea più alta in quota con probabilità tarata ≥ 70% e quota ≥ 1,20, migliore
+  tra Bet365 e Betfair. Il margine sulla quota (probabilità × quota ≥ 1,03) è solo il bollino "anche valore", non
+  un filtro. Nessun massimo giornaliero. Specialisti `gioc_<statistica>_<tot|casa|osp>`.

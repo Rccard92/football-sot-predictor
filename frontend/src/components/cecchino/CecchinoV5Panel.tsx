@@ -3,6 +3,9 @@ import {
   fetchV5TodayFixture,
   type V5Candidate,
   type V5Combo,
+  type V5Dynamic,
+  type V5DynamicMarket,
+  type V5DynamicStat,
   type V5FixturePlay,
   type V5FixtureView,
   type V5SpecialistView,
@@ -35,10 +38,164 @@ function time(iso: string | null | undefined): string {
 }
 
 function StatusBadge({ status }: { status: V5Status }) {
+  if (status === 'giocabile') return <span className={todayBadgeActive}>giocabile · alta probabilità</span>
   return status === 'consigliata' ? (
     <span className={todayBadgeOk}>consigliato</span>
   ) : (
     <span className={todayBadgeMuted}>osservazione · non consigliato</span>
+  )
+}
+
+/** Scostamento dalla media del campionato: 1,18 -> "+18%". */
+function vsLeague(v: number): string {
+  const d = Math.round(100 * (v - 1))
+  return d === 0 ? 'in media' : `${d > 0 ? '+' : ''}${d}%`
+}
+
+function Strength({ name, team }: { name: string; team: { attack: number; defence: number; matches: number } }) {
+  return (
+    <div>
+      <span className="font-medium text-slate-800">{name}</span>{' '}
+      <span className={LABEL}>
+        produce {vsLeague(team.attack)} · concede {vsLeague(team.defence)} ({team.matches} partite)
+      </span>
+    </div>
+  )
+}
+
+function PickRow({ m, stat }: { m: V5DynamicMarket; stat: string }) {
+  const p = m.pick
+  return (
+    <li className="text-sm">
+      <div className="flex flex-wrap items-center gap-x-2">
+        <span className="w-14 shrink-0 text-[13px] text-slate-500">{SIDE_LABEL[m.side]}</span>
+        {p ? (
+          <>
+            <span className="font-medium text-slate-900">{p.label}</span>
+            {p.valore ? <span className={todayBadgeOk}>anche valore</span> : null}
+          </>
+        ) : (
+          <span className="text-slate-500">nessuna linea giocabile</span>
+        )}
+      </div>
+      {p ? (
+        <div className={`${LABEL} pl-16`}>
+          probabilità {pct(p.p_cal)} · quota <b className="tabular-nums text-slate-800">{num(p.quota)}</b> {p.bookmaker} · stima
+          Cecchino {num(1 / p.p_cal)} · attesi {num(m.expected, 1)} {stat.toLowerCase()}
+        </div>
+      ) : (
+        <div className={`${LABEL} pl-16`}>attesi {num(m.expected, 1)}</div>
+      )}
+    </li>
+  )
+}
+
+function LinesTable({ markets }: { markets: V5DynamicMarket[] }) {
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer text-[13px] text-slate-500">Tutte le linee</summary>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[300px] text-sm">
+          <thead>
+            <tr className={`${LABEL} border-b border-slate-200`}>
+              <th className="px-2 py-1 text-left font-medium">Linea</th>
+              <th className="px-2 py-1 text-right font-medium">Over</th>
+              <th className="px-2 py-1 text-right font-medium">Quota</th>
+              <th className="px-2 py-1 text-right font-medium">Under</th>
+              <th className="px-2 py-1 text-right font-medium">Quota</th>
+            </tr>
+          </thead>
+          <tbody>
+            {markets.flatMap((m) =>
+              m.lines.map((l) => {
+                const picked = (d: 'over' | 'under') => m.pick?.line === l.line && m.pick?.direction === d
+                const cell = (d: 'over' | 'under') => (picked(d) ? 'font-semibold text-slate-900' : '')
+                return (
+                  <tr key={`${m.side}-${l.line}`} className="border-b border-slate-100 last:border-0">
+                    <td className="px-2 py-1 text-slate-700">
+                      {SIDE_LABEL[m.side]} {num(l.line, 1)}
+                    </td>
+                    <td className={`px-2 py-1 text-right tabular-nums ${cell('over')}`}>{pct(l.over.p_cal)}</td>
+                    <td className={`px-2 py-1 text-right tabular-nums text-slate-500 ${cell('over')}`}>{num(l.over.quota)}</td>
+                    <td className={`px-2 py-1 text-right tabular-nums ${cell('under')}`}>{pct(l.under.p_cal)}</td>
+                    <td className={`px-2 py-1 text-right tabular-nums text-slate-500 ${cell('under')}`}>{num(l.under.quota)}</td>
+                  </tr>
+                )
+              }),
+            )}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  )
+}
+
+function DynamicStat({ s, home, away }: { s: V5DynamicStat; home: string; away: string }) {
+  const b = s.breakdown
+  return (
+    <div className="border-t border-slate-100 pt-3 first:border-0 first:pt-0">
+      <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
+        <h4 className="text-sm font-semibold text-slate-900">{s.label}</h4>
+        {b ? (
+          <span className={LABEL}>
+            attesi <b className="tabular-nums text-slate-800">{num(b.expected.total, 1)}</b> · {home} {num(b.expected.home, 1)} · {away}{' '}
+            {num(b.expected.away, 1)}
+          </span>
+        ) : null}
+      </div>
+      {!b ? (
+        <p className="text-sm text-slate-500">Storico del campionato insufficiente.</p>
+      ) : (
+        <>
+          <div className="mb-2 space-y-0.5 text-sm">
+            <div className={LABEL}>
+              Media del campionato: casa {num(b.league.home, 1)} · ospite {num(b.league.away, 1)} ({b.league.matches} partite)
+              {b.referee_factor != null ? ` · arbitro ${vsLeague(b.referee_factor)}` : ''}
+            </div>
+            <Strength name={home} team={b.home_team} />
+            <Strength name={away} team={b.away_team} />
+          </div>
+          <ul className="space-y-1.5">
+            {s.markets.map((m) => (
+              <PickRow key={m.side} m={m} stat={s.label} />
+            ))}
+          </ul>
+          {s.exam_hit ? (
+            <p className={`${LABEL} mt-1.5`}>
+              Esame 2025/26: le giocabili di questa statistica hanno vinto il{' '}
+              <b className="text-slate-800">{num(s.exam_hit.win_pct, 0)}%</b> ({s.exam_hit.plays} giocate).
+            </p>
+          ) : null}
+          {s.markets.some((m) => m.lines.length) ? <LinesTable markets={s.markets} /> : null}
+        </>
+      )}
+    </div>
+  )
+}
+
+function DynamicBlock({ d, home, away }: { d: V5Dynamic; home: string; away: string }) {
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className={todaySectionTitle}>Statistiche dinamiche e linee giocabili</h3>
+        <span className={todayBadgeActive}>giocabile · alta probabilità</span>
+      </div>
+      <p className={`${todaySectionSubtitle} mb-3 mt-1`}>
+        La forza di ogni squadra si aggiorna dopo ogni partita: contano di più le ultime e chi le ha giocate contro (tiri contro
+        una difesa forte valgono di più). Per ogni mercato la giocabile è la linea con la quota più alta tra quelle con probabilità
+        di almeno il {pct(d.threshold)} (quota da {num(d.min_quota)}), anche se la quota è pari alla stima del Cecchino.
+        «Anche valore» quando la quota paga più della stima.
+      </p>
+      {d.reason ? (
+        <p className="text-sm text-slate-500">{d.reason}</p>
+      ) : (
+        <div className="space-y-3">
+          {d.stats.map((s) => (
+            <DynamicStat key={s.stat} s={s} home={home} away={away} />
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -246,6 +403,7 @@ function SealedPlays({ plays, labels }: { plays: V5FixturePlay[]; labels: Record
                     ? ' · chiusura mancante'
                     : ''}
                 {p.combo ? ` · quota minima ${num(p.combo.min_quota)}` : ''}
+                {p.detail?.kind === 'giocabile' && p.detail.valore ? ' · anche valore' : ''}
               </div>
             </li>
           ))}
@@ -279,8 +437,8 @@ export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) 
       <section className={`${todayCard} ${todayCardPadding}`}>
         <h3 className={todaySectionTitle}>Cecchino V5 · specialisti</h3>
         <p className={`${todaySectionSubtitle} mt-1`}>
-          Ogni specialista stima quanti tiri in porta, angoli e cartellini aspettarsi (media del campionato, forza delle squadre
-          nelle ultime 30 partite, gol attesi della V4, arbitro per i cartellini) e da lì la probabilità di ogni linea, senza
+          Ogni specialista stima quanti tiri in porta, angoli e cartellini aspettarsi (media del campionato, forza dinamica delle squadre
+          aggiornata dopo ogni partita, gol attesi della V4, arbitro per i cartellini) e da lì la probabilità di ogni linea, senza
           quote. Solo alla fine guarda la quota migliore tra Bet365 e Betfair: si gioca se probabilità prudente × quota ≥{' '}
           {num(rules.min_edge)}, quota tra {num(rules.stat_quota[0])} e {num(rules.stat_quota[1])}.
         </p>
@@ -290,6 +448,10 @@ export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) 
           {data.fixture?.referee ? ` · Arbitro: ${data.fixture.referee}` : ''}
         </p>
       </section>
+
+      {data.dynamic ? (
+        <DynamicBlock d={data.dynamic} home={data.fixture?.home_team ?? 'Casa'} away={data.fixture?.away_team ?? 'Ospite'} />
+      ) : null}
 
       <SealedPlays plays={data.plays ?? []} labels={labels} />
 
