@@ -103,3 +103,11 @@ def get_squad_exam_v2(start: bool = Query(default=False)) -> JSONResponse:
     from app.services.cecchino_v5.squad_exam_v2 import exam_state
 
     return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
+
+
+@router.get("/v5/stat-v2-exam")
+def get_stat_v2_exam(start: bool = Query(default=False)) -> JSONResponse:
+    """Esame specialisti statistici v2 (docs/v5/esami/STATISTICI_V2_PREREGISTRAZIONE.md): `start=true` lo avvia in sottofondo."""
+    from app.services.cecchino_v5.stat_v2_exam import exam_state
+
+    return JSONResponse(content=jsonable_encoder(exam_state(start=start)))

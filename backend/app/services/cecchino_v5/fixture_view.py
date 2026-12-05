@@ -21,6 +21,7 @@ from app.models.cecchino_v4 import CecchinoV4Fixture, CecchinoV4Prediction
 from app.models.cecchino_v5 import CecchinoV5Play
 from app.services.cecchino_v4.selection.labels import market_label
 from app.services.cecchino_v5.constants import (
+    HISTORY_WITH_V4,
     MIN_EDGE,
     SPECIALIST_LABELS,
     STAT_MAX_QUOTA,
@@ -62,7 +63,7 @@ def cached_history(db: Session) -> History:
     with _history_lock:
         if _history is not None and time.time() - _history[0] < HISTORY_TTL_SECONDS:
             return _history[1]
-        hist = load_history(db)
+        hist = load_history(db, with_v4=HISTORY_WITH_V4)
         _history = (time.time(), hist)
         return hist
 

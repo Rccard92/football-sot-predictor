@@ -27,6 +27,8 @@ class StatSpecialist:
     delta: float  # peso del fattore arbitro (solo cartellini)
     r_team: float  # dispersione binomiale negativa per squadra
     r_total: float  # dispersione per il totale
+    # solo la linea principale di ogni mercato (quote over/under piu' vicine), regola R1 di STATISTICI_V2
+    main_line_only: bool = False
 
 
 # Parametri scelti sulle stagioni di sviluppo (docs/v5/esami/STATISTICI_V1_RISULTATO.md).
@@ -36,6 +38,9 @@ STAT_SPECIALISTS: tuple[StatSpecialist, ...] = (
     StatSpecialist("cartellini", "Cartellini", "cards", STATUS_OBSERVATION, 20.0, 0.0, 0.5, 22.76, 16.13),
 )
 STAT_SPECIALIST_BY_KEY = {s.key: s for s in STAT_SPECIALISTS}
+
+# Storico con le partite V4 finite oltre al Lab (docs/v5/esami/STATISTICI_V2_PREREGISTRAZIONE.md, punto 4).
+HISTORY_WITH_V4 = False
 
 VALORE_KEY = "valore"
 VALORE_LABEL = "Valore"
@@ -64,6 +69,9 @@ VALID_LINES: dict[tuple[str, str], tuple[float, float]] = {
     ("cards", "total"): (1.5, 8.5),
     ("cards", "home"): (0.5, 4.5),
     ("cards", "away"): (0.5, 4.5),
+    ("shots", "total"): (18.5, 36.5),
+    ("shots", "home"): (6.5, 20.5),
+    ("shots", "away"): (6.5, 20.5),
 }
 
 # Valore v1 (osservazione): fascia di quota, massimo giornaliero.
