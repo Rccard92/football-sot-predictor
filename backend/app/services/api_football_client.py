@@ -424,6 +424,12 @@ class ApiFootballClient:
         first = items[0]
         return first if isinstance(first, dict) else None
 
+    def get_fixtures_by_ids(self, api_fixture_ids: list[int]) -> list[dict[str, Any]]:
+        """GET /fixtures?ids=a-b-c (al massimo 20) — partite complete: eventi, formazioni, statistiche, giocatori."""
+        ids = "-".join(str(int(i)) for i in list(api_fixture_ids)[:20])
+        body = self.get("fixtures", {"ids": ids})
+        return list(body.get("response") or [])
+
     def get_fixture_statistics(self, fixture_id: int) -> list[dict[str, Any]]:
         body = self.get("fixtures/statistics", {"fixture": fixture_id})
         return list(body.get("response") or [])

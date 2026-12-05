@@ -138,6 +138,10 @@ class V4ApiClient:
     def fixture_by_id(self, api_fixture_id: int) -> dict[str, Any] | None:
         return self._call(self._inner.get_fixture_by_id, int(api_fixture_id), fixture_id=api_fixture_id)
 
+    def fixtures_by_ids(self, api_fixture_ids: list[int]) -> list[dict[str, Any]]:
+        """GET /fixtures?ids= (al massimo 20 partite) — per ciascuna tutto: eventi, formazioni, statistiche, giocatori."""
+        return list(self._call(self._inner.get_fixtures_by_ids, [int(i) for i in api_fixture_ids]))
+
     def fixture_statistics(self, api_fixture_id: int) -> list[dict[str, Any]]:
         return list(self._call(self._inner.get_fixture_statistics, int(api_fixture_id), fixture_id=api_fixture_id))
 
