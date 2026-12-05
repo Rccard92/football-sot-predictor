@@ -178,7 +178,7 @@ def _logloss(p: float, y: bool) -> float:
     return -math.log(p if y else 1.0 - p)
 
 
-def build_samples(model: PlayerModel, share: ShareModel, hist: Any) -> list[dict[str, Any]]:
+def build_samples(model: PlayerModel, share: ShareModel, hist: Any, date_from: date = TUNE_FROM, date_to: date = TEST_TO) -> list[dict[str, Any]]:
     from app.services.cecchino_v5.playable import breakdown
 
     out: list[dict[str, Any]] = []
@@ -186,7 +186,7 @@ def build_samples(model: PlayerModel, share: ShareModel, hist: Any) -> list[dict
     ratio_cache: dict[tuple[int, int, str], float | None] = {}
     for fid, f in share.fixtures.items():
         day = f.match_date
-        if day < TUNE_FROM or day > TEST_TO:
+        if day < date_from or day > date_to:
             continue
         exp = {}
         for stat in STATS:
@@ -211,7 +211,7 @@ def build_samples(model: PlayerModel, share: ShareModel, hist: Any) -> list[dict
                 if pos == "G" or model.prior_minutes(pid, day) < MIN_PRIOR_MINUTES:
                     continue
                 row = share.rows.get((fid, pid))
-                s = {"fid": fid, "team": team, "side": side, "part": "tune" if day < TEST_FROM else "test",
+                s = {"fid": fid, "team": team, "player": pid, "side": side, "part": "tune" if day < TEST_FROM else "test",
                      "y_shots": float(row.shots_total or 0), "y_sot": float(row.shots_on or 0)}
                 for stat in STATS:
                     dyn = hist.dynamic.get(stat)
