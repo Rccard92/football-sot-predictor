@@ -793,7 +793,10 @@ class _HistoryBudget(Exception):
 # V5 fase 2 (05/12/2026): le righe giocatore scaricate prima non hanno tiri, falli e cartellini. Si richiama
 # /fixtures/players (1 chiamata a partita) dalla stagione in corso indietro e si completano le righe esistenti,
 # senza cancellarne nessuna.
-PLAYER_STATS_SEASONS = ("2026/2027", "2025/2026", "2024/2025")
+# 05/12/2026: per ora solo la stagione in corso (decisione dell'utente); le stagioni passate si riprendono dopo.
+PLAYER_STATS_SEASONS = ("2026/2027",)
+# Il giro sulle stagioni passate (partite, assenze, giocatori) e' fermo finche' non si riattiva (params past_seasons=true).
+HISTORY_PAST_SEASONS_ENABLED = False
 PLAYER_STAT_FIELDS = ("shots_total", "shots_on", "fouls_committed", "fouls_drawn", "yellow", "red", "passes_key", "dribbles_success")
 # 05/12/2026: nelle partite 2026/27 salvate dal post partita quasi tutti risultavano titolari (39,5 a partita: la
 # risposta subito dopo la fine segna "substitute": false anche per la panchina). Si riscrivono anche minuti, voto,
@@ -902,7 +905,8 @@ def job_history_players(ctx: JobContext) -> dict[str, Any]:
     try:
         _fill_season_start(ctx, spend, counts)  # partite di agosto e settembre 2026, mai caricate in V4
         _backfill_player_stats(ctx, spend, counts)  # prima la V5 fase 2: stagione in corso, poi indietro
-        for season in HISTORY_SEASONS:
+        past = bool(ctx.params.get("past_seasons", HISTORY_PAST_SEASONS_ENABLED))
+        for season in (HISTORY_SEASONS if past else ()):
             label = f"{season}/{season + 1}"
             for lg in LEAGUES:
                 finals = ctx.db.scalar(
