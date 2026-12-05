@@ -457,7 +457,15 @@ def _place_players(db: Session, fixtures, hist: History, taken, report: V5Report
     con bookmaker -1 (si misura quanto vincono, non il profitto)."""
     from app.services.cecchino_v4.live.normalize import LINEUPS_OFFICIAL
     from app.services.cecchino_v5.playable import breakdown
-    from app.services.cecchino_v5.players_live import BET365_ID, M1_MARKETS, bet365_player_odds, engine_lines, load_engine
+    from app.services.cecchino_v5.players_live import (
+        ALL_GROUPS,
+        BET365_ID,
+        M1_MARKETS,
+        bet365_player_odds,
+        engine_lines,
+        extra_lines,
+        load_engine,
+    )
 
     prefixes = tuple(m["prefix"] for m in M1_MARKETS.values())
     done = {fid for key, fid in taken if key.startswith(prefixes)}
@@ -465,7 +473,7 @@ def _place_players(db: Session, fixtures, hist: History, taken, report: V5Report
     if not todo:
         return
     try:
-        model, share = load_engine(db)
+        engine = load_engine(db)
     except Exception as exc:  # noqa: BLE001 - senza giocatori resta tutto il resto
         logger.exception("giocatori V5 non caricati")
         report.errors.append(f"giocatori: {exc.__class__.__name__}: {exc}"[:300])
@@ -482,25 +490,32 @@ def _place_players(db: Session, fixtures, hist: History, taken, report: V5Report
             return None if b is None else float(getattr(b, side))
 
         try:
-            lines = engine_lines(model, share, f, expect)
+            lines = engine_lines(engine.model, engine.share, f, expect)
             odds, odds_at = bet365_player_odds(db, f.id)
         except Exception as exc:  # noqa: BLE001 - una partita sbagliata non ferma la lista
             report.errors.append(f"giocatori {f.id}: {exc.__class__.__name__}: {exc}"[:300])
             continue
+        try:  # scala tiri, falli, parate: un errore qui non toglie le linee M1
+            lines += extra_lines(engine, f, expect)
+        except Exception as exc:  # noqa: BLE001
+            report.errors.append(f"giocatori extra {f.id}: {exc.__class__.__name__}: {exc}"[:300])
         counters: dict[str, int] = {}
         for x in lines:
-            spec = M1_MARKETS[x["stat"]]
-            counters[x["stat"]] = counters.get(x["stat"], 0) + 1
-            key = f"{spec['prefix']}{counters[x['stat']]}"
-            bet365 = odds.get((x["stat"], spec["k"] - 0.5, x["player_api_id"]))
+            spec = ALL_GROUPS[x["group"]]
+            counters[x["group"]] = counters.get(x["group"], 0) + 1
+            key = f"{spec['prefix']}{counters[x['group']]}"
+            bet365 = odds.get((x["stat"], x["k"] - 0.5, x["player_api_id"]))
             x["bet365"] = bet365
+            for step in x.get("ladder") or []:
+                step["bet365"] = odds.get((step["stat"], step["k"] - 0.5, x["player_api_id"]))
             if bet365 is not None and bet365 > 1.0:
                 c = Candidate(f, x["market_key"], x["expected"], x["probability"], x["probability"], bet365, BET365_ID, odds_at)
             else:
                 c = Candidate(f, x["market_key"], x["expected"], x["probability"], x["probability"], x["min_quota"], -1, None)
-            _insert(db, key, STATUS_OBSERVATION, c, now, {"kind": "giocatore", "model": "M1", **x}, label=f"{x['label']} ({x['team']})")
+            model_name = {"prob_m1b": "M1b", "prob_f1falli": "F1", "prob_p1parate": "P1"}.get(x["group"], "M1")
+            _insert(db, key, STATUS_OBSERVATION, c, now, {"kind": "giocatore", "model": model_name, **x}, label=f"{x['label']} ({x['team']})")
             taken.add((key, f.id))
-            report.created[spec["group"]] = report.created.get(spec["group"], 0) + 1
+            report.created[x["group"]] = report.created.get(x["group"], 0) + 1
 
 
 def _place_combo_gioc(db: Session, fixtures, odds, hist: History, taken, now: datetime) -> int:
@@ -707,7 +722,7 @@ def settle_plays(db: Session, *, now: datetime | None = None) -> int:
                         CecchinoV4PlayerMinutes.fixture_id == f.id, CecchinoV4PlayerMinutes.player_api_id == player[2]
                     )
                 ).scalars().first()
-                outcome = settle_player(row, player[0], player[1])
+                outcome = settle_player(row, player[0], player[1], f)
         elif _finished(f):
             result = {"ft_home": f.ft_home, "ft_away": f.ft_away, "ht_home": f.ht_home, "ht_away": f.ht_away}
             outcome = settle(play.market_key, result, f.stats_json)

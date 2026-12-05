@@ -307,3 +307,7 @@ SPECIALIST_LABELS.update({f"prob_gioc_{i}": "Giocatore, almeno 1 tiro (linea pro
 # esame M1 (05/12/2026 sera): motore giocatori, almeno 1 tiro (prob_m1tiri_1 ... 8) e almeno 1 tiro in porta (prob_m1porta_1 ... 4)
 SPECIALIST_LABELS.update({f"prob_m1tiri_{i}": "Giocatore, almeno 1 tiro (motore M1)" for i in range(1, 9)})
 SPECIALIST_LABELS.update({f"prob_m1porta_{i}": "Giocatore, almeno 1 tiro in porta (motore M1)" for i in range(1, 5)})
+# esami M1b, F1, P1 (05/12/2026 notte): scala tiri (prob_m1b_1 ... 6), falli (prob_f1falli_1 ... 4), parate (prob_p1parate_1 ... 2)
+SPECIALIST_LABELS.update({f"prob_m1b_{i}": "Giocatore, scala tiri (M1b)" for i in range(1, 7)})
+SPECIALIST_LABELS.update({f"prob_f1falli_{i}": "Giocatore, almeno 1 fallo (F1)" for i in range(1, 5)})
+SPECIALIST_LABELS.update({f"prob_p1parate_{i}": "Portiere, parate (P1)" for i in range(1, 3)})
