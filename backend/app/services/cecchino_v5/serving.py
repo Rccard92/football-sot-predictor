@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.services.audit.models_compare import load_plays, summarize
 from app.services.cecchino.cecchino_bet_builder_results import roi_stats
-from app.services.cecchino_v5.players_live import M1_MARKETS, PLAYER_GROUP_KEY, PLAYER_LABEL
+from app.services.cecchino_v5.players_live import EXTRA_MARKETS, M1_MARKETS, PLAYER_GROUP_KEY, PLAYER_LABEL
 from app.services.cecchino_v5.constants import (
     COMBO_GIOC_KEY,
     COMBO_GIOC_LABEL,
@@ -207,6 +207,8 @@ def v5_day(db: Session, day: date) -> dict[str, Any]:
         for stat in PROB_STATS
     ] + [{"key": PLAYER_GROUP_KEY, "label": PLAYER_LABEL, "status": "osservazione"}] + [
         {"key": m["group"], "label": m["label"], "status": "osservazione"} for m in M1_MARKETS.values()
+    ] + [
+        {"key": g, "label": m["label"], "status": "osservazione"} for g, m in EXTRA_MARKETS.items()
     ]
     out = []
     for s in specialists:

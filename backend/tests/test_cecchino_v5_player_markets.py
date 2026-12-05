@@ -80,3 +80,35 @@ def test_foul_share_and_save_ratio():
     ratio = SaveRatio(fixtures)
     assert ratio.ratio("I1", date(2026, 8, 12)) is None  # meno di 50 tiri in porta
     assert abs(ratio.ratio("I1", day) - 0.75) < 1e-9
+
+
+def test_live_fouls_and_saves_lines_and_settlement():
+    from app.services.cecchino_v5.player_engine import ShareModel
+    from app.services.cecchino_v5.player_exam import PlayerModel
+    from app.services.cecchino_v5.players_live import EXTRA_MARKETS, extra_lines, settle_player
+
+    fixtures, rows = _league()
+    engine = SimpleNamespace(model=PlayerModel(rows, fixtures), share=ShareModel(rows, fixtures), fouls_share=FoulShare(rows, fixtures),
+                             fouls_idx=TeamStat(fixtures, "fouls"), save_ratio=SaveRatio(fixtures))
+
+    def lineup(team: str):
+        return {"starters": [{"id": ord(team) * 100 + j, "pos": "G" if j == 0 else "M", "name": f"{team}{j}"} for j in range(11)]}
+
+    f = SimpleNamespace(match_date=date(2026, 12, 1), league_code="I1", referee="Mario Rossi", home_team_api_id=ord("A"),
+                        away_team_api_id=ord("B"), home_team="A", away_team="B", home_team_history=None, away_team_history=None,
+                        lineups_json={"home": lineup("A"), "away": lineup("B")})
+    lines = extra_lines(engine, f, lambda stat, side: 4.0)
+    fouls = [x for x in lines if x["group"] == "prob_f1falli"]
+    saves = [x for x in lines if x["group"] == "prob_p1parate"]
+    assert fouls and fouls[0]["name"] == "A9" and fouls[0]["market_key"] == f"PLAYER:fouls:1:{ord('A') * 100 + 9}"
+    assert len(fouls) <= EXTRA_MARKETS["prob_f1falli"]["max"] and all(x["probability"] >= 0.60 for x in lines)
+    assert {x["name"] for x in saves} <= {"A0", "B0"} and all(x["stat"] == "saves" and x["k"] in (2, 3) for x in saves)
+    assert fouls[0]["what"] == "almeno 1 fallo"
+    f.lineups_json = {"home": lineup("A"), "away": {"starters": lineup("B")["starters"][:9]}}
+    assert extra_lines(engine, f, lambda stat, side: 4.0) == []
+    gk = SimpleNamespace(minutes=90, team_api_id=7, fouls_committed=0)
+    fx = SimpleNamespace(home_team_api_id=7, stats_json={"home": {"saves": 3}, "away": {"saves": 1}})
+    assert settle_player(gk, "saves", 3, fx) == "vinta"
+    assert settle_player(gk, "saves", 4, fx) == "persa"
+    assert settle_player(gk, "saves", 2, SimpleNamespace(home_team_api_id=7, stats_json=None)) is None
+    assert settle_player(SimpleNamespace(minutes=60, fouls_committed=2), "fouls", 2) == "vinta"

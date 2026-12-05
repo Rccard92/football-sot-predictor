@@ -10,6 +10,7 @@ import {
   type V5FixtureView,
   type V5SpecialistView,
   type V5Status,
+  type V5LadderStep,
   type V5PlayerLine,
   type V5ProbableLine,
   type V5Verdict,
@@ -447,18 +448,51 @@ function ProbableLines({ lines, withTitle }: { lines: V5ProbableLine[]; withTitl
 
 /** Titolari dalla formazione ufficiale (motore M1, esame passato il 05/12/2026): almeno 1 tiro e almeno 1 tiro in
  * porta, con la quota minima e, per i tiri, la quota Bet365 quando c'e'. */
+type PlayerGroup = 'shots' | 'sot' | 'ladder' | 'fouls' | 'saves'
+
+const PLAYER_GROUPS: { group: PlayerGroup; title: string }[] = [
+  { group: 'ladder', title: 'Giocatori: scala tiri (in prova)' },
+  { group: 'shots', title: 'Giocatori: almeno 1 tiro' },
+  { group: 'sot', title: 'Giocatori: almeno 1 tiro in porta' },
+  { group: 'fouls', title: 'Giocatori: almeno 1 fallo' },
+  { group: 'saves', title: 'Portieri: parate' },
+]
+
+/** Gradini della scala tiri: "3+ 62% · min 1,69 · Bet365 2,00" (verde se Bet365 paga almeno la minima). */
+function LadderSteps({ steps }: { steps: V5LadderStep[] }) {
+  return (
+    <div className="mt-1 flex flex-wrap gap-1.5">
+      {steps.map((s) => {
+        const above = s.bet365 != null && s.bet365 >= s.min_quota
+        return (
+          <span
+            key={`${s.stat}-${s.k}`}
+            className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[13px] tabular-nums text-slate-700"
+          >
+            <b className="text-slate-900">
+              {s.k}+{s.stat === 'sot' ? ' in porta' : ''}
+            </b>{' '}
+            {pct(s.probability)} · min {num(s.min_quota)}
+            {s.bet365 != null ? (
+              <>
+                {' · '}Bet365 <b className={above ? 'text-emerald-700' : 'text-slate-800'}>{num(s.bet365)}</b>
+              </>
+            ) : null}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
 function PlayerLines({ players }: { players: V5PlayerLine[] }) {
-  const groups: { stat: 'shots' | 'sot'; title: string }[] = [
-    { stat: 'shots', title: 'Giocatori: almeno 1 tiro' },
-    { stat: 'sot', title: 'Giocatori: almeno 1 tiro in porta' },
-  ]
   return (
     <>
-      {groups.map((g) => {
-        const rows = players.filter((x) => (x.stat ?? 'shots') === g.stat)
+      {PLAYER_GROUPS.map((g) => {
+        const rows = players.filter((x) => (x.group ?? x.stat ?? 'shots') === g.group)
         if (!rows.length) return null
         return (
-          <div key={g.stat} className="mt-4" data-testid={`v5-players-${g.stat}`}>
+          <div key={g.group} className="mt-4" data-testid={`v5-players-${g.group}`}>
             <div className="mb-1 text-[13px] font-medium uppercase tracking-wide text-slate-500">{g.title}</div>
             <ul className="divide-y divide-slate-100">
               {rows.map((x) => {
@@ -466,7 +500,10 @@ function PlayerLines({ players }: { players: V5PlayerLine[] }) {
                 return (
                   <li key={x.label} className="flex items-center gap-3 py-2.5 last:pb-0">
                     <div className="min-w-0 flex-1">
-                      <div className="text-[15px] font-semibold leading-snug text-slate-900">{x.name}</div>
+                      <div className="text-[15px] font-semibold leading-snug text-slate-900">
+                        {x.name}
+                        {x.what && g.group !== 'fouls' ? <span className="font-normal text-slate-600"> {x.what}</span> : null}
+                      </div>
                       <div className={LABEL}>
                         {x.team ? <>{x.team} · </> : null}probabilità <b className="text-slate-800">{pct(x.probability)}</b>
                         {x.bet365 != null ? (
@@ -478,6 +515,7 @@ function PlayerLines({ players }: { players: V5PlayerLine[] }) {
                         {x.result === 'vinta' ? <> · <span className="font-medium text-emerald-700">vinta</span></> : null}
                         {x.result === 'persa' ? <> · <span className="font-medium text-rose-700">persa</span></> : null}
                       </div>
+                      {g.group === 'ladder' && x.ladder?.length ? <LadderSteps steps={x.ladder} /> : null}
                     </div>
                     <div className="shrink-0 text-right">
                       <div className="text-xl font-semibold tabular-nums text-slate-900">≥ {num(x.min_quota)}</div>

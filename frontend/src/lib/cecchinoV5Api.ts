@@ -271,15 +271,29 @@ export type V5ProbableLine = {
 }
 
 /** Giocatore titolare, almeno 1 tiro o tiro in porta (motore M1; prima del 05/12 sera C2): solo con la formazione ufficiale. */
+export type V5LadderStep = {
+  stat: 'shots' | 'sot'
+  k: number
+  probability: number
+  min_quota: number
+  bet365?: number | null
+}
+
 export type V5PlayerLine = {
   name: string
   team: string | null
   label: string
-  stat?: 'shots' | 'sot'
+  stat?: 'shots' | 'sot' | 'fouls' | 'saves'
+  /** blocco della scheda: tiri 1+ e tiri in porta 1+ (M1), scala tiri (M1b), falli (F1), parate (P1) */
+  group?: 'shots' | 'sot' | 'ladder' | 'fouls' | 'saves'
+  /** linea sigillata, es. "almeno 3 parate" */
+  what?: string | null
   probability: number
   min_quota: number
-  /** quota Bet365 sigillata, quando c'era (solo tiri) */
+  /** quota Bet365 sigillata, quando c'era */
   bet365?: number | null
+  /** scala tiri M1b: i gradini con probabilita' >= 35% */
+  ladder?: V5LadderStep[] | null
   result: string | null
 }
 

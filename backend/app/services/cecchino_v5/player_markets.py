@@ -44,8 +44,11 @@ M1B_MARKETS: dict[str, tuple[str, int, float]] = {  # mercato -> (statistica, al
 }
 FORWARD_FROM = date(2026, 12, 6)
 FORWARD_PLAY_FROM = 0.40
-# parametri congelati (a, b) della taratura p' = sigma(a + b logit p): vuoti finche' la stima non e' scritta qui
-M1B_PARAMS: dict[str, tuple[float, float]] = {}
+# parametri congelati (a, b) della taratura p' = sigma(a + b logit p)
+M1B_PARAMS: dict[str, tuple[float, float]] = {  # stimati il 05/12/2026 (esame v5_m1b_f1_p1_20261205), congelati
+    "shots_2": (0.15775, 0.93938), "shots_3": (0.30105, 1.09903), "shots_4": (0.1513, 1.10157), "shots_5": (-0.11999, 1.10609),
+    "sot_2": (-0.2887, 0.90872),
+}
 
 # --- F1 / P1 -------------------------------------------------------------------------------------------------------
 TEAM_KS = (5.0, 10.0, 20.0)

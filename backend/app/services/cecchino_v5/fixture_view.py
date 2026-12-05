@@ -192,26 +192,33 @@ def _verdict_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str
 
 def _players_block(plays: list[CecchinoV5Play]) -> list[dict[str, Any]]:
     """Giocatori sigillati con la formazione ufficiale, dal piu' probabile: motore M1 (tiri e tiri in porta, quota
-    Bet365 quando c'e'); per le partite sigillate prima del 05/12 sera, C2 (solo tiri)."""
-    from app.services.cecchino_v5.players_live import BET365_ID, M1_MARKETS, PLAYER_KEY_PREFIX
+    Bet365 quando c'e'); per le partite sigillate prima del 05/12 sera, C2 (solo tiri). Dal 05/12 notte anche scala tiri
+    (M1b), falli (F1) e parate (P1): `group` dice il blocco, `ladder` i gradini della scala."""
+    from app.services.cecchino_v5.players_live import BET365_ID, EXTRA_MARKETS, M1_MARKETS, PLAYER_KEY_PREFIX
 
     m1_prefixes = tuple(m["prefix"] for m in M1_MARKETS.values())
+    extra = {m["prefix"]: g for g, m in EXTRA_MARKETS.items()}
     has_m1 = any(p.specialist.startswith(m1_prefixes) for p in plays)
     out = []
     for p in plays:
         is_m1 = p.specialist.startswith(m1_prefixes)
-        if not (is_m1 or (p.specialist.startswith(PLAYER_KEY_PREFIX) and not has_m1)):
+        group = next((g for prefix, g in extra.items() if p.specialist.startswith(prefix)), None)
+        if not (is_m1 or group or (p.specialist.startswith(PLAYER_KEY_PREFIX) and not has_m1)):
             continue
         legs = p.legs_json or {}
+        stat = legs.get("stat") or "shots"
         out.append(
             {
                 "name": legs.get("name") or p.label,
                 "team": legs.get("team"),
                 "label": p.label,
-                "stat": legs.get("stat") or "shots",
+                "stat": stat,
+                "group": {"prob_m1b": "ladder", "prob_f1falli": "fouls", "prob_p1parate": "saves"}.get(group or "", stat),
                 "probability": p.probability,
                 "min_quota": legs.get("min_quota") or p.quota,
                 "bet365": p.quota if p.bookmaker_id == BET365_ID else None,
+                "what": legs.get("what"),
+                "ladder": legs.get("ladder"),
                 "result": p.result,
             }
         )
