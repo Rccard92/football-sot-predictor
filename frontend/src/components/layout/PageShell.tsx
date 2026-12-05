@@ -1,25 +1,25 @@
 import type { ReactNode } from 'react'
 
-/** Pannello scuro condiviso delle pagine Master Pattern e Roadmap, isolato dal tema chiaro dell'app. */
+/** Pannello condiviso di Master Pattern, Roadmap e Guida: dal 05/12/2026 segue i colori del marchio (Campo/Notte). */
 export function PageShell({ children }: { children: ReactNode }) {
   return (
     <div className="pi-root">
       <style>{`
         .pi-root {
-          --pi-bg: #080d19;
-          --pi-panel: #0e1526;
-          --pi-panel-2: #131c31;
-          --pi-border: #1e2a44;
-          --pi-text: #e8eef9;
-          --pi-muted: #8494b0;
-          --pi-accent: #35e0c4;
-          --pi-accent-2: #7c8cff;
-          --pi-pos: #34d399;
-          --pi-neg: #f87171;
-          --pi-warn: #fbbf24;
+          --pi-bg: var(--c-bg);
+          --pi-panel: var(--c-surface);
+          --pi-panel-2: var(--c-surface-2);
+          --pi-border: var(--c-border);
+          --pi-text: var(--c-text);
+          --pi-muted: var(--c-text-muted);
+          --pi-accent: var(--c-brand);
+          --pi-accent-2: var(--color-sky-600);
+          --pi-pos: var(--color-emerald-600);
+          --pi-neg: var(--color-red-600);
+          --pi-warn: var(--color-amber-600);
           background:
-            radial-gradient(1200px 400px at 15% -10%, rgba(53,224,196,0.10), transparent 60%),
-            radial-gradient(900px 380px at 85% -5%, rgba(124,140,255,0.10), transparent 60%),
+            radial-gradient(1200px 400px at 15% -10%, color-mix(in oklab, var(--c-brand) 10%, transparent), transparent 60%),
+            radial-gradient(900px 380px at 85% -5%, color-mix(in oklab, var(--color-sky-600) 8%, transparent), transparent 60%),
             var(--pi-bg);
           color: var(--pi-text);
           border: 1px solid var(--pi-border);
@@ -54,7 +54,7 @@ export function PageShell({ children }: { children: ReactNode }) {
           top: -40px; right: -40px;
           width: 120px; height: 120px;
           border-radius: 999px;
-          background: radial-gradient(circle, rgba(53,224,196,0.16), transparent 70%);
+          background: radial-gradient(circle, color-mix(in oklab, var(--c-brand) 16%, transparent), transparent 70%);
           pointer-events: none;
         }
         .pi-tile {
@@ -78,11 +78,11 @@ export function PageShell({ children }: { children: ReactNode }) {
         }
         .pi-table td {
           padding: 9px 10px;
-          border-bottom: 1px solid rgba(30,42,68,0.6);
+          border-bottom: 1px solid var(--c-border);
           color: var(--pi-text);
           vertical-align: top;
         }
-        .pi-table tbody tr:hover td { background: rgba(53,224,196,0.05); }
+        .pi-table tbody tr:hover td { background: color-mix(in oklab, var(--c-brand) 6%, transparent); }
         .pi-input, .pi-select {
           background: var(--pi-panel-2);
           border: 1px solid var(--pi-border);
@@ -103,8 +103,8 @@ export function PageShell({ children }: { children: ReactNode }) {
         .pi-btn:disabled { opacity: 0.35; cursor: default; }
         .pi-chip {
           display: inline-flex; align-items: center; gap: 6px;
-          background: rgba(53,224,196,0.10);
-          border: 1px solid rgba(53,224,196,0.30);
+          background: color-mix(in oklab, var(--c-brand) 10%, transparent);
+          border: 1px solid color-mix(in oklab, var(--c-brand) 30%, transparent);
           color: var(--pi-accent);
           border-radius: 999px;
           padding: 3px 10px;
@@ -113,7 +113,7 @@ export function PageShell({ children }: { children: ReactNode }) {
         }
         .pi-scroll { overflow: auto; max-height: 460px; }
         .pi-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
-        .pi-scroll::-webkit-scrollbar-thumb { background: #1f2b45; border-radius: 8px; }
+        .pi-scroll::-webkit-scrollbar-thumb { background: var(--c-border); border-radius: 8px; }
       `}</style>
       {children}
     </div>

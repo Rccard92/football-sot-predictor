@@ -100,7 +100,7 @@ export function V4DayTimeline({ days, selectedDay, today, onSelectDay, onShiftWi
                 aria-label={`${fmtDayLabel(day.date)}, ${day.fixtures} partite, ${day.plays} giocate`}
                 className={`rounded-xl border px-2 py-2.5 text-center transition sm:px-3 ${
                   active
-                    ? 'border-blue-500 bg-blue-600 text-white shadow-md ring-2 ring-blue-300'
+                    ? 'border-blue-500 bg-brand text-white shadow-md ring-2 ring-blue-300'
                     : day.fixtures > 0
                       ? 'border-slate-300 bg-white text-slate-900 hover:border-blue-300'
                       : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300'

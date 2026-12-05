@@ -52,7 +52,7 @@ function Pill({ style, children, title }: { style: { color: string; background: 
   )
 }
 
-const WARN_PILL = { color: C.warn.text, background: C.warn.bg, borderColor: '#F0D58A' }
+const WARN_PILL = { color: C.warn.text, background: C.warn.bg, borderColor: 'var(--color-amber-300)' }
 
 export function ClassPill({ cls, children, title }: { cls: string | null | undefined; children: ReactNode; title?: string }) {
   if (!cls) return null
@@ -67,8 +67,8 @@ export function ClassPill({ cls, children, title }: { cls: string | null | undef
 
 const SAVE_TONE = {
   off: 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400',
-  blue: 'border-[#2457B3] bg-[#2457B3] text-white hover:bg-[#1d4a99]',
-  red: 'border-[#E8A3A3] bg-[#FDE8E8] text-[#B03030] hover:bg-[#fbd6d6]',
+  blue: 'border-brand bg-brand text-white hover:bg-brand-strong',
+  red: 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100',
 }
 
 export function SaveButton({ sign, disabledReason, onClick }: { sign: EvaluatedSign | null; disabledReason?: string | null; onClick: () => void }) {
@@ -157,7 +157,7 @@ export function PhaseLine({ row, round }: { row: MatchTableRow; round: string | 
   )
 }
 
-const END_PILL = { color: '#9F1D1D', background: '#FDE8E8', borderColor: '#F5B5B5' }
+const END_PILL = { color: 'var(--color-red-800)', background: 'var(--color-red-50)', borderColor: 'var(--color-red-300)' }
 
 export function HeaderAlerts({ row }: { row: MatchTableRow }) {
   const close = row.close_games
@@ -197,7 +197,7 @@ export function HeaderAlerts({ row }: { row: MatchTableRow }) {
 
 function Box({ title, children, sub, time, highlight }: { title: string; children: ReactNode; sub?: ReactNode; time: ReactNode; highlight?: boolean }) {
   return (
-    <div className={`flex min-w-0 flex-col items-center rounded-xl border bg-white px-2 py-2 text-center ${highlight ? 'border-2 border-[#2457B3]' : 'border-slate-200'}`}>
+    <div className={`flex min-w-0 flex-col items-center rounded-xl border bg-white px-2 py-2 text-center ${highlight ? 'border-2 border-brand' : 'border-slate-200'}`}>
       <p className="text-[11px] uppercase tracking-wide text-slate-400">{title}</p>
       <div className="mt-0.5 text-[16px] font-semibold tabular-nums text-slate-900">{children}</div>
       {sub ? <p className="mt-0.5 text-[12px] text-slate-500">{sub}</p> : null}
@@ -300,7 +300,7 @@ function DisagreementBanner({ evaluation }: { evaluation: RowEvaluation }) {
   if (!rows.length) return null
   const detail = rows.map((d) => `${signLabel(d.label)}: Cecchino ${pctPlain(d.prob_cecchino)}, book ${pctPlain(d.prob_book)}`).join('; ')
   return (
-    <p className="mt-1.5 rounded-lg border-l-4 px-3 py-2 text-[13px]" style={{ color: C.warn.text, background: C.warn.bg, borderColor: '#E0A400' }} role="status" data-testid="disaccordo">
+    <p className="mt-1.5 rounded-lg border-l-4 px-3 py-2 text-[13px]" style={{ color: C.warn.text, background: C.warn.bg, borderColor: 'var(--color-amber-500)' }} role="status" data-testid="disaccordo">
       ⚠ Cecchino e book in disaccordo oltre il 30% su 1/2 ({detail}). Solo informazione: controlla classifica e risultati prima di scegliere.
     </p>
   )
@@ -346,7 +346,7 @@ function SignRow({ s, selected, onPick, narrow, stale }: { s: EvaluatedSign; sel
   const live = s.state === "playable" || s.state === "check"
   const reasons = s.state === "playable" ? [] : s.reasons
   const detail = reasons.length > 0 || s.notes.length > 0 || (!live && !!onPick)
-  const bg = selected ? "bg-[#E3EDFF]" : ""
+  const bg = selected ? "bg-brand-tint" : ""
   return (
     <>
       <tr className={`align-top ${detail ? "" : "border-b border-slate-100"} ${bg}`}>
@@ -429,7 +429,7 @@ function SignRow({ s, selected, onPick, narrow, stale }: { s: EvaluatedSign; sel
                 aria-pressed={selected}
                 aria-label={`Compra ${s.label} come ${s.coverage ? "copertura" : "eccezione"}`}
                 className="mt-1 block rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
-                style={{ color: C.cmd.text, background: "#E3EDFF" }}
+                style={{ color: C.cmd.text, background: "var(--c-brand-tint)" }}
               >
                 {s.coverage ? "compra come copertura" : "compra come eccezione"}
               </button>
@@ -555,7 +555,7 @@ function ScoreBox({ outcome, score, framed, title }: { outcome: TableOutcome | n
       title={title}
       className="flex h-7 items-center justify-center rounded-md text-[13px] font-semibold tabular-nums text-white"
       style={{
-        background: outcome ? OUTCOME_FILL[outcome] : '#E5E7EB',
+        background: outcome ? OUTCOME_FILL[outcome] : 'var(--color-slate-200)',
         outline: framed ? `2px dashed ${C.cmd.text}` : undefined,
         outlineOffset: framed ? '1px' : undefined,
       }}
@@ -704,7 +704,7 @@ export function FormBlock({ row, averagesId }: { row: MatchTableRow; averagesId?
                 type="button"
                 onClick={() => setMode(k)}
                 aria-pressed={mode === k}
-                className={`px-2.5 py-1 text-[12px] font-medium ${mode === k ? 'bg-[#2457B3] text-white' : 'bg-white text-slate-700'}`}
+                className={`px-2.5 py-1 text-[12px] font-medium ${mode === k ? 'bg-brand text-white' : 'bg-white text-slate-700'}`}
               >
                 {label}
               </button>
@@ -793,9 +793,9 @@ function TeamCalendar({ team, s }: { team: string; s: TeamSchedule | null | unde
 }
 
 const OUTCOME_PILL: Record<TableOutcome, { color: string; background: string }> = {
-  V: { color: '#FFFFFF', background: C.win.fill },
-  N: { color: '#FFFFFF', background: C.even.fill },
-  P: { color: '#FFFFFF', background: C.loss.fill },
+  V: { color: 'var(--color-white)', background: C.win.fill },
+  N: { color: 'var(--color-white)', background: C.even.fill },
+  P: { color: 'var(--color-white)', background: C.loss.fill },
 }
 
 /** Ultime gare con i titolari mancanti (modifica 7): rosa n.d. quando non la conosciamo, mai «0 titolari». */
@@ -834,7 +834,7 @@ export function SquadHistory({ team, s }: { team: string; s: TeamSquad | undefin
                 <b>{h.ft ?? 'n.d.'}</b>
               </td>
               <td className="w-16 py-1 text-slate-400">PT {h.ht ?? 'n.d.'}</td>
-              <td className="py-1 text-right" style={{ color: h.rosa ? (h.rosa.complete ? C.win.text : C.loss.text) : '#94A3B8' }} title={h.rosa?.players?.filter(Boolean).join(', ')}>
+              <td className="py-1 text-right" style={{ color: h.rosa ? (h.rosa.complete ? C.win.text : C.loss.text) : 'var(--color-slate-400)' }} title={h.rosa?.players?.filter(Boolean).join(', ')}>
                 {h.rosa ? (h.rosa.complete ? 'rosa completa' : h.rosa.text) : 'rosa n.d.'}
               </td>
             </tr>
@@ -1008,7 +1008,7 @@ export function EntryReminder({ row }: { row: MatchTableRow }) {
   const r1 = blocked.filter((s) => s.reasons.some((r) => r.code === 'r1')).length
   const r2 = blocked.filter((s) => s.reasons.some((r) => r.rule === 'R2')).length
   return (
-    <section className="rounded-xl border-2 border-[#2457B3] p-3" data-testid="promemoria">
+    <section className="rounded-xl border-2 border-brand p-3" data-testid="promemoria">
       <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: C.cmd.text }}>
         Promemoria di ingresso · solo se mancano indicazioni dell&apos;analista
       </p>
@@ -1071,10 +1071,10 @@ export function GoalsBox({ row }: { row: MatchTableRow }) {
     <div className="col-span-2 flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white px-2.5 py-2">
       <p className="text-center text-[11px] uppercase tracking-wide text-slate-400">Gol a gara · confronto</p>
       <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
-        <Bar label="gol a gara (10)" value={g?.avg} text={dec1(g?.avg)} max={6} color="#2457B3" />
-        <Bar label="Over 2,5 (10)" value={over25} text={over25 == null ? 'n.d.' : `${Math.round(over25 * 100)}%`} max={1} color="#46506A" />
-        <Bar label="gol PT (10)" value={pt?.avg} text={dec1(pt?.avg)} max={6} color="#46506A" />
-        <Bar label="Under 1,5 PT (10)" value={pt ? pt.u15_pct / 100 : null} text={pt ? `${pt.u15_pct}%` : 'n.d.'} max={1} color="#46506A" />
+        <Bar label="gol a gara (10)" value={g?.avg} text={dec1(g?.avg)} max={6} color="var(--c-brand)" />
+        <Bar label="Over 2,5 (10)" value={over25} text={over25 == null ? 'n.d.' : `${Math.round(over25 * 100)}%`} max={1} color="var(--color-slate-600)" />
+        <Bar label="gol PT (10)" value={pt?.avg} text={dec1(pt?.avg)} max={6} color="var(--color-slate-600)" />
+        <Bar label="Under 1,5 PT (10)" value={pt ? pt.u15_pct / 100 : null} text={pt ? `${pt.u15_pct}%` : 'n.d.'} max={1} color="var(--color-slate-600)" />
         <Bar label="gol attesi Cecchino" value={xg} text={xg == null ? 'n.d.' : dec1(xg)} max={6} color={C.model.text} />
       </div>
       {row.expected_goals?.note ? (

@@ -25,7 +25,7 @@ export function SignalsLabEmptyState({ variant, onBacktest, actionLoading }: Pro
           type="button"
           onClick={onBacktest}
           disabled={actionLoading}
-          className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+          className="mt-4 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-strong disabled:opacity-50"
         >
           {actionLoading ? 'Elaborazione…' : 'Calcola modelli A–F'}
         </button>

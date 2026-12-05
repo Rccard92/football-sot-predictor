@@ -27,10 +27,10 @@ describe('V3.6 human explanation + ring palette', () => {
   })
 
   it('scoreSemaphorePalette progresses red→green by score bands', () => {
-    expect(scoreSemaphorePalette(20).stroke).toBe('#dc2626')
-    expect(scoreSemaphorePalette(45).stroke).toBe('#ea580c')
-    expect(scoreSemaphorePalette(55).stroke).toBe('#ca8a04')
-    expect(scoreSemaphorePalette(65).stroke).toBe('#65a30d')
-    expect(scoreSemaphorePalette(85).stroke).toBe('#16a34a')
+    expect(scoreSemaphorePalette(20).stroke).toBe('var(--color-red-600)')
+    expect(scoreSemaphorePalette(45).stroke).toBe('var(--color-orange-600)')
+    expect(scoreSemaphorePalette(55).stroke).toBe('var(--color-yellow-600)')
+    expect(scoreSemaphorePalette(65).stroke).toBe('var(--color-lime-600)')
+    expect(scoreSemaphorePalette(85).stroke).toBe('var(--color-green-600)')
   })
 })

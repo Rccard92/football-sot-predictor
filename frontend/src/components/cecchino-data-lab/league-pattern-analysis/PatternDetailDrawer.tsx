@@ -69,7 +69,7 @@ export function PatternDetailDrawer({ patternId, kind, onClose }: Props) {
 
   const chartOption = {
     backgroundColor: 'transparent',
-    tooltip: { backgroundColor: '#0f1c2c', textStyle: { color: '#e8eef5' } },
+    tooltip: { backgroundColor: '#0a2a1c', textStyle: { color: '#e8eef5' } },
     grid: { left: 48, right: 16, top: 24, bottom: 32 },
     xAxis: {
       type: 'category',

@@ -27,7 +27,7 @@ export function OddsMovementPanel({ movement, margins }: Props) {
   const option = {
     backgroundColor: 'transparent',
     textStyle: { color: '#8aa0b5' },
-    tooltip: { trigger: 'axis', backgroundColor: '#0f1c2c', borderColor: 'rgba(120,190,220,0.2)' },
+    tooltip: { trigger: 'axis', backgroundColor: '#0a2a1c', borderColor: 'rgba(120,190,220,0.2)' },
     grid: { left: 48, right: 16, top: 24, bottom: 60 },
     xAxis: {
       type: 'category',

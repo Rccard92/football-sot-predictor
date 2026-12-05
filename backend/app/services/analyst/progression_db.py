@@ -1,0 +1,956 @@
+"""Progressioni del Diario: letture e scritture sul database (i calcoli sono in progression.py).
+
+- gli esiti seguono la chiusura delle giocate gia' esistente (settle_entries): la riga calcola l'utile sulla
+  propria puntata, la puntata della giocata (analyst_entries.stake) non si tocca;
+- ensure_month_closes chiude i mesi passati e si puo' rifare senza danni: la chiamano tutte le letture delle
+  progressioni e il cron leggero delle 00:05;
+- ogni scrittura lascia una riga nel registro (analyst_progression_log).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models.analyst_journal import AnalystEntry, AnalystEntryReview, AnalystSetting
+from app.models.analyst_progression import (
+    MONTH_APPROVED,
+    MONTH_TO_APPROVE,
+    PROG_ACTIVE,
+    PROG_CLOSED,
+    PROG_PAUSED,
+    PROG_STOP,
+    AnalystProgression,
+    AnalystProgressionEntry,
+    AnalystProgressionLog,
+    AnalystProgressionMonth,
+)
+from app.models.app_user import ROLE_ADMIN, AppUser
+from app.services.analyst import progression as calc
+from app.services.analyst.leagues import league_admitted
+from app.services.reserve_teams import reserve_in
+
+STATUS_LABELS = {PROG_ACTIVE: "Attiva", PROG_PAUSED: "In pausa", PROG_STOP: "Stop del mese", PROG_CLOSED: "Chiusa"}
+MONTH_STATUS_LABELS = {MONTH_TO_APPROVE: "Da approvare", MONTH_APPROVED: "Approvata", "aperto": "Aperto"}
+REMOVE_MIN = 5
+SETTLED = ("won", "lost", "void")
+
+
+class ProgressionError(Exception):
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _money(v: Any) -> str | None:
+    return None if v is None else f"{calc.q2(v):.2f}"
+
+
+# --- regole e registro ----------------------------------------------------------------------------
+
+
+def load_rules(db: Session) -> dict[str, Any]:
+    row = db.get(AnalystSetting, calc.RULES_KEY)
+    return calc.normalize_rules(row.value_json if row else None)
+
+
+def save_rules(db: Session, raw: dict[str, Any], user_id: int | None, now: datetime | None = None) -> dict[str, Any]:
+    try:
+        rules = calc.validate_rules(raw)
+    except ValueError as exc:
+        raise ProgressionError(400, str(exc)) from None
+    before = load_rules(db)
+    row = db.get(AnalystSetting, calc.RULES_KEY)
+    if row is None:
+        db.add(AnalystSetting(key=calc.RULES_KEY, value_json=rules, updated_by=user_id))
+    else:
+        row.value_json = rules
+        row.updated_by = user_id
+    changed = [f"{k}: {before.get(k)} → {rules[k]}" for k in rules if str(before.get(k)) != str(rules[k])]
+    log(db, None, user_id, "regole", "Regole modificate: " + ("; ".join(changed) or "nessun cambio"), now)
+    db.commit()
+    return rules
+
+
+def log(db: Session, progression_id: int | None, user_id: int | None, action: str, detail: str, now: datetime | None = None) -> None:
+    db.add(AnalystProgressionLog(progression_id=progression_id, user_id=user_id, action=action, detail=detail, at=now or _now()))
+
+
+def names(db: Session, ids: set[int | None]) -> dict[int, str]:
+    clean = {i for i in ids if i}
+    if not clean:
+        return {}
+    rows = db.execute(select(AppUser.id, AppUser.first_name, AppUser.last_name).where(AppUser.id.in_(clean))).all()
+    return {uid: f"{fn} {ln}".strip() for uid, fn, ln in rows}
+
+
+# --- righe ------------------------------------------------------------------------------------------
+
+
+def _rows(db: Session, prog: AnalystProgression, month: date | None = None) -> list[tuple[AnalystProgressionEntry, AnalystEntry]]:
+    q = (
+        select(AnalystProgressionEntry, AnalystEntry)
+        .join(AnalystEntry, AnalystEntry.id == AnalystProgressionEntry.entry_id)
+        .where(AnalystProgressionEntry.progression_id == prog.id, AnalystProgressionEntry.removed_at.is_(None))
+    )
+    if month is not None:
+        q = q.where(AnalystProgressionEntry.day >= month, AnalystProgressionEntry.day < calc.next_month(month))
+    out = list(db.execute(q).all())
+    out.sort(key=lambda t: (t[0].day, _aware(t[0].kickoff) or datetime.min.replace(tzinfo=timezone.utc), t[0].id))
+    return out
+
+
+def _calc_rows(rows: list[tuple[AnalystProgressionEntry, AnalystEntry]]) -> list[calc.Row]:
+    return [calc.Row(day=pe.day, stake=calc.D(pe.stake), profit=None if pe.profit is None else calc.D(pe.profit), kickoff=pe.kickoff) for pe, _ in rows]
+
+
+def settle_rows(db: Session, prog: AnalystProgression, now: datetime | None = None) -> int:
+    """Le righe aperte prendono l'esito della giocata appena e' chiusa; poi si controlla lo stop del mese."""
+    now = now or _now()
+    touched = 0
+    for pe, e in _rows(db, prog):
+        if pe.profit is None and e.outcome in SETTLED:
+            pe.outcome = e.outcome
+            pe.profit = calc.outcome_profit(pe.stake, pe.quota, e.outcome)
+            pe.settled_at = now
+            touched += 1
+    if touched:
+        db.flush()
+        _check_stop(db, prog, now)
+    return touched
+
+
+def _check_stop(db: Session, prog: AnalystProgression, now: datetime) -> None:
+    if prog.status != PROG_ACTIVE:
+        return
+    rules = load_rules(db)
+    rows = _calc_rows(_rows(db, prog, prog.month))
+    bank = calc.bank_now(prog.month_start_bank, rows)
+    if calc.is_stop(bank, prog.month_start_bank, rules["stop_pct"]):
+        prog.status = PROG_STOP
+        log(
+            db, prog.id, None, "stop",
+            f"Stop del mese: cassa {calc.fmt_eur(bank)} € ≤ {calc.fmt_eur(calc.stop_level(prog.month_start_bank, rules['stop_pct']))} €",
+            now,
+        )
+
+
+# --- chiusura dei mesi --------------------------------------------------------------------------------
+
+
+def ensure_month_closes(db: Session, now: datetime | None = None, progression_id: int | None = None) -> int:
+    """Chiude i mesi finiti di ogni progressione aperta. Si puo' rifare senza danni: un mese gia' chiuso
+    non si chiude due volte (vincolo progression_id + month). Un mese con giocate ancora in corso aspetta."""
+    now = now or _now()
+    current = calc.month_of(calc.rome_day(now))
+    rules = load_rules(db)
+    q = select(AnalystProgression).where(AnalystProgression.status != PROG_CLOSED)
+    if progression_id is not None:
+        q = q.where(AnalystProgression.id == progression_id)
+    closed = 0
+    for prog in db.execute(q).scalars().all():
+        settle_rows(db, prog, now)
+        while prog.month < current:
+            rows = _rows(db, prog, prog.month)
+            if any(pe.profit is None for pe, _ in rows):
+                break  # si chiude quando sono arrivati tutti gli esiti
+            if db.execute(
+                select(AnalystProgressionMonth.id).where(AnalystProgressionMonth.progression_id == prog.id, AnalystProgressionMonth.month == prog.month)
+            ).first() is None:
+                _close_one(db, prog, rows, rules, now)
+                closed += 1
+            _start_next_month(db, prog, now)
+    if closed or db.dirty or db.new:
+        db.commit()
+    return closed
+
+
+def _close_one(db: Session, prog: AnalystProgression, rows, rules: dict[str, Any], now: datetime) -> AnalystProgressionMonth:
+    crow = _calc_rows(rows)
+    end = calc.bank_now(prog.month_start_bank, crow)
+    mc = calc.close_month(prog.month_start_bank, end, prog.hwm, rules["admin_pct"], rules["analyst_pct"])
+    dd = calc.max_drawdown_pct(prog.month_start_bank, [b for _, b in calc.day_end_banks(prog.month_start_bank, crow)])
+    m = AnalystProgressionMonth(
+        progression_id=prog.id,
+        month=prog.month,
+        pct=prog.pct,
+        start_bank=mc.start_bank,
+        end_bank=mc.end_bank,
+        hwm_before=mc.hwm_before,
+        distributable=mc.distributable,
+        admin_share=mc.admin_share,
+        reinvest=mc.reinvest,
+        analyst_share=mc.analyst_share,
+        next_bank=mc.next_bank,
+        hwm_after=mc.hwm_after,
+        to_recover=mc.to_recover,
+        max_drawdown_pct=dd,
+        plays=len(rows),
+        won=sum(1 for pe, _ in rows if pe.outcome == "won"),
+        status=MONTH_TO_APPROVE,
+        closed_at=now,
+    )
+    db.add(m)
+    log(
+        db, prog.id, None, "chiusura",
+        f"Chiusura di {calc.month_name(prog.month)} generata: "
+        + (
+            f"utile {calc.fmt_eur(mc.distributable)} €, in attesa di approvazione."
+            if mc.distributable > 0
+            else f"cassa {calc.fmt_eur(mc.end_bank)} €, niente da dividere, in attesa di approvazione."
+        ),
+        now,
+    )
+    prog.month_start_bank = mc.next_bank
+    prog.hwm = mc.hwm_after
+    db.flush()
+    return m
+
+
+def _start_next_month(db: Session, prog: AnalystProgression, now: datetime) -> None:
+    prog.month = calc.next_month(prog.month)
+    if prog.status == PROG_STOP:  # il 1° del mese lo stato torna «attiva» da solo
+        prog.status = PROG_ACTIVE
+        log(db, prog.id, None, "riattivata", f"1° {prog.month:%m/%Y}: lo stop del mese finisce, progressione di nuovo attiva", now)
+    if prog.pct_next is not None and prog.pct_next_approved_at is not None:
+        log(db, prog.id, None, "cambio_pct", f"Dal 1° {prog.month:%m/%Y} la percentuale passa da {calc.D(prog.pct):g}% a {calc.D(prog.pct_next):g}%", now)
+        prog.pct = prog.pct_next
+        prog.pct_next = None
+        prog.pct_next_requested_at = prog.pct_next_requested_by = None
+        prog.pct_next_approved_at = prog.pct_next_approved_by = None
+
+
+# --- stato di una progressione (carte, righe, grafico) --------------------------------------------------
+
+
+def clv_values(db: Session, user_id: int) -> list[float]:
+    """CLV dell'analista (formula del 18/11/2026) sulle giocate chiuse con chiusura letta, dal vivo (prompt del 05/12, punto 1)."""
+    return [
+        float(v)
+        for (v,) in db.execute(
+            select(AnalystEntry.clv).where(AnalystEntry.user_id == user_id, AnalystEntry.clv.is_not(None), AnalystEntry.outcome.in_(SETTLED))
+        ).all()
+    ]
+
+
+@dataclass
+class State:
+    rows: list[tuple[AnalystProgressionEntry, AnalystEntry]]
+    calc_rows: list[calc.Row]
+    bank_now: Decimal
+    bank_morning: Decimal
+    exposure: Decimal
+    cap: Decimal
+    stop: Decimal
+
+
+def state(db: Session, prog: AnalystProgression, now: datetime, rules: dict[str, Any]) -> State:
+    rows = _rows(db, prog, prog.month)
+    crow = _calc_rows(rows)
+    today = calc.rome_day(now)
+    morning = calc.bank_morning(prog.month_start_bank, crow, today)
+    return State(
+        rows=rows,
+        calc_rows=crow,
+        bank_now=calc.bank_now(prog.month_start_bank, crow),
+        bank_morning=morning,
+        exposure=calc.open_exposure(crow),
+        cap=calc.exposure_cap(morning, rules["exposure_cap_pct"]),
+        stop=calc.stop_level(prog.month_start_bank, rules["stop_pct"]),
+    )
+
+
+def _row_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decimal | None) -> dict[str, Any]:
+    if pe.profit is None:
+        state_ = "in_corso"
+    else:
+        state_ = {"won": "vinta", "lost": "persa", "void": "nulla"}.get(pe.outcome or "", "nulla")
+    return {
+        "row_id": pe.id,
+        "entry_id": e.id,
+        "day": pe.day.isoformat(),
+        "kickoff": _aware(pe.kickoff).isoformat() if pe.kickoff else None,
+        "home_team": e.home_team,
+        "away_team": e.away_team,
+        "league_name": e.league_name,
+        "market_label": e.market_label,
+        "quota": f"{calc.D(pe.quota):.2f}",
+        "pct": f"{calc.D(pe.pct):g}",
+        "bank_morning": _money(pe.bank_morning),
+        "stake": _money(pe.stake),
+        "state": state_,
+        "profit": _money(pe.profit),
+        "bank_after": _money(bank_after),
+        "is_exception": bool(pe.is_exception),
+        "exception_reason": pe.exception_reason,
+    }
+
+
+def summary(db: Session, prog: AnalystProgression, now: datetime, rules: dict[str, Any], user_names: dict[int, str]) -> dict[str, Any]:
+    st = state(db, prog, now, rules)
+    closed_n = sum(1 for r in st.calc_rows if r.profit is not None)
+    return {
+        "id": prog.id,
+        "user_id": prog.user_id,
+        "user_name": user_names.get(prog.user_id),
+        "status": prog.status,
+        "status_label": STATUS_LABELS.get(prog.status, prog.status),
+        "pct": f"{calc.D(prog.pct):g}",
+        "pct_next": None if prog.pct_next is None else f"{calc.D(prog.pct_next):g}",
+        "pct_next_approved": prog.pct_next_approved_at is not None,
+        "initial_bank": _money(prog.initial_bank),
+        "month": prog.month.isoformat(),
+        "month_start_bank": _money(prog.month_start_bank),
+        "hwm": _money(prog.hwm),
+        "opened_at": _aware(prog.opened_at).isoformat(),
+        "closed_at": _aware(prog.closed_at).isoformat() if prog.closed_at else None,
+        "rebuilt_from": prog.rebuilt_from.isoformat() if prog.rebuilt_from else None,
+        "bank_now": _money(st.bank_now),
+        "month_profit": _money(st.bank_now - calc.D(prog.month_start_bank)),
+        "month_profit_pct": f"{((st.bank_now / calc.D(prog.month_start_bank) - 1) * 100):.1f}" if calc.D(prog.month_start_bank) else None,
+        "bank_morning": _money(st.bank_morning),
+        "next_stake": _money(calc.stake_for(prog.pct, st.bank_morning)),
+        "exposure": _money(st.exposure),
+        "exposure_cap": _money(st.cap),
+        "stop_level": _money(st.stop),
+        "stop_distance": _money(st.bank_now - st.stop),
+        "stop_bar": calc.stop_bar(st.bank_now, prog.month_start_bank, rules["stop_pct"]),
+        "plays_closed": closed_n,
+        "plays_open": len(st.calc_rows) - closed_n,
+        "plays_won": sum(1 for pe, _ in st.rows if pe.outcome == "won"),
+        "max_drawdown_pct": f"{calc.max_drawdown_pct(prog.month_start_bank, [b for _, b in calc.day_end_banks(prog.month_start_bank, st.calc_rows)]):.1f}",
+    }
+
+
+def detail(db: Session, prog: AnalystProgression, now: datetime) -> dict[str, Any]:
+    rules = load_rules(db)
+    st = state(db, prog, now, rules)
+    nm = names(db, {prog.user_id})
+    afters = calc.running_banks(prog.month_start_bank, st.calc_rows)
+    clvs = clv_values(db, prog.user_id)
+    last = db.execute(
+        select(AnalystProgressionMonth).where(AnalystProgressionMonth.progression_id == prog.id).order_by(AnalystProgressionMonth.month.desc())
+    ).scalars().first()
+    return {
+        "progression": summary(db, prog, now, rules, nm),
+        "rows": [_row_payload(pe, e, a) for (pe, e), a in zip(st.rows, afters)],
+        "chart": [{"day": d.isoformat(), "bank": _money(b)} for d, b in calc.day_end_banks(prog.month_start_bank, st.calc_rows)],
+        "menu": calc.pct_menu(clvs, rules),
+        "clv": {"plays": len(clvs), "mean_pct": round(sum(clvs) / len(clvs) * 100, 1) if clvs else None},
+        "last_month": {"id": last.id, "month": last.month.isoformat()} if last else None,
+        "rules": rules,
+        "today": calc.rome_day(now).isoformat(),
+        # quote delle ultime 200 giocate chiuse: la simulazione «Cosa può succedere in 4 mesi» pesca da qui
+        "odds_sample": [
+            f"{calc.D(q):.2f}"
+            for (q,) in db.execute(
+                select(AnalystEntry.quota)
+                .where(AnalystEntry.user_id == prog.user_id, AnalystEntry.outcome.in_(SETTLED))
+                .order_by(AnalystEntry.kickoff.desc(), AnalystEntry.id.desc())
+                .limit(200)
+            ).all()
+        ],
+    }
+
+
+def month_payload(m: AnalystProgressionMonth, user_names: dict[int, str]) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "month": m.month.isoformat(),
+        "pct": f"{calc.D(m.pct):g}",
+        "plays": m.plays,
+        "won": m.won,
+        "start_bank": _money(m.start_bank),
+        "end_bank": _money(m.end_bank),
+        "hwm_before": _money(m.hwm_before),
+        "distributable": _money(m.distributable),
+        "admin_share": _money(m.admin_share),
+        "reinvest": _money(m.reinvest),
+        "analyst_share": _money(m.analyst_share),
+        "next_bank": _money(m.next_bank),
+        "hwm_after": _money(m.hwm_after),
+        "to_recover": _money(m.to_recover),
+        "max_drawdown_pct": None if m.max_drawdown_pct is None else f"{calc.D(m.max_drawdown_pct):.1f}",
+        "status": m.status,
+        "status_label": MONTH_STATUS_LABELS.get(m.status, m.status),
+        "approved_by": user_names.get(m.approved_by) if m.approved_by else None,
+        "approved_at": _aware(m.approved_at).isoformat() if m.approved_at else None,
+    }
+
+
+def months(db: Session, prog: AnalystProgression, now: datetime) -> dict[str, Any]:
+    """Storico dei mesi (P3-14) piu' il mese in corso come «Aperto», con le giocate di ogni mese."""
+    rules = load_rules(db)
+    closes = list(
+        db.execute(select(AnalystProgressionMonth).where(AnalystProgressionMonth.progression_id == prog.id).order_by(AnalystProgressionMonth.month)).scalars()
+    )
+    nm = names(db, {prog.user_id} | {m.approved_by for m in closes})
+    out = [month_payload(m, nm) for m in closes]
+    top = int(calc.D(rules["max_pct"]))
+    for m, payload in zip(closes, out):
+        # nota sotto lo storico (P3-14): le stesse giocate con la percentuale piu' alta del menu
+        plays = [(pe.day, pe.quota, pe.outcome or "void") for pe, _ in _rows(db, prog, m.month)]
+        payload["rebuilt"] = prog.rebuilt_from is not None and m.month < calc.month_of(_aware(prog.opened_at).astimezone(calc.ROME).date())
+        payload["what_if"] = (
+            {"pct": top, "end_bank": _money(calc.replay(m.start_bank, plays, top, rules["stop_pct"]))}
+            if plays and calc.D(m.pct) != top
+            else None
+        )
+    if prog.status != PROG_CLOSED:
+        st = state(db, prog, now, rules)
+        live = calc.close_month(prog.month_start_bank, st.bank_now, prog.hwm, rules["admin_pct"], rules["analyst_pct"])
+        out.append(
+            {
+                "id": None,
+                "month": prog.month.isoformat(),
+                "pct": f"{calc.D(prog.pct):g}",
+                "plays": len(st.rows),
+                "won": sum(1 for pe, _ in st.rows if pe.outcome == "won"),
+                **{k: v for k, v in live.as_dict().items()},
+                "max_drawdown_pct": f"{calc.max_drawdown_pct(prog.month_start_bank, [b for _, b in calc.day_end_banks(prog.month_start_bank, st.calc_rows)]):.1f}",
+                "status": "aperto",
+                "status_label": "Aperto",
+                "approved_by": None,
+                "approved_at": None,
+                "rebuilt": False,
+                "what_if": None,
+            }
+        )
+    return {"progression": summary(db, prog, now, rules, nm), "months": out, "rules": rules}
+
+
+def month_rows(db: Session, prog: AnalystProgression, month: date) -> list[dict[str, Any]]:
+    rows = _rows(db, prog, month)
+    start = db.execute(
+        select(AnalystProgressionMonth.start_bank).where(AnalystProgressionMonth.progression_id == prog.id, AnalystProgressionMonth.month == month)
+    ).scalar_one_or_none()
+    if start is None:
+        start = prog.month_start_bank
+    afters = calc.running_banks(start, _calc_rows(rows))
+    return [_row_payload(pe, e, a) for (pe, e), a in zip(rows, afters)]
+
+
+# --- aggiunta e tolta -----------------------------------------------------------------------------------
+
+
+def is_exception(db: Session, e: AnalystEntry) -> bool:
+    """Come «fuori regola» del Diario (stessa regola di analyst_journal._is_exception)."""
+    from app.services.analyst.rules import QUOTA_CODES, entry_codes, load_rules as load_diary_rules, uses_checklist
+
+    if getattr(e, "is_exception", None) is not None and not uses_checklist(e):
+        return bool(e.is_exception)
+    tags = {t for (tg,) in db.execute(select(AnalystEntryReview.tags).where(AnalystEntryReview.entry_id == e.id)).all() for t in (tg or [])}
+    return bool(entry_codes(e, load_diary_rules(db), tags) & set(QUOTA_CODES))
+
+
+def _started(e: AnalystEntry, now: datetime) -> bool:
+    ko = _aware(e.kickoff)
+    if ko is not None:
+        return ko <= now
+    return e.match_date < calc.rome_day(now)
+
+
+def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: datetime) -> dict[str, Any]:
+    """I 5 controlli del riquadro di conferma (P2b-5), rifatti dal server anche alla conferma."""
+    rules = load_rules(db)
+    st = state(db, prog, now, rules)
+    day = calc.rome_day(_aware(e.kickoff), e.match_date)
+    morning = st.bank_morning if day == calc.rome_day(now) else calc.bank_morning(prog.month_start_bank, st.calc_rows, day)
+    stake = calc.stake_for(prog.pct, morning)
+    exposure_after = st.exposure + calc.q2(stake)
+    cap = calc.exposure_cap(morning, rules["exposure_cap_pct"])
+    exc = is_exception(db, e)
+    reason = (e.exception_reason or "").strip()
+    res = reserve_in(e.home_team, e.away_team)
+    admitted = league_admitted(e.country_name, e.league_name)
+    pct_up = ((st.bank_now / calc.D(prog.month_start_bank)) - 1) * 100 if calc.D(prog.month_start_bank) else Decimal(0)
+    checks = [
+        {"key": "not_started", "label": "Gara non ancora iniziata", "ok": not _started(e, now), "reason": None if not _started(e, now) else "La gara è già iniziata"},
+        {
+            "key": "admitted",
+            "label": "Campionato ammesso, nessuna squadra riserva",
+            "ok": admitted and not res,
+            "reason": None if admitted and not res else ("Campionato non ammesso" if not admitted else f"Squadra riserva: {res}"),
+        },
+        {
+            "key": "rules",
+            "label": f"Eccezione: {reason}" if exc and reason else "Dentro le regole del Diario (non eccezione)",
+            "ok": (not exc) or bool(reason),
+            "reason": None if (not exc) or reason else "Eccezione senza motivo scritto nella giocata",
+        },
+        {
+            "key": "exposure",
+            "label": f"Esposizione dopo: {calc.fmt_eur(exposure_after)} € (massimo {calc.fmt_eur(cap)} €)",
+            "ok": exposure_after <= cap,
+            "reason": None if exposure_after <= cap else f"Supera il tetto del {calc.D(rules['exposure_cap_pct']):g}% della cassa del mattino",
+        },
+        {
+            "key": "stop",
+            "label": f"Stop del mese lontano (cassa {pct_up:+.1f}%)".replace(".", ","),
+            "ok": prog.status == PROG_ACTIVE and st.bank_now > st.stop,
+            "reason": None if prog.status == PROG_ACTIVE and st.bank_now > st.stop else "Stop del mese raggiunto: nessuna nuova giocata fino al 1° del mese",
+        },
+    ]
+    return {
+        "entry_id": e.id,
+        "home_team": e.home_team,
+        "away_team": e.away_team,
+        "market_label": e.market_label,
+        "quota": f"{calc.D(e.quota):.2f}",
+        "kickoff": _aware(e.kickoff).isoformat() if e.kickoff else None,
+        "pct": f"{calc.D(prog.pct):g}",
+        "bank_morning": _money(morning),
+        "stake": _money(stake),
+        "potential_win": _money(calc.potential_win(stake, e.quota)),
+        "exposure_before": _money(st.exposure),
+        "exposure_after": _money(exposure_after),
+        "exposure_cap": _money(cap),
+        "checks": checks,
+        "ok": all(c["ok"] for c in checks),
+        "is_exception": exc,
+        "exception_reason": reason or None,
+        "_day": day,
+        "_morning": morning,
+        "_stake": stake,
+    }
+
+
+def _public(chk: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in chk.items() if not k.startswith("_")}
+
+
+def preconditions(db: Session, prog: AnalystProgression, e: AnalystEntry) -> str | None:
+    if prog.status == PROG_CLOSED:
+        return "Progressione chiusa"
+    if prog.status == PROG_PAUSED:
+        return "Progressione in pausa"
+    if e.user_id != prog.user_id:
+        return "La giocata non è dell'analista di questa progressione"
+    if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.active_key == e.id)).first() is not None:
+        return "La giocata è già in progressione"
+    if calc.month_of(calc.rome_day(_aware(e.kickoff), e.match_date)) != prog.month:
+        return "La giocata è di un altro mese: si aggiunge nel suo mese"
+    return None
+
+
+def check_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, now: datetime) -> dict[str, Any]:
+    pre = preconditions(db, prog, e)
+    chk = add_checks(db, prog, e, now)
+    out = _public(chk)
+    out["blocked"] = pre
+    out["ok"] = chk["ok"] and pre is None
+    return out
+
+
+def add_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, user_id: int | None, now: datetime | None = None) -> dict[str, Any]:
+    now = now or _now()
+    ensure_month_closes(db, now, prog.id)
+    settle_rows(db, prog, now)
+    if prog.month != calc.month_of(calc.rome_day(now)):
+        raise ProgressionError(409, "Chiusura del mese precedente in attesa degli ultimi esiti: riprova più tardi")
+    pre = preconditions(db, prog, e)
+    if pre:
+        raise ProgressionError(409, pre)
+    chk = add_checks(db, prog, e, now)
+    if not chk["ok"]:
+        failed = "; ".join(c["reason"] or c["label"] for c in chk["checks"] if not c["ok"])
+        raise ProgressionError(409, f"Non si può aggiungere: {failed}")
+    pe = AnalystProgressionEntry(
+        progression_id=prog.id,
+        entry_id=e.id,
+        active_key=e.id,
+        day=chk["_day"],
+        kickoff=e.kickoff,
+        quota=calc.D(e.quota),
+        pct=prog.pct,
+        bank_morning=chk["_morning"],
+        stake=chk["_stake"],
+        is_exception=bool(chk["is_exception"]),
+        exception_reason=chk["exception_reason"],
+        added_at=now,
+        added_by=user_id,
+    )
+    db.add(pe)
+    who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
+    log(
+        db, prog.id, user_id, "aggiunta",
+        f"{who} mette in progressione {e.home_team} – {e.away_team}, {e.market_label} a {calc.fmt_quota(e.quota)} ({calc.fmt_eur(pe.stake)} €)."
+        + (f" Eccezione: {pe.exception_reason}" if pe.is_exception else ""),
+        now,
+    )
+    db.commit()
+    return _public(chk)
+
+
+def remove_entry(db: Session, prog: AnalystProgression, entry_id: int, reason: str, user_id: int | None, now: datetime | None = None) -> None:
+    now = now or _now()
+    reason = " ".join((reason or "").split())
+    if len(reason) < REMOVE_MIN:
+        raise ProgressionError(400, f"Il motivo deve avere almeno {REMOVE_MIN} caratteri")
+    pe = db.execute(
+        select(AnalystProgressionEntry).where(AnalystProgressionEntry.progression_id == prog.id, AnalystProgressionEntry.active_key == entry_id)
+    ).scalar_one_or_none()
+    if pe is None:
+        raise ProgressionError(404, "La giocata non è in questa progressione")
+    e = db.get(AnalystEntry, entry_id)
+    if e is not None and _started(e, now):
+        raise ProgressionError(409, "La gara è iniziata: la giocata resta bloccata nella progressione")
+    pe.active_key = None
+    pe.removed_at = now
+    pe.removed_by = user_id
+    pe.remove_reason = reason
+    game = f"{e.home_team} – {e.away_team}, {e.market_label}" if e else f"giocata {entry_id}"
+    who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
+    log(db, prog.id, user_id, "tolta", f"{who} toglie dalla progressione {game}. Motivo: {reason}", now)
+    db.commit()
+
+
+# --- amministrazione ---------------------------------------------------------------------------------------
+
+
+def open_progression(
+    db: Session,
+    analyst_id: int,
+    initial_bank: Any,
+    pct: Any,
+    user_id: int | None,
+    now: datetime | None = None,
+    start_month: date | None = None,
+) -> AnalystProgression:
+    """Apre la progressione. Con start_month (1° di un mese passato) la ricostruisce dalle giocate gia' chiuse
+    dell'analista, mese per mese, e chiude i mesi finiti (da approvare): e' cosi' che nasce «Novembre (reale)»
+    di Cristian, 65 giocate chiuse all'1% -> 1.007,02 EUR. Il mese in corso non si ricostruisce: le sue giocate
+    entrano solo con «Metti in progressione», prima del via."""
+    now = now or _now()
+    current = calc.month_of(calc.rome_day(now))
+    if start_month is not None:
+        start_month = calc.month_of(start_month)
+        if start_month >= current:
+            start_month = None  # mese in corso: parte da oggi
+    rules = load_rules(db)
+    bank = calc.q2(initial_bank if initial_bank not in (None, "") else rules["initial_bank"])
+    p = calc.D(pct if pct not in (None, "") else rules["default_pct"])
+    if bank <= 0:
+        raise ProgressionError(400, "La cassa iniziale deve essere maggiore di zero")
+    if p not in {calc.D(x) for x in calc.PCT_OPTIONS} or p > calc.D(rules["max_pct"]):
+        raise ProgressionError(400, "Percentuale non valida")
+    user = db.get(AppUser, analyst_id)
+    if user is None or not user.is_active:
+        raise ProgressionError(404, "Analista non trovato")
+    if db.execute(select(AnalystProgression.id).where(AnalystProgression.open_key == analyst_id)).first() is not None:
+        raise ProgressionError(409, "L'analista ha già una progressione aperta")
+    prog = AnalystProgression(
+        user_id=analyst_id,
+        open_key=analyst_id,
+        opened_at=now,
+        opened_by=user_id,
+        initial_bank=bank,
+        pct=p,
+        status=PROG_ACTIVE,
+        month=start_month or current,
+        month_start_bank=bank,
+        hwm=bank,
+        rebuilt_from=start_month,
+    )
+    db.add(prog)
+    db.flush()
+    who = f"{user.first_name} {user.last_name}".strip()
+    log(db, prog.id, user_id, "attivata", f"Attivata la progressione di {who}: cassa {calc.fmt_eur(bank)} €, {p:g}%.", now)
+    if start_month is not None:
+        _rebuild(db, prog, current, rules, user_id, now)
+    db.commit()
+    return prog
+
+
+def _rebuild(db: Session, prog: AnalystProgression, current: date, rules: dict[str, Any], user_id: int | None, now: datetime) -> None:
+    """Ricostruisce i mesi da prog.month a current (escluso) con le giocate chiuse dell'analista, nell'ordine del
+    via, con le regole di sempre: cassa del mattino, puntata = % x cassa del mattino, stop del mese (dopo il giorno
+    dello stop le giocate non entrano). Il tetto di esposizione non si applica: sono giocate gia' fatte."""
+    entries = list(
+        db.execute(select(AnalystEntry).where(AnalystEntry.user_id == prog.user_id, AnalystEntry.outcome.in_(SETTLED))).scalars()
+    )
+    by_month: dict[date, list[tuple[date, AnalystEntry]]] = {}
+    for e in entries:
+        day = calc.rome_day(_aware(e.kickoff), e.match_date)
+        m = calc.month_of(day)
+        if prog.month <= m < current:
+            by_month.setdefault(m, []).append((day, e))
+    total = skipped = 0
+    while prog.month < current:
+        items = sorted(
+            by_month.get(prog.month, []),
+            key=lambda t: (t[0], _aware(t[1].kickoff) or datetime.min.replace(tzinfo=timezone.utc), t[1].id),
+        )
+        crow: list[calc.Row] = []
+        stop_day: date | None = None
+        for day, e in items:
+            if stop_day is not None and day > stop_day:
+                skipped += 1
+                continue
+            morning = calc.bank_morning(prog.month_start_bank, crow, day)
+            stake = calc.stake_for(prog.pct, morning)
+            profit = calc.outcome_profit(stake, e.quota, e.outcome)
+            db.add(
+                AnalystProgressionEntry(
+                    progression_id=prog.id,
+                    entry_id=e.id,
+                    active_key=e.id,
+                    day=day,
+                    kickoff=e.kickoff,
+                    quota=calc.D(e.quota),
+                    pct=prog.pct,
+                    bank_morning=morning,
+                    stake=stake,
+                    is_exception=bool(e.is_exception),
+                    exception_reason=(e.exception_reason or None) if e.is_exception else None,
+                    added_at=now,
+                    added_by=user_id,
+                    outcome=e.outcome,
+                    profit=profit,
+                    settled_at=now,
+                )
+            )
+            crow.append(calc.Row(day=day, stake=stake, profit=profit))
+            total += 1
+            if stop_day is None and calc.is_stop(calc.bank_now(prog.month_start_bank, crow), prog.month_start_bank, rules["stop_pct"]):
+                stop_day = day
+        db.flush()
+        _close_one(db, prog, _rows(db, prog, prog.month), rules, now)
+        _start_next_month(db, prog, now)
+    who = names(db, {prog.user_id}).get(prog.user_id, "")
+    log(
+        db, prog.id, user_id, "ricostruita",
+        f"Progressione di {who} ricostruita dal 1° {calc.month_name(prog.rebuilt_from, True)} con {total} giocate chiuse"
+        + (f" ({skipped} fuori per lo stop del mese)." if skipped else "."),
+        now,
+    )
+
+
+def set_status(db: Session, prog: AnalystProgression, action: str, user_id: int | None, now: datetime | None = None) -> None:
+    now = now or _now()
+    if prog.status == PROG_CLOSED:
+        raise ProgressionError(409, "Progressione chiusa")
+    who = names(db, {prog.user_id}).get(prog.user_id, "")
+    if action == "pause":
+        if prog.status == PROG_PAUSED:
+            raise ProgressionError(409, "Già in pausa")
+        prog.status = PROG_PAUSED
+        log(db, prog.id, user_id, "pausa", f"Progressione di {who} messa in pausa dall'amministratore.", now)
+    elif action == "resume":
+        if prog.status != PROG_PAUSED:
+            raise ProgressionError(409, "La progressione non è in pausa")
+        rules = load_rules(db)
+        st = state(db, prog, now, rules)
+        prog.status = PROG_STOP if st.bank_now <= st.stop else PROG_ACTIVE
+        log(
+            db, prog.id, user_id, "riattivata",
+            f"Progressione di {who} riattivata dall'amministratore" + (" (resta lo stop del mese)." if prog.status == PROG_STOP else "."),
+            now,
+        )
+    elif action == "close":
+        prog.status = PROG_CLOSED
+        prog.open_key = None
+        prog.closed_at = now
+        log(db, prog.id, user_id, "chiusa", f"Progressione di {who} chiusa dall'amministratore.", now)
+    else:
+        raise ProgressionError(400, "Azione sconosciuta")
+    db.commit()
+
+
+def request_pct(db: Session, prog: AnalystProgression, pct: Any, user_id: int | None, is_admin: bool, now: datetime | None = None) -> None:
+    """La % scelta dal menu vale dal 1° del mese dopo e va approvata dall'amministratore (Prompt P punto 6)."""
+    now = now or _now()
+    rules = load_rules(db)
+    try:
+        p = int(calc.D(pct))
+    except Exception:  # noqa: BLE001
+        raise ProgressionError(400, "Percentuale non valida") from None
+    menu = {m["pct"]: m for m in calc.pct_menu(clv_values(db, prog.user_id), rules)}
+    if p not in menu:
+        raise ProgressionError(400, "Percentuale non valida")
+    if not menu[p]["enabled"]:
+        raise ProgressionError(409, f"Il {p}% non si può chiedere: {menu[p]['reason']}")
+    if calc.D(p) == calc.D(prog.pct) and prog.pct_next is None:
+        raise ProgressionError(409, f"La progressione è già al {p}%")
+    if calc.D(p) == calc.D(prog.pct):  # torna alla % del mese: la richiesta si annulla
+        prog.pct_next = None
+        prog.pct_next_requested_at = prog.pct_next_requested_by = None
+        prog.pct_next_approved_at = prog.pct_next_approved_by = None
+        log(db, prog.id, user_id, "richiesta_pct", f"Richiesta di cambio percentuale annullata: resta {p}%", now)
+    else:
+        prog.pct_next = calc.D(p)
+        prog.pct_next_requested_at = now
+        prog.pct_next_requested_by = user_id
+        prog.pct_next_approved_at = prog.pct_next_approved_by = None
+        log(db, prog.id, user_id, "richiesta_pct", f"Richiesta: {p}% dal 1° del mese successivo (da approvare)", now)
+    db.commit()
+
+
+def approve_pct(db: Session, prog: AnalystProgression, user_id: int | None, now: datetime | None = None) -> None:
+    now = now or _now()
+    if prog.pct_next is None:
+        raise ProgressionError(409, "Nessuna richiesta di cambio percentuale")
+    prog.pct_next_approved_at = now
+    prog.pct_next_approved_by = user_id
+    log(db, prog.id, user_id, "approva_pct", f"Approvato il {calc.D(prog.pct_next):g}% dal 1° del mese successivo", now)
+    db.commit()
+
+
+def approve_month(db: Session, month_id: int, user_id: int | None, now: datetime | None = None) -> AnalystProgressionMonth:
+    now = now or _now()
+    m = db.get(AnalystProgressionMonth, month_id)
+    if m is None:
+        raise ProgressionError(404, "Chiusura non trovata")
+    if m.status == MONTH_APPROVED:
+        raise ProgressionError(409, "Chiusura già approvata")
+    m.status = MONTH_APPROVED
+    m.approved_by = user_id
+    m.approved_at = now
+    log(db, m.progression_id, user_id, "approva_chiusura", f"Approvata la chiusura di {m.month:%m/%Y}", now)
+    db.commit()
+    return m
+
+
+# --- vista amministratori -------------------------------------------------------------------------------
+
+
+def analysts(db: Session) -> list[AppUser]:
+    """Analisti (D8): chi ha la scheda Diario (o e' amministratore) e ha almeno una giocata."""
+    with_plays = {uid for (uid,) in db.execute(select(AnalystEntry.user_id).distinct()).all()}
+    users = db.execute(select(AppUser).where(AppUser.is_active.is_(True))).scalars().all()
+    return [u for u in users if u.id in with_plays and (u.role == ROLE_ADMIN or "diario-analisi" in (u.tabs_json or []))]
+
+
+def _without(db: Session, uid: int, name: str | None) -> dict[str, Any]:
+    """Riga «Non attivata» della tabella analisti (P4-6): giocate chiuse e vinte nelle Giocate, CLV con il numero."""
+    won, closed = db.execute(
+        select(func.count().filter(AnalystEntry.outcome == "won"), func.count()).where(AnalystEntry.user_id == uid, AnalystEntry.outcome.in_(SETTLED))
+    ).one()
+    clvs = clv_values(db, uid)
+    return {
+        "user_id": uid,
+        "user_name": name,
+        "plays": int(closed or 0),
+        "won": int(won or 0),
+        "clv": {"plays": len(clvs), "mean_pct": round(sum(clvs) / len(clvs) * 100, 1) if clvs else None},
+    }
+
+
+def admin_overview(db: Session, now: datetime) -> dict[str, Any]:
+    rules = load_rules(db)
+    progs = list(db.execute(select(AnalystProgression).order_by(AnalystProgression.opened_at.desc())).scalars())
+    people = analysts(db)
+    nm = names(db, {p.user_id for p in progs} | {u.id for u in people})
+    open_progs = [p for p in progs if p.status != PROG_CLOSED]
+    items = []
+    total_bank = Decimal(0)
+    total_exposure = Decimal(0)
+    for p in open_progs:
+        s = summary(db, p, now, rules, nm)
+        clvs = clv_values(db, p.user_id)
+        s["clv"] = {"plays": len(clvs), "mean_pct": round(sum(clvs) / len(clvs) * 100, 1) if clvs else None}
+        items.append(s)
+        if p.status in (PROG_ACTIVE, PROG_STOP, PROG_PAUSED):
+            total_bank += calc.D(s["bank_now"])
+        total_exposure += calc.D(s["exposure"])
+    with_open = {p.user_id for p in open_progs}
+    pending = list(db.execute(select(AnalystProgressionMonth).where(AnalystProgressionMonth.status == MONTH_TO_APPROVE).order_by(AnalystProgressionMonth.month)).scalars())
+    last_month = db.execute(select(func.max(AnalystProgressionMonth.month))).scalar_one_or_none()
+    shares = (
+        list(db.execute(select(AnalystProgressionMonth).where(AnalystProgressionMonth.month == last_month)).scalars()) if last_month else []
+    )
+    logs = list(db.execute(select(AnalystProgressionLog).order_by(AnalystProgressionLog.at.desc(), AnalystProgressionLog.id.desc()).limit(40)).scalars())
+    nm.update(names(db, {lg.user_id for lg in logs} - set(nm)))
+    return {
+        "cards": {
+            "pending_closes": [{"id": m.id, "progression_id": m.progression_id, "month": m.month.isoformat()} for m in pending],
+            "total_bank": _money(total_bank),
+            "active_count": sum(1 for p in open_progs if p.status == PROG_ACTIVE),
+            "analysts_count": len(people),
+            "admin_share": _money(sum((calc.D(m.admin_share) for m in shares), Decimal(0))),
+            "analyst_share": _money(sum((calc.D(m.analyst_share) for m in shares), Decimal(0))),
+            "shares_month": last_month.isoformat() if last_month else None,
+            "shares_status": (
+                None if not shares else ("Approvata" if all(m.status == MONTH_APPROVED for m in shares) else "Da approvare")
+            ),
+            "exposure": _money(total_exposure),
+            "exposure_pct": f"{(total_exposure / total_bank * 100):.1f}" if total_bank else "0.0",
+        },
+        "progressions": items,
+        "without": [_without(db, u.id, nm.get(u.id)) for u in people if u.id not in with_open],
+        "rules": rules,
+        "log": [
+            {"at": _aware(lg.at).isoformat(), "user_name": nm.get(lg.user_id) if lg.user_id else "Sistema", "action": lg.action, "detail": lg.detail}
+            for lg in logs
+        ],
+    }
+
+
+# --- colonna «Progressione» di Giocate --------------------------------------------------------------------
+
+
+def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dict[int, dict[str, Any]]:
+    """Campo aggiunto (mai tolto) alle giocate: stato in progressione, puntata e motivo per cui non si aggiunge."""
+    if not entries:
+        return {}
+    users = {e.user_id for e in entries}
+    progs = {
+        p.user_id: p
+        for p in db.execute(select(AnalystProgression).where(AnalystProgression.open_key.in_(users))).scalars()
+    }
+    active = {
+        pe.entry_id: pe
+        for pe in db.execute(
+            select(AnalystProgressionEntry).where(AnalystProgressionEntry.active_key.in_([e.id for e in entries]))
+        ).scalars()
+    }
+    out: dict[int, dict[str, Any]] = {}
+    for e in entries:
+        pe = active.get(e.id)
+        prog = progs.get(e.user_id)
+        started = _started(e, now)
+        if pe is not None:
+            out[e.id] = {
+                "state": "in",
+                "progression_id": pe.progression_id,
+                "stake": _money(pe.stake),
+                "can_remove": not started,
+                "reason": None,
+            }
+            continue
+        if prog is None:
+            out[e.id] = {"state": "none", "progression_id": None, "stake": None, "can_remove": False, "reason": "Nessuna progressione attiva"}
+            continue
+        reason = None
+        if started:
+            reason = "Iniziata: non si aggiunge più"
+        elif prog.status == PROG_PAUSED:
+            reason = "Progressione in pausa"
+        elif prog.status == PROG_STOP:
+            reason = "Stop del mese raggiunto"
+        elif calc.month_of(calc.rome_day(_aware(e.kickoff), e.match_date)) != prog.month:
+            reason = "Giocata di un altro mese"
+        out[e.id] = {
+            "state": "started" if started else ("can_add" if reason is None else "blocked"),
+            "progression_id": prog.id,
+            "stake": None,
+            "can_remove": False,
+            "reason": reason,
+        }
+    return out

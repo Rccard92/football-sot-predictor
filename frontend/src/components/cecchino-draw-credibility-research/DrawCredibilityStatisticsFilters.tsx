@@ -102,7 +102,7 @@ export function DrawCredibilityStatisticsFilters({
         <button
           type="button"
           disabled={loading}
-          className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-50"
+          className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-strong disabled:opacity-50"
           onClick={onRunAnalysis}
         >
           {loading ? 'Analisi in corso…' : 'Esegui analisi'}

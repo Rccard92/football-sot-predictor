@@ -25,18 +25,18 @@ export function scoreSemaphorePalette(score: number): {
   track: string
 } {
   if (score < 40) {
-    return { stroke: '#dc2626', tint: 'rgba(220, 38, 38, 0.08)', track: '#fecaca' }
+    return { stroke: 'var(--color-red-600)', tint: 'color-mix(in oklab, var(--color-red-600) 9%, transparent)', track: 'var(--color-red-200)' }
   }
   if (score < 50) {
-    return { stroke: '#ea580c', tint: 'rgba(234, 88, 12, 0.08)', track: '#fed7aa' }
+    return { stroke: 'var(--color-orange-600)', tint: 'color-mix(in oklab, var(--color-orange-600) 9%, transparent)', track: 'var(--color-orange-200)' }
   }
   if (score < 60) {
-    return { stroke: '#ca8a04', tint: 'rgba(202, 138, 4, 0.10)', track: '#fef08a' }
+    return { stroke: 'var(--color-yellow-600)', tint: 'color-mix(in oklab, var(--color-yellow-600) 9%, transparent)', track: 'var(--color-yellow-200)' }
   }
   if (score < 70) {
-    return { stroke: '#65a30d', tint: 'rgba(101, 163, 13, 0.10)', track: '#d9f99d' }
+    return { stroke: 'var(--color-lime-600)', tint: 'color-mix(in oklab, var(--color-lime-600) 9%, transparent)', track: 'var(--color-lime-200)' }
   }
-  return { stroke: '#16a34a', tint: 'rgba(22, 163, 74, 0.10)', track: '#bbf7d0' }
+  return { stroke: 'var(--color-green-600)', tint: 'color-mix(in oklab, var(--color-green-600) 9%, transparent)', track: 'var(--color-green-200)' }
 }
 
 const SIZE_MAP: Record<PurchasabilityScoreRingSize, { dim: number; stroke: number; num: string }> = {
@@ -63,7 +63,7 @@ export function PurchasabilityScoreRing({
   const offset = hasScore ? c * (1 - clamped / 100) : c
   const palette = hasScore
     ? scoreSemaphorePalette(clamped)
-    : { stroke: '#94a3b8', tint: 'rgba(148, 163, 184, 0.06)', track: '#e2e8f0' }
+    : { stroke: 'var(--color-slate-400)', tint: 'color-mix(in oklab, var(--color-slate-400) 6%, transparent)', track: 'var(--color-slate-200)' }
 
   const aria = hasScore
     ? `${title} ${rounded}${suffix === '%' ? '%' : ' su 100'}${classLabel ? `, ${classLabel}` : ''}`
@@ -87,7 +87,7 @@ export function PurchasabilityScoreRing({
             cy={dim / 2}
             r={r}
             fill="none"
-            stroke={palette.track}
+            style={{ stroke: palette.track }}
             strokeWidth={stroke}
           />
           <circle
@@ -95,13 +95,12 @@ export function PurchasabilityScoreRing({
             cy={dim / 2}
             r={r}
             fill="none"
-            stroke={palette.stroke}
             strokeWidth={stroke}
             strokeLinecap="round"
             strokeDasharray={c}
             strokeDashoffset={offset}
             transform={`rotate(-90 ${dim / 2} ${dim / 2})`}
-            style={{ transition: 'stroke-dashoffset 0.35s ease-out' }}
+            style={{ stroke: palette.stroke, transition: 'stroke-dashoffset 0.35s ease-out' }}
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">

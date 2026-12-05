@@ -15,6 +15,7 @@ export type NavIconName =
   | 'book-open'
   | 'settings'
   | 'home'
+  | 'trending-up'
 
 export type NavSection = 'cecchino' | 'main' | 'tech'
 
@@ -33,6 +34,7 @@ export const NAV_CECCHINO: NavItem[] = [
   { to: '/cecchino-today', label: 'Cecchino Today', icon: 'calendar', section: 'cecchino' },
   { to: '/confronto-motori', label: 'Confronto motori', icon: 'bar-chart', section: 'cecchino' },
   { to: '/diario-analisi', label: 'Diario analisi', icon: 'file-text', section: 'cecchino' },
+  { to: '/progressioni', label: 'Progressioni', icon: 'trending-up', section: 'cecchino' },
 ]
 
 /** Congelate il 05/12/2026 (nessun profitto: vedi recap del 05/12). Fuori dal menu, dentro NAV_ALL. */

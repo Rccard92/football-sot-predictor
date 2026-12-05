@@ -1261,7 +1261,7 @@ export function GoalIntensityExportView({ dateFrom, dateTo, competitionId, cohor
           type="button"
           onClick={handleDownload}
           disabled={downloading || exportStatus?.completeness === 'blocked'}
-          className="w-full rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          className="w-full rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-strong disabled:cursor-not-allowed disabled:bg-slate-300"
         >
           {downloading ? 'Download in corso...' : 'Scarica Analysis Pack'}
         </button>

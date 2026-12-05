@@ -55,7 +55,7 @@ export function CecchinoFormulaAuditModal({ explanation, onClose }: Props) {
         className="flex max-h-[90vh] w-full max-w-[780px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="shrink-0 border-b border-slate-200 bg-[#1e3a5f] px-4 py-3 text-white sm:px-5">
+        <header data-mode="campo" className="shrink-0 border-b border-slate-200 bg-[#0b4a30] px-4 py-3 text-white sm:px-5">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p id={titleId} className="text-sm font-bold tracking-wide sm:text-base">
@@ -286,7 +286,7 @@ export function CecchinoFormulaAuditModal({ explanation, onClose }: Props) {
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Formula utilizzata
                 </h4>
-                <pre className="mt-2 overflow-x-auto rounded-lg border border-slate-200 bg-[#0f2847] px-3 py-3 font-mono text-[12px] leading-relaxed text-amber-100 whitespace-pre-wrap">
+                <pre data-mode="campo" className="mt-2 overflow-x-auto rounded-lg border border-slate-200 bg-[#08301f] px-3 py-3 font-mono text-[12px] leading-relaxed text-amber-100 whitespace-pre-wrap">
                   {explanation.formula_symbolic}
                 </pre>
               </section>

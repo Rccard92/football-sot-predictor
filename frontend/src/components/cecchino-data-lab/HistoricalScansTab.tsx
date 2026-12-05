@@ -291,7 +291,7 @@ export function HistoricalScansTab({ refreshKey }: Props) {
               <div
                 className="absolute left-0 z-20 mt-1 min-w-[16rem] rounded-md border p-2 shadow-lg"
                 style={{
-                  background: 'var(--lab-card, #0f172a)',
+                  background: 'var(--lab-card, var(--c-surface))',
                   borderColor: 'var(--lab-border)',
                 }}
               >
@@ -519,7 +519,7 @@ export function HistoricalScansTab({ refreshKey }: Props) {
                   <div
                     className="absolute left-0 z-20 mt-1 min-w-[18rem] rounded-md border p-2 shadow-lg"
                     style={{
-                      background: 'var(--lab-card, #0f172a)',
+                      background: 'var(--lab-card, var(--c-surface))',
                       borderColor: 'var(--lab-border)',
                     }}
                   >

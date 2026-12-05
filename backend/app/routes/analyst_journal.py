@@ -705,6 +705,10 @@ def list_entries(
     # 03/12/2026: copertura (prompt 19) e fuori perimetro (prompt 13) sulla scheda della giocata
     codes_all = {e.id: entry_codes(e, rules, {t for rv in reviews.get(e.id, []) for t in (rv.tags or [])}) for e in rows}
     covered = coverage_ids(db, [e for e in rows if _is_exception(e, codes_all[e.id])], codes_all, rules)
+    # 06/12/2026 (Prompt P): colonna «Progressione» di Giocate, campo aggiunto
+    from app.services.analyst.progression_db import entry_fields as progression_fields
+
+    prog = progression_fields(db, list(rows), now)
     return {
         "entries": [
             {
@@ -714,6 +718,7 @@ def list_entries(
                 **_rule_fields(e, rules, reviews.get(e.id, [])),
                 "coverage": e.id in covered,
                 "out_of_perimeter": not league_admitted(e.country_name, e.league_name),
+                "progression": prog.get(e.id),
             }
             for e in rows
         ]

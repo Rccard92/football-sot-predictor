@@ -66,6 +66,7 @@ const LiveObservationPage = lazy(() =>
 const EnginesComparePage = lazy(() =>
   import('./pages/EnginesComparePage').then((m) => ({ default: m.EnginesComparePage })),
 )
+const ProgressioniPage = lazy(() => import('./pages/ProgressioniPage').then((m) => ({ default: m.ProgressioniPage })))
 const DiarioAnalisiPage = lazy(() =>
   import('./pages/DiarioAnalisiPage').then((m) => ({ default: m.DiarioAnalisiPage })),
 )
@@ -155,6 +156,9 @@ export default function App() {
           />
           <Route path="/segnali-kpi" element={<Page><SegnaliKpiPage /></Page>} />
           <Route path="/diario-analisi" element={<Page><DiarioAnalisiPage /></Page>} />
+          <Route path="/progressioni" element={<Page><ProgressioniPage /></Page>} />
+          <Route path="/progressioni/:id" element={<Page><ProgressioniPage /></Page>} />
+          <Route path="/progressioni/:id/mesi" element={<Page><ProgressioniPage /></Page>} />
           <Route
             path="/cecchino/ricerca-credibilita-x"
             element={<LegacyLabRedirect module="balance-v5" view="draw-credibility" />}

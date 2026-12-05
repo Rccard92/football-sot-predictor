@@ -39,6 +39,7 @@ TAB_CATALOG: list[dict[str, str]] = [
     {"key": "monitoraggio-segnali", "label": "Monitoraggio Segnali", "path": "/monitoraggio-segnali", "group": "Cecchino"},
     {"key": "segnali-kpi", "label": "Segnali KPI", "path": "/segnali-kpi", "group": "Cecchino"},
     {"key": "diario-analisi", "label": "Diario analisi", "path": "/diario-analisi", "group": "Cecchino"},
+    {"key": "progressioni", "label": "Progressioni", "path": "/progressioni", "group": "Cecchino"},
     {"key": "bookmakers", "label": "Bookmakers", "path": "/bookmakers", "group": "Generale"},
     {"key": "changelog", "label": "Changelog", "path": "/changelog", "group": "Generale"},
     {"key": "roadmap", "label": "Roadmap", "path": "/roadmap", "group": "Generale"},
@@ -119,6 +120,8 @@ TAB_RULES: dict[str, list[Rule]] = {
     "segnali-kpi": _get("/api/cecchino/kpi-signals"),
     # il diario e' l'unica scheda in cui un utente scrive: solo le sue giocate (controllato nelle rotte)
     "diario-analisi": [Rule(_READ_WRITE, prefix="/api/analyst-journal")],
+    # 06/12/2026 (Prompt P): la pagina Progressioni; analista e amministratore controllati nelle rotte
+    "progressioni": [Rule(_READ_WRITE, prefix="/api/analyst-journal/progressions")],
     "bookmakers": _get("/api/admin/bookmakers") + _get_re(r"/api/admin/competitions/\d+/bookmakers(/.*)?"),
     "changelog": [],
     "roadmap": [],
@@ -131,8 +134,9 @@ SHARED_RULES: list[Rule] = _get("/api/competitions")
 
 # indirizzi senza controllo: d'ingresso, di stato del server, o con una chiave propria (audit)
 _EXEMPT_PREFIXES = ("/api/auth/", "/api/admin/auth/", "/api/audit/")
-# 05/12/2026 sera: la Salute dei dati del Diario per la guardia del mattino del CF ha la sua chiave (DIARIO_HEALTH_TOKEN)
-_EXEMPT_PATHS = frozenset({"/api/ping", "/api/health", "/api/auth", "/api/audit", "/api/analyst-journal/data-health/guard"})
+# 05/12/2026 sera: la Salute dei dati del Diario per la guardia del mattino del CF ha la sua chiave (DIARIO_HEALTH_TOKEN);
+# 06/12/2026: con la stessa chiave il cron delle 00:05 che chiude i mesi delle progressioni
+_EXEMPT_PATHS = frozenset({"/api/ping", "/api/health", "/api/auth", "/api/audit", "/api/analyst-journal/data-health/guard", "/api/analyst-journal/progressions/cron/close"})
 
 
 def is_exempt(path: str) -> bool:

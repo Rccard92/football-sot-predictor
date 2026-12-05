@@ -157,7 +157,7 @@ export function BookmakerFixtureRawOddsPanel({
           type="button"
           onClick={() => void load()}
           disabled={busy}
-          className="rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+          className="rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-strong disabled:opacity-50"
         >
           {busy ? 'Recupero…' : 'Recupera JSON'}
         </button>

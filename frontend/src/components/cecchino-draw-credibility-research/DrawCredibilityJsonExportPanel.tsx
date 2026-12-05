@@ -97,7 +97,7 @@ export function DrawCredibilityJsonExportPanel({ analysis, lastExecutedAt }: Pro
         <button
           type="button"
           disabled={!hasAnalysis}
-          className="rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-50"
           onClick={onDownloadFull}
         >
           Scarica JSON completo

@@ -64,9 +64,7 @@ export function UserMenu({ collapsed }: { collapsed: boolean }) {
         {!collapsed ? <span>Esci</span> : null}
       </button>
       {changing ? (
-        <div data-mode="campo">
-          <ChangePasswordDialog required={false} onClose={() => setChanging(false)} />
-        </div>
+        <ChangePasswordDialog required={false} onClose={() => setChanging(false)} />
       ) : null}
     </div>
   )

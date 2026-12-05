@@ -21,10 +21,6 @@ const LIVE_OBSERVATION_PATH = '/osservazione-live'
 const ENGINES_COMPARE_PATH = '/confronto-motori'
 const DIARIO_PATH = '/diario-analisi' // 03/12/2026 (Giovanni, prompt 5): tutta larghezza solo nel Diario
 
-/** Pagine gia' portate ai colori del marchio (05/12/2026): seguono il tema Campo/Notte. Le altre restano chiare
- *  anche di notte ("isola Campo") finche' non vengono migrate una per una, cosi' nessuna appare rotta al buio. */
-const THEMED_PATHS = new Set(['/'])
-
 export function Layout() {
   const location = useLocation()
   const isFullWidthWorkspace =
@@ -45,8 +41,6 @@ export function Layout() {
     location.pathname === MODELS_GUIDE_PATH ||
     location.pathname === DIARIO_PATH
 
-  const themed = THEMED_PATHS.has(location.pathname)
-
   const contentClass = isFullWidthWorkspace
     ? 'w-full max-w-none px-3 py-4 sm:px-4 lg:px-5'
     : 'content-container mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8'
@@ -61,10 +55,7 @@ export function Layout() {
               <MobileTopBar />
               <MobileNavDrawer />
               <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
-                <div
-                  data-mode={themed ? undefined : 'campo'}
-                  className={themed ? 'min-h-full' : 'min-h-full bg-page text-ink md:rounded-tl-3xl'}
-                >
+                <div className="min-h-full">
                   <div className={contentClass}>
                     <TabGuard>
                       <Outlet />

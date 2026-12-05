@@ -184,17 +184,17 @@ export function KpiPanel({
   const td = 'border-r border-slate-500/40 px-1.5 py-2.5 whitespace-nowrap tabular-nums'
   return (
     <section className="overflow-hidden rounded-xl border border-slate-300 shadow-md">
-      <div className="bg-[#1e3a5f] px-4 py-3">
+      <div data-mode="campo" className="bg-[#0b4a30] px-4 py-3">
         <h3 className="text-center text-sm font-bold tracking-wide text-white sm:text-left sm:text-base">{title}</h3>
         <p className="mt-1 text-center text-[10px] text-slate-300 sm:text-left sm:text-xs">
           Book · Bet365 · probabilità Bet365 senza margine · valore atteso = guadagno medio per 1 € giocato alla quota Bet365
         </p>
       </div>
 
-      <div className="hidden overflow-x-auto bg-[#163352] xl:block">
+      <div data-mode="campo" className="hidden overflow-x-auto bg-[#0c3a27] xl:block">
         <table className="w-full table-fixed border-collapse text-center text-[11px] text-white 2xl:text-xs">
           <thead>
-            <tr className="border-b border-slate-400/50 bg-[#0f2847]">
+            <tr data-mode="campo" className="border-b border-slate-400/50 bg-[#08301f]">
               <th className={`${th} w-[10%] text-left text-slate-300`}>Segno</th>
               <th className={`${th} w-[9%]`}>Quota Book</th>
               <th className={`${th} w-[9%] text-amber-200`}>Quota Cecchino</th>
@@ -213,7 +213,7 @@ export function KpiPanel({
               const segno = SEGNO[k] ?? k
               const primary = isKpiPrimaryRow(segno)
               return (
-                <tr key={k} className={`border-b border-slate-600/40 hover:bg-slate-800/25 ${primary ? 'bg-[#1a3d5c]/60' : ''}`}>
+                <tr data-mode="campo" key={k} className={`border-b border-slate-600/40 hover:bg-slate-800/25 ${primary ? 'bg-[#0f4a33]/60' : ''}`}>
                   <td className={`${td} text-left ${primary ? 'font-bold text-white' : 'font-medium text-slate-300'}`}>
                     {segno}
                     {m.signal_active && <span className="ml-1.5 rounded bg-sky-500/80 px-1 py-px text-[9px] font-semibold uppercase">segnale</span>}
@@ -255,11 +255,11 @@ export function KpiPanel({
         </table>
       </div>
 
-      <div className="space-y-2 bg-[#163352] p-3 xl:hidden">
+      <div data-mode="campo" className="space-y-2 bg-[#0c3a27] p-3 xl:hidden">
         {rows.map((k) => {
           const m = markets[k]
           return (
-            <article key={k} className="rounded-lg border border-slate-500/40 bg-[#1a3d5c]/40 p-3 text-xs text-white">
+            <article data-mode="campo" key={k} className="rounded-lg border border-slate-500/40 bg-[#0f4a33]/40 p-3 text-xs text-white">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="font-semibold">{SEGNO[k] ?? k}</span>
                 {showPurchasability && m.buyability_score != null && (

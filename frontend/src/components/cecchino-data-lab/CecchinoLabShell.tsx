@@ -80,7 +80,7 @@ export function CecchinoLabShell({ children, className = '' }: Props) {
         .lab-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; }
         .lab-table th {
           position: sticky; top: 0; z-index: 2;
-          background: #0f1c2c; color: var(--lab-muted); text-align: left;
+          background: var(--c-surface-2); color: var(--lab-muted); text-align: left;
           padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--lab-border);
           white-space: nowrap; font-weight: 600; letter-spacing: .02em;
         }

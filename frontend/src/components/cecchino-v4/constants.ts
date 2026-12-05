@@ -301,5 +301,5 @@ export const v4SmallButtonActive =
 
 /** Chip filtro come in CecchinoTodayFilters. */
 export const v4FilterChip = 'rounded-full px-3 py-1 text-xs font-medium transition'
-export const v4FilterChipOn = 'bg-blue-600 text-white'
+export const v4FilterChipOn = 'bg-brand text-white'
 export const v4FilterChipOff = 'bg-slate-100 text-slate-700 hover:bg-slate-200'

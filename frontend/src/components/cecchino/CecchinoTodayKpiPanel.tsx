@@ -160,7 +160,7 @@ export function CecchinoTodayKpiPanel({
 
   return (
     <section className="rounded-xl border border-slate-300 shadow-md">
-      <div className="bg-[#1e3a5f] px-4 py-3">
+      <div data-mode="campo" className="bg-[#0b4a30] px-4 py-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="text-center sm:text-left">
             <h3 className="text-sm font-bold tracking-wide text-white sm:text-base">PANNELLO KPI</h3>
@@ -235,7 +235,7 @@ export function CecchinoTodayKpiPanel({
         )}
       </div>
 
-      <div className="hidden bg-[#163352] xl:block">
+      <div data-mode="campo" className="hidden bg-[#0c3a27] xl:block">
         <table className="w-full table-fixed border-collapse text-center text-[11px] text-white 2xl:text-xs">
           <colgroup>
             <col className="w-[14%]" />
@@ -249,7 +249,7 @@ export function CecchinoTodayKpiPanel({
             <col className="w-[14%]" />
           </colgroup>
           <thead className="sticky top-0 z-10">
-            <tr className="border-b border-slate-400/50 bg-[#0f2847]">
+            <tr data-mode="campo" className="border-b border-slate-400/50 bg-[#08301f]">
               <th className="border-r border-slate-500/40 px-1.5 py-2 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-300">
                 Segno
               </th>
@@ -283,7 +283,7 @@ export function CecchinoTodayKpiPanel({
             {(panel.rows || []).map((row) => {
               const segnoLabel = kpiSegnoLabel(row)
               const primary = isKpiPrimaryRow(segnoLabel)
-              const rowBg = primary ? 'bg-[#1a3d5c]/60' : 'bg-transparent'
+              const rowBg = primary ? 'bg-[#0f4a33]/60' : 'bg-transparent'
               const labelClass = primary
                 ? 'font-bold text-white'
                 : 'font-medium text-slate-300'
@@ -387,14 +387,14 @@ export function CecchinoTodayKpiPanel({
         </table>
       </div>
 
-      <div className="space-y-2 bg-[#163352] p-3 xl:hidden">
+      <div data-mode="campo" className="space-y-2 bg-[#0c3a27] p-3 xl:hidden">
         {(panel.rows || []).map((row) => {
           const segnoLabel = kpiSegnoLabel(row)
           const mk = row.market_key
           return (
-            <article
+            <article data-mode="campo"
               key={row.market_key}
-              className="rounded-lg border border-slate-500/40 bg-[#1a3d5c]/40 p-3 text-xs text-white"
+              className="rounded-lg border border-slate-500/40 bg-[#0f4a33]/40 p-3 text-xs text-white"
             >
               <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="break-words font-semibold">{segnoLabel}</span>
@@ -483,7 +483,7 @@ export function CecchinoTodayKpiPanel({
       </div>
 
       {(panel.warnings ?? []).length > 0 && (
-        <div className="border-t border-slate-500/40 bg-[#0f2847] px-4 py-3 text-xs text-amber-200">
+        <div data-mode="campo" className="border-t border-slate-500/40 bg-[#08301f] px-4 py-3 text-xs text-amber-200">
           <ul className="list-disc space-y-1 pl-4">
             {(panel.warnings ?? []).map((w) => (
               <li key={w}>{w}</li>

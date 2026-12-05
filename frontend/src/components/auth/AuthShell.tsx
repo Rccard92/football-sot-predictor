@@ -10,7 +10,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
 
   if (loading) {
     return (
-      <div data-mode="campo" className="flex min-h-screen items-center justify-center bg-page" aria-busy="true">
+      <div className="flex min-h-screen items-center justify-center bg-page" aria-busy="true">
         <div className={`${todaySkeleton} h-10 w-48`} />
       </div>
     )
@@ -18,7 +18,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
   if (needsLogin) return <LoginPage />
   if (needsPasswordChange) {
     return (
-      <div data-mode="campo" className="min-h-screen bg-page">
+      <div className="min-h-screen bg-page">
         <ChangePasswordDialog required />
       </div>
     )

@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ChecklistEditor } from '../components/analyst/ChecklistEditor'
 import { MatchTable } from '../components/analyst/MatchTable'
+import {
+  ConfirmAddSheet,
+  EntryProgressionCell,
+  GiocateProgressionHeader,
+  RemoveSheet,
+  type ProgressionTarget,
+} from '../components/progression/GiocateProgression'
+import { ProgressioniHome } from './ProgressioniPage'
+import { listProgressions, type ProgSummary } from '../lib/progressionApi'
 import { todayCard, todayCardPadding, todaySectionSubtitle, todaySectionTitle } from '../components/cecchino/cecchinoTodayStyles'
 import { AdminHttpError } from '../lib/api'
 import {
@@ -108,7 +118,12 @@ function money(v: number | null | undefined): string {
 
 /** Diario analisi (dal 30/10/2026): sostituisce il file "IL CECCHINO (Report)". */
 export function DiarioAnalisiPage() {
-  const [tab, setTab] = useState<Tab>('tabella')
+  // 06/12/2026: ?scheda=giocate apre direttamente una scheda (pulsante «Aggiungi dalle Giocate» delle Progressioni)
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState<Tab>(() => {
+    const s = params.get('scheda')
+    return s === 'giocate' || s === 'progressioni' || s === 'report' || s === 'regole' ? s : 'tabella'
+  })
   const [period, setPeriod] = useState<Period>('month')
   const [meta, setMeta] = useState<JournalMeta | null>(null)
   const [analysts, setAnalysts] = useState<{ id: number; name: string }[]>([])
@@ -189,7 +204,8 @@ export function DiarioAnalisiPage() {
 
       {tab === 'tabella' ? <MatchTable /> : null}
       {tab === 'giocate' && meta ? <EntriesTab meta={meta} filters={filters} /> : null}
-      {tab === 'progressioni' && meta ? <CyclesTab meta={meta} userId={userId} onSaved={reloadMeta} /> : null}
+      {/* 06/12/2026 (Prompt 0 punto 3, D3): la scheda apre la nuova pagina Progressioni; le vecchie (cycles) restano nei dati */}
+      {tab === 'progressioni' ? <ProgressioniHome embedded onGoGiocate={() => setTab('giocate')} /> : null}
       {tab === 'report' ? <ReportTab filters={filters} /> : null}
       {tab === 'regole' ? <RulesTab /> : null}
     </div>
@@ -210,7 +226,7 @@ function EntryNotesLine({ entry }: { entry: JournalEntry }) {
   const reviews = (entry.reviews ?? []).filter((r) => r.text.trim())
   if (!parts.length && !reviews.length) return null
   return (
-    <span className="col-span-full block space-y-0.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[13px] text-slate-700 sm:ml-[122px]">
+    <span className="col-span-full block space-y-0.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[13px] text-slate-700 lg:ml-[122px]">
       {parts.map(([label, text]) => (
         <span key={label} className="block whitespace-pre-line">
           <span className="font-medium text-slate-500">{label}:</span> {text}
@@ -358,6 +374,13 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
   const [entries, setEntries] = useState<JournalEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
+  // 06/12/2026 (Prompt P): la progressione di chi guarda e il riquadro aperto (conferma o tolta)
+  const [mine, setMine] = useState<ProgSummary | null>(null)
+  const [sheet, setSheet] = useState<{ kind: 'add' | 'remove'; target: ProgressionTarget } | null>(null)
+  const fetchMine = useCallback(() => listProgressions().then((r) => setMine(r.mine && r.mine.status !== 'chiusa' ? r.mine : null), () => setMine(null)), [])
+  useEffect(() => {
+    void fetchMine()
+  }, [fetchMine])
 
   const fetchEntries = useCallback(
     () =>
@@ -392,6 +415,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
   const open = entries.find((e) => e.id === openId) ?? null
   return (
     <div className="space-y-4">
+      {mine ? <GiocateProgressionHeader prog={mine} /> : null}
       {weeks.map(([week, rows]) => {
         const settled = rows.filter((r) => r.outcome === 'won' || r.outcome === 'lost')
         const won = settled.filter((r) => r.outcome === 'won').length
@@ -417,7 +441,8 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
             </div>
             <div className="divide-y divide-slate-100">
               {rows.map((e) => (
-                <button key={e.id} type="button" onClick={() => setOpenId(e.id)} className="grid w-full gap-1 px-4 py-2.5 text-left hover:bg-slate-50 sm:grid-cols-[110px_minmax(0,1fr)_110px_96px_90px_110px_90px] sm:items-center sm:gap-3">
+                <div key={e.id} className={`${sheet?.target.entryId === e.id ? 'bg-brand-tint' : ''}`}>
+                <button type="button" onClick={() => setOpenId(e.id)} className="grid w-full min-w-0 gap-1 px-4 py-2.5 text-left hover:bg-slate-50 lg:grid-cols-[110px_minmax(0,1fr)_110px_96px_90px_110px_90px] lg:items-center lg:gap-3">
                   <span className="text-[13px] text-slate-500">{kickoffText(e.kickoff)}</span>
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium text-slate-900">
@@ -462,11 +487,28 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                   </span>
                   <EntryNotesLine entry={e} />
                 </button>
+                {e.progression && e.progression.state !== 'none' ? (
+                  <div className="px-4 pb-2.5 lg:pl-[138px]">
+                    <EntryProgressionCell
+                      value={e.progression}
+                      mine={meta.user_id === e.user_id}
+                      onAdd={() => setSheet({ kind: 'add', target: { progressionId: e.progression!.progression_id!, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: e.market_label } })}
+                      onRemove={() => setSheet({ kind: 'remove', target: { progressionId: e.progression!.progression_id!, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: e.market_label } })}
+                    />
+                  </div>
+                ) : null}
+                </div>
               ))}
             </div>
           </section>
         )
       })}
+      {sheet?.kind === 'add' ? (
+        <ConfirmAddSheet target={sheet.target} onClose={() => setSheet(null)} onDone={() => { setSheet(null); void fetchEntries(); void fetchMine() }} />
+      ) : null}
+      {sheet?.kind === 'remove' ? (
+        <RemoveSheet target={sheet.target} onClose={() => setSheet(null)} onDone={() => { setSheet(null); void fetchEntries(); void fetchMine() }} />
+      ) : null}
       {open ? (
         <EntryDrawer
           entry={open}
@@ -844,8 +886,8 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
         ) : null}
 
         {entry.is_exception ? (
-          <div className="rounded-xl border-2 border-[#B03030] p-3 text-[13px] text-slate-700">
-            <p className="font-semibold text-[#B03030]">{entry.coverage ? 'Copertura · giocata fuori regola su un segno più largo' : 'Eccezione · giocata fuori regola'}</p>
+          <div className="rounded-xl border-2 border-red-700 p-3 text-[13px] text-slate-700">
+            <p className="font-semibold text-red-700">{entry.coverage ? 'Copertura · giocata fuori regola su un segno più largo' : 'Eccezione · giocata fuori regola'}</p>
             <p className="mt-0.5">{entry.exception_reason}</p>
             <p className="mt-0.5 text-[12px] text-slate-500">Contata a parte, nelle «eccezioni», e non nel rendimento delle regole.</p>
           </div>
@@ -935,7 +977,8 @@ const SETTING_FIELDS: Record<MethodKey, { key: string; label: string; kind: 'eur
   ],
 }
 
-function CyclesTab({ meta, userId, onSaved }: { meta: JournalMeta; userId: number | null; onSaved: () => void }) {
+/** Vecchie progressioni (Cecchino, CeccXino, 8ª Meraviglia): fuori dal menu dal 06/12/2026, dati in sola lettura. */
+export function CyclesTab({ meta, userId, onSaved }: { meta: JournalMeta; userId: number | null; onSaved: () => void }) {
   const [cycles, setCycles] = useState<Cycle[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -1217,9 +1260,9 @@ const MOVE_NAMES: Record<string, string> = {
 
 /** Seconda lettura a 75' su tutte le gare del Diario (18/11/2026, 8 settimane): il mercato va verso il Cecchino? */
 const HEALTH_STYLE: Record<string, { color: string; background: string }> = {
-  ok: { color: '#1E6B3A', background: '#E7F5EC' },
-  errore: { color: '#B03030', background: '#FBEAEA' },
-  'da verificare': { color: '#8A5A00', background: '#FFF4DA' },
+  ok: { color: 'var(--color-emerald-700)', background: 'var(--color-emerald-50)' },
+  errore: { color: 'var(--color-red-700)', background: 'var(--color-red-50)' },
+  'da verificare': { color: 'var(--color-amber-800)', background: 'var(--color-amber-50)' },
 }
 
 /** «Salute dei dati» (risposta 5 di Giovanni, 05/12/2026 sera): i controlli permanenti della REGOLA «errori risolti

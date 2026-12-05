@@ -1,0 +1,256 @@
+/** Progressioni del Diario (Prompt P di Giovanni, 05/12/2026). Importi come testo con 2 decimali ("1024.24"). */
+
+import { AdminHttpError } from './api'
+
+function apiBase(): string {
+  const raw = import.meta.env.VITE_API_BASE_URL
+  if (raw === undefined || raw === null || String(raw).trim() === '') throw new Error('VITE_API_BASE_URL non configurata.')
+  return String(raw).replace(/\/+$/, '')
+}
+
+const BASE = '/api/analyst-journal/progressions'
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${apiBase()}${BASE}${path}`, { ...init, credentials: 'include' })
+  let body: unknown = null
+  if ((res.headers.get('content-type') ?? '').includes('application/json')) {
+    try {
+      body = await res.json()
+    } catch {
+      body = null
+    }
+  }
+  if (!res.ok) {
+    const o = (body ?? {}) as Record<string, unknown>
+    throw new AdminHttpError(res.status, typeof o.detail === 'string' ? o.detail : res.statusText, body)
+  }
+  return body as T
+}
+
+const send = <T,>(method: string, path: string, payload?: unknown) =>
+  request<T>(path, { method, headers: { 'Content-Type': 'application/json' }, body: payload === undefined ? undefined : JSON.stringify(payload) })
+
+export type ProgStatus = 'attiva' | 'pausa' | 'stop' | 'chiusa'
+export type RowState = 'in_corso' | 'vinta' | 'persa' | 'nulla'
+
+export type ProgRules = {
+  initial_bank: string
+  default_pct: string
+  max_pct: string
+  exposure_cap_pct: string
+  stop_pct: string
+  admin_pct: string
+  reinvest_pct: string
+  analyst_pct: string
+  clv_cap_pct: string
+  clv_min_plays: number
+}
+
+export type ProgSummary = {
+  id: number
+  user_id: number
+  user_name: string | null
+  status: ProgStatus
+  status_label: string
+  pct: string
+  pct_next: string | null
+  pct_next_approved: boolean
+  initial_bank: string
+  month: string
+  month_start_bank: string
+  hwm: string
+  opened_at: string
+  closed_at: string | null
+  /** primo mese ricostruito dalle giocate già chiuse (es. novembre di Cristian) */
+  rebuilt_from?: string | null
+  bank_now: string
+  month_profit: string
+  month_profit_pct: string | null
+  bank_morning: string
+  next_stake: string
+  exposure: string
+  exposure_cap: string
+  stop_level: string
+  stop_distance: string
+  stop_bar: number
+  plays_closed: number
+  plays_open: number
+  plays_won: number
+  max_drawdown_pct: string
+  clv?: { plays: number; mean_pct: number | null }
+}
+
+export type ProgRow = {
+  row_id: number
+  entry_id: number
+  day: string
+  kickoff: string | null
+  home_team: string
+  away_team: string
+  league_name: string | null
+  market_label: string
+  quota: string
+  pct: string
+  bank_morning: string
+  stake: string
+  state: RowState
+  profit: string | null
+  bank_after: string | null
+  is_exception: boolean
+  exception_reason: string | null
+}
+
+export type PctOption = { pct: number; label: string; enabled: boolean; reason: string | null }
+
+export type ProgDetail = {
+  progression: ProgSummary
+  rows: ProgRow[]
+  chart: { day: string; bank: string }[]
+  menu: PctOption[]
+  clv: { plays: number; mean_pct: number | null }
+  last_month: { id: number; month: string } | null
+  rules: ProgRules
+  today: string
+  can_admin: boolean
+  is_owner: boolean
+  /** quote delle ultime 200 giocate chiuse (simulazione d'esempio) */
+  odds_sample?: string[]
+}
+
+export type ProgMonth = {
+  id: number | null
+  month: string
+  pct: string
+  plays: number
+  won: number
+  start_bank: string
+  end_bank: string
+  hwm_before: string
+  distributable: string
+  admin_share: string
+  reinvest: string
+  analyst_share: string
+  next_bank: string
+  hwm_after: string
+  to_recover: string
+  max_drawdown_pct: string | null
+  status: 'da_approvare' | 'approvata' | 'aperto'
+  status_label: string
+  approved_by: string | null
+  approved_at: string | null
+  /** mese ricostruito dalle giocate già chiuse */
+  rebuilt?: boolean
+  /** le stesse giocate con la percentuale più alta del menù */
+  what_if?: { pct: number; end_bank: string } | null
+}
+
+export type AdminOverview = {
+  cards: {
+    pending_closes: { id: number; progression_id: number; month: string }[]
+    total_bank: string
+    active_count: number
+    analysts_count: number
+    admin_share: string
+    analyst_share: string
+    shares_month: string | null
+    shares_status: string | null
+    exposure: string
+    exposure_pct: string
+  }
+  progressions: ProgSummary[]
+  without: { user_id: number; user_name: string | null; plays?: number; won?: number; clv?: { plays: number; mean_pct: number | null } }[]
+  rules: ProgRules
+  log: { at: string; user_name: string | null; action: string; detail: string }[]
+}
+
+export type ProgList = { mine: ProgSummary | null; is_admin: boolean; rules: ProgRules; admin?: AdminOverview }
+
+export type AddCheck = {
+  entry_id: number
+  home_team: string
+  away_team: string
+  market_label: string
+  quota: string
+  kickoff: string | null
+  pct: string
+  bank_morning: string
+  stake: string
+  potential_win: string
+  exposure_before: string
+  exposure_after: string
+  exposure_cap: string
+  checks: { key: string; label: string; ok: boolean; reason: string | null }[]
+  ok: boolean
+  blocked: string | null
+  is_exception: boolean
+  exception_reason: string | null
+}
+
+/** Campo aggiunto alle giocate (colonna «Progressione» di Giocate). */
+export type EntryProgression = {
+  state: 'in' | 'can_add' | 'started' | 'blocked' | 'none'
+  progression_id: number | null
+  stake: string | null
+  can_remove: boolean
+  reason: string | null
+}
+
+export const listProgressions = () => request<ProgList>('')
+export const getProgression = (id: number) => request<ProgDetail>(`/${id}`)
+export const getMonths = (id: number) => request<{ progression: ProgSummary; months: ProgMonth[]; rules: ProgRules; can_admin: boolean }>(`/${id}/months`)
+export const getMonthRows = (id: number, month: string) => request<{ rows: ProgRow[] }>(`/${id}/months/${month}/rows`)
+export const monthsExportUrl = (id: number) => `${apiBase()}${BASE}/${id}/months/export`
+export const checkAdd = (id: number, entryId: number) => request<AddCheck>(`/${id}/check/${entryId}`)
+export const addEntry = (id: number, entryId: number) => send<{ added: AddCheck }>('POST', `/${id}/entries`, { entry_id: entryId })
+export const removeEntry = (id: number, entryId: number, reason: string) => send<{ removed: boolean }>('POST', `/${id}/entries/${entryId}/remove`, { reason })
+export const requestPct = (id: number, pct: number) => send<{ ok: boolean }>('POST', `/${id}/pct-request`, { pct })
+export const approvePct = (id: number) => send<{ ok: boolean }>('POST', `/${id}/pct-approve`)
+export const setProgressionStatus = (id: number, action: 'pause' | 'resume' | 'close') => send<{ status: ProgStatus }>('POST', `/${id}/${action}`)
+export const openProgression = (userId: number, initialBank: string, pct: number, startMonth: string | null = null) =>
+  send<{ id: number }>('POST', '', { user_id: userId, initial_bank: initialBank, pct, start_month: startMonth })
+export const approveMonth = (monthId: number) => send<{ id: number; status: string }>('POST', `/months/${monthId}/approve`)
+export const saveProgRules = (rules: Partial<ProgRules>) => send<{ rules: ProgRules }>('PATCH', '/rules', rules)
+
+/** "1024" -> "1.024" */
+export function thousands(digits: string): string {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+}
+
+/** "1024.24" -> "1.024,24" */
+export function eur(v: string | number | null | undefined, signed = false): string {
+  if (v === null || v === undefined || v === '') return '—'
+  const n = typeof v === 'number' ? v : Number(v)
+  if (!Number.isFinite(n)) return '—'
+  // a mano: il formato it-IT del browser non mette il punto nei numeri a 4 cifre (1024,24 invece di 1.024,24)
+  const [int, dec] = Math.abs(n).toFixed(2).split('.')
+  const s = `${thousands(int)},${dec}`
+  const sign = n < 0 ? '−' : signed && n > 0 ? '+' : ''
+  return `${sign}${s} €`
+}
+
+export function quotaText(v: string | number): string {
+  return Number(v).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
+
+/** "2026-12-01" -> "dicembre 2026" */
+export function monthName(iso: string, withYear = true): string {
+  const [y, m] = iso.split('-').map(Number)
+  return withYear ? `${MONTHS[m - 1]} ${y}` : MONTHS[m - 1]
+}
+
+export function nextMonthName(iso: string): string {
+  const [y, m] = iso.split('-').map(Number)
+  return MONTHS[m % 12] + (m === 12 ? ` ${y + 1}` : '')
+}
+
+export function prevMonthName(iso: string): string {
+  const [, m] = iso.split('-').map(Number)
+  return MONTHS[(m + 10) % 12]
+}
+
+export function dayShort(iso: string): string {
+  const [, m, d] = iso.split('-')
+  return `${d}/${m}`
+}

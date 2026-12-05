@@ -169,7 +169,7 @@ function RankWithPenalty({ rank, penalty, size }: { rank: number | null; penalty
   return (
     <span className={cls} title={penalty ? `Penalità in classifica: ${penalty} punti (posizione con i punti ufficiali)` : undefined}>
       {rank}ª
-      {penalty ? <span className="font-semibold text-[#B03030]">* {penaltyText(penalty)} pt</span> : null}
+      {penalty ? <span className="font-semibold text-red-700">* {penaltyText(penalty)} pt</span> : null}
     </span>
   )
 }
@@ -245,9 +245,9 @@ function RemainingLine({ row }: { row: MatchTableRow }) {
 
 const FORCE_WORD = { strong: 'DURO', even: 'MEDIO', weak: 'FACILE' } as const
 const FORCE_STYLE = {
-  strong: { color: '#FFFFFF', background: '#1F7A45' },
-  even: { color: '#46506A', background: '#EEF0F5' },
-  weak: { color: '#FFFFFF', background: '#B03030' },
+  strong: { color: 'var(--color-white)', background: 'var(--color-emerald-700)' },
+  even: { color: 'var(--color-slate-600)', background: 'var(--color-slate-100)' },
+  weak: { color: 'var(--color-white)', background: 'var(--color-red-700)' },
 } as const
 
 /** Una riga di forma nell'elenco (03/12/2026, prompt 9): 5 caselle con il finale grande e il PT piccolo sotto,
@@ -275,8 +275,8 @@ function ListFormRow({ label, short, block }: { label: string; short: string; bl
                 title={gameTitle(g, 'FT')}
                 className="inline-flex w-[28px] flex-col items-center rounded-[4px] py-px leading-none text-white @lg:w-[30px]"
                 style={{
-                  background: g.ft_outcome ? OUTCOME_FILL[g.ft_outcome] : '#E5E7EB',
-                  boxShadow: g.level === 'strong' ? 'inset 0 0 0 2px #1E293B' : undefined,
+                  background: g.ft_outcome ? OUTCOME_FILL[g.ft_outcome] : 'var(--color-slate-200)',
+                  boxShadow: g.level === 'strong' ? 'inset 0 0 0 2px var(--color-slate-800)' : undefined,
                 }}
               >
                 <span className="text-[11px] font-semibold tabular-nums">{g.ft ?? '·'}</span>
@@ -336,7 +336,7 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
       type="button"
       onClick={onSelect}
       className={`grid w-full grid-cols-[44px_minmax(0,1fr)_auto] gap-x-3 gap-y-2 border-b border-slate-100 px-3 py-3 text-left text-[13px] transition ${
-        selected ? 'border-l-4 border-l-[#2457B3] bg-[#E3EDFF]/60' : 'hover:bg-slate-50'
+        selected ? 'border-l-4 border-l-brand bg-brand-tint/60' : 'hover:bg-slate-50'
       } ${row.started ? 'opacity-70' : ''}`}
       aria-pressed={selected}
     >
@@ -677,7 +677,7 @@ function StandingsDrawer({ row, onClose }: { row: MatchTableRow; onClose: () => 
         {data ? (
           <>
             {data.penalties?.length ? (
-              <div className="rounded-lg border border-[#E8A3A3] bg-[#FDE8E8] px-3 py-2 text-[13px] text-[#B03030]">
+              <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-[13px] text-red-700">
                 <b>⚠ Penalizzazione:</b>{' '}
                 {data.penalties
                   .map((p) => {
@@ -746,12 +746,12 @@ function StandingsDrawer({ row, onClose }: { row: MatchTableRow; onClose: () => 
                       {kind === 'total' ? (
                         <>
                           <td className="px-1 py-1.5 text-right text-slate-500">{r.points_field ?? r.points}</td>
-                          <td className="px-1 py-1.5 text-right font-semibold text-[#B03030]">{r.penalty ? penaltyText(r.penalty) : ''}</td>
+                          <td className="px-1 py-1.5 text-right font-semibold text-red-700">{r.penalty ? penaltyText(r.penalty) : ''}</td>
                         </>
                       ) : null}
                       <td className="px-1 py-1.5 text-right font-semibold text-slate-900">
                         {r.points}
-                        {kind === 'total' && r.penalty ? <span className="text-[#B03030]">*</span> : null}
+                        {kind === 'total' && r.penalty ? <span className="text-red-700">*</span> : null}
                       </td>
                     </tr>
                   )
@@ -837,7 +837,7 @@ function SectionIndex({ fixtureId }: { fixtureId: number }) {
           {i ? <span className="text-slate-300">·</span> : null}
           <button
             type="button"
-            className="font-medium text-[#2457B3] hover:underline"
+            className="font-medium text-brand hover:underline"
             onClick={() => document.getElementById(`sez-${key}-${fixtureId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           >
             {label}
@@ -909,7 +909,7 @@ function MatchDetail({
       <div className="-mt-2">
         <HeaderTypeLine row={row} />
         {row.penalties ? (
-          <p className="mt-1 rounded-md px-2 py-1 text-[12px]" style={{ color: '#8A6400', background: '#FFF4D6' }}>
+          <p className="mt-1 rounded-md px-2 py-1 text-[12px]" style={{ color: 'var(--color-amber-800)', background: 'var(--color-amber-50)' }}>
             Penalità:{' '}
             {[
               row.penalties.home ? `${row.home_team} ${penaltyText(row.penalties.home)} punti` : null,
@@ -1121,7 +1121,7 @@ export function MatchTable() {
             type='button'
             aria-pressed={playable}
             onClick={() => resetTo(() => setPlayable((v) => !v))}
-            className={`rounded-lg border px-3 py-2 text-sm font-medium ${playable ? 'border-[#2457B3] bg-[#E3EDFF] text-[#2457B3]' : 'border-slate-300 bg-white text-slate-700'}`}
+            className={`rounded-lg border px-3 py-2 text-sm font-medium ${playable ? 'border-brand bg-brand-tint text-brand' : 'border-slate-300 bg-white text-slate-700'}`}
           >
             Solo con segni giocabili
           </button>
@@ -1144,7 +1144,7 @@ export function MatchTable() {
           {data?.my_day ? (
             <span
               className="text-[13px] font-medium"
-              style={{ color: data.my_day.count >= data.my_day.threshold ? '#8A6400' : '#5B6478' }}
+              style={{ color: data.my_day.count >= data.my_day.threshold ? 'var(--color-amber-800)' : 'var(--color-slate-600)' }}
               title="Soglia consigliata di giocate al giorno: solo un consiglio, non blocca"
             >
               tue giocate: {data.my_day.count}/{data.my_day.threshold} {day === today ? 'oggi' : 'nel giorno'}

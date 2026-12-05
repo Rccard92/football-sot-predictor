@@ -143,7 +143,7 @@ export function DataQualityTab({ refreshKey, onOpenMatch }: Props) {
             {exportOpen ? (
               <div
                 className="absolute right-0 z-40 mt-2 min-w-[220px] overflow-hidden rounded-xl shadow-xl"
-                style={{ background: '#0f1c2c', border: '1px solid var(--lab-border)' }}
+                style={{ background: 'var(--c-surface-2)', border: '1px solid var(--lab-border)' }}
               >
                 {(
                   [

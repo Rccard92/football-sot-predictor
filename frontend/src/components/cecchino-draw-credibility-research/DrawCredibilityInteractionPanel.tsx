@@ -66,7 +66,7 @@ export function DrawCredibilityInteractionPanel({ interactions }: Props) {
               <button
                 type="button"
                 className={`rounded-md px-2.5 py-1 ${
-                  source === 'primary' ? 'bg-violet-600 text-white' : 'text-violet-800'
+                  source === 'primary' ? 'bg-brand text-white' : 'text-violet-800'
                 }`}
                 onClick={() => setSource('primary')}
               >
@@ -75,7 +75,7 @@ export function DrawCredibilityInteractionPanel({ interactions }: Props) {
               <button
                 type="button"
                 className={`rounded-md px-2.5 py-1 ${
-                  source === 'sensitivity' ? 'bg-violet-600 text-white' : 'text-violet-800'
+                  source === 'sensitivity' ? 'bg-brand text-white' : 'text-violet-800'
                 }`}
                 onClick={() => setSource('sensitivity')}
               >

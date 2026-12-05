@@ -138,6 +138,12 @@ const icons: Record<NavIconName, ReactNode> = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
+  'trending-up': (
+    <>
+      <path d="M22 7 13.5 15.5 8.5 10.5 2 17" />
+      <path d="M16 7h6v6" />
+    </>
+  ),
   home: (
     <>
       <rect x="3" y="3" width="7" height="9" rx="1.5" />

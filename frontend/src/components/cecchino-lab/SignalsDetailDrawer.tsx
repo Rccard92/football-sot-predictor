@@ -253,7 +253,7 @@ function ActivationDrawerContent({ row }: { row: SignalActivationRow }) {
 
       <Link
         to={`/cecchino-today?fixture=${row.today_fixture_id}&date=${row.scan_date}`}
-        className="inline-flex rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+        className="inline-flex rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-strong"
       >
         Apri analisi Cecchino
       </Link>

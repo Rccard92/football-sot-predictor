@@ -27,7 +27,7 @@ export function CecchinoTodayPageHeader({
             type="button"
             onClick={() => onScanDay(false)}
             disabled={scanBusy}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-60"
           >
             {scanBusy ? 'Scansione in corso…' : 'Avvia scansione giornata'}
           </button>
@@ -37,7 +37,7 @@ export function CecchinoTodayPageHeader({
               type="button"
               onClick={() => onUpdateResults()}
               disabled={updateResultsLoading || scanBusy}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-60"
             >
               {updateResultsLoading ? 'Aggiornamento…' : 'Aggiorna risultati giornata'}
             </button>

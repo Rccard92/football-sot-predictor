@@ -1,0 +1,131 @@
+"""Progressioni del Diario analisi (Prompt P di Giovanni, 05/12/2026). Solo tabelle nuove.
+
+Ogni analista ha una sola progressione aperta: una cassa che punta una percentuale fissa della cassa del mattino
+sulle giocate che l'analista sceglie di mettere in progressione. A fine mese si divide solo l'utile oltre il
+massimo gia' raggiunto (30% amministratori, 20% reinvestito, 50% analista).
+
+Le vecchie progressioni (analyst_cycles, metodi Cecchino / CeccXino / 8a Meraviglia) restano com'erano, in sola
+lettura: queste tabelle non le toccano. Gli importi sono in euro, Numeric a due decimali (mai virgola mobile).
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+from app.models.mixins import TimestampMixin
+
+_PK = BigInteger().with_variant(Integer(), "sqlite")
+_EUR = Numeric(14, 2, asdecimal=True)
+_EXACT = Numeric(16, 6)  # puntata ed esito esatti: si arrotondano solo quando si mostrano
+_PCT = Numeric(5, 2, asdecimal=True)
+
+PROG_ACTIVE = "attiva"
+PROG_PAUSED = "pausa"
+PROG_STOP = "stop"
+PROG_CLOSED = "chiusa"
+PROG_STATUSES = (PROG_ACTIVE, PROG_PAUSED, PROG_STOP, PROG_CLOSED)
+
+MONTH_TO_APPROVE = "da_approvare"
+MONTH_APPROVED = "approvata"
+
+
+class AnalystProgression(Base, TimestampMixin):
+    """La progressione di un analista. `open_key` vale l'id dell'analista finche' non e' chiusa (poi NULL):
+    il vincolo di unicita' garantisce una sola progressione non chiusa per analista."""
+
+    __tablename__ = "analyst_progressions"
+
+    id: Mapped[int] = mapped_column(_PK, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(_PK, ForeignKey("app_users.id"), nullable=False, index=True)
+    open_key: Mapped[int | None] = mapped_column(_PK, nullable=True, unique=True)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    opened_by: Mapped[int | None] = mapped_column(_PK, ForeignKey("app_users.id"), nullable=True)
+    initial_bank: Mapped[Decimal] = Xpct: Mapped[Decimal] = mapped_column(_PCT, nullable=False)  # % del mese in corso (1.00 = 1%)
+    pct_next: Mapped[Decimal | None] = mapped_column(_PCT, nullable=True)  # richiesta per il mese dopo
+    pct_next_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pct_next_requested_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
+    pct_next_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pct_next_approved_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default=PROG_ACTIVE)
+    month: Mapped[date] = mapped_column(Date, nullable=False)  # primo giorno del mese in corso
+    month_start_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    hwm: Mapped[Decimal] = mapped_column(_EUR, nullable=False)  # soglia: cassa ripartita dopo l'ultima divisione
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 06/12/2026: primo mese ricostruito dalle giocate gia' chiuse (es. novembre di Cristian), None se parte da oggi
+    rebuilt_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class AnalystProgressionEntry(Base, TimestampMixin):
+    """Una giocata del Diario messa in progressione. `active_key` = id della giocata finche' non viene tolta:
+    una sola riga attiva per giocata. Cassa del mattino e puntata si fissano all'aggiunta e non cambiano piu'."""
+
+    __tablename__ = "analyst_progression_entries"
+
+    id: Mapped[int] = mapped_column(_PK, primary_key=True, autoincrement=True)
+    progression_id: Mapped[int] = mapped_column(_PK, ForeignKey("analyst_progressions.id"), nullable=False, index=True)
+    entry_id: Mapped[int] = mapped_column(_PK, ForeignKey("analyst_entries.id"), nullable=False, index=True)
+    active_key: Mapped[int | None] = mapped_column(_PK, nullable=True, unique=True)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)  # giorno del calcio d'inizio, ora italiana
+    kickoff: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    quota: Mapped[Decimal] = mapped_column(Numeric(8, 3, asdecimal=True), nullable=False)
+    pct: Mapped[Decimal] = mapped_column(_PCT, nullable=False)
+    bank_morning: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    stake: Mapped[Decimal] = mapped_column(_EXACT, nullable=False)
+    is_exception: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    exception_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    added_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    removed_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
+    remove_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outcome: Mapped[str | None] = mapped_column(String(12), nullable=True)  # won | lost | void, dalla giocata
+    profit: Mapped[Decimal | None] = mapped_column(_EXACT, nullable=True)
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AnalystProgressionMonth(Base, TimestampMixin):
+    """Chiusura di un mese (Prompt P punto 7). Nasce «da approvare»; l'amministratore la approva."""
+
+    __tablename__ = "analyst_progression_months"
+    __table_args__ = (UniqueConstraint("progression_id", "month", name="uq_analyst_prog_months_prog_month"),)
+
+    id: Mapped[int] = mapped_column(_PK, primary_key=True, autoincrement=True)
+    progression_id: Mapped[int] = mapped_column(_PK, ForeignKey("analyst_progressions.id"), nullable=False, index=True)
+    month: Mapped[date] = mapped_column(Date, nullable=False)
+    pct: Mapped[Decimal] = mapped_column(_PCT, nullable=False)
+    start_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    end_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    hwm_before: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    distributable: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    admin_share: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    reinvest: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    analyst_share: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    next_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    hwm_after: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    to_recover: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    max_drawdown_pct: Mapped[Decimal | None] = mapped_column(Numeric(6, 1, asdecimal=True), nullable=True)
+    plays: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    won: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=MONTH_TO_APPROVE)
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    approved_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AnalystProgressionLog(Base, TimestampMixin):
+    """Registro di ogni azione: aggiunta, tolta con motivo, cambio %, pausa, riattivazione, stop, chiusure,
+    approvazioni e modifiche delle regole. Solo righe nuove, mai cancellate."""
+
+    __tablename__ = "analyst_progression_log"
+
+    id: Mapped[int] = mapped_column(_PK, primary_key=True, autoincrement=True)
+    progression_id: Mapped[int | None] = mapped_column(_PK, nullable=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(_PK, nullable=True)
+    action: Mapped[str] = mapped_column(String(24), nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

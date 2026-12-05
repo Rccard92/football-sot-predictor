@@ -32,7 +32,7 @@ export function PatternLeagueHeatmap({ heatmap, onSelectCell }: Props) {
   const option = {
     backgroundColor: 'transparent',
     tooltip: {
-      backgroundColor: '#0f1c2c',
+      backgroundColor: '#0a2a1c',
       borderColor: 'rgba(255,255,255,0.12)',
       textStyle: { color: '#e8eef5', fontSize: 12 },
       formatter: (params: { data?: [number, number, number | null] }) => {
@@ -85,7 +85,7 @@ export function PatternLeagueHeatmap({ heatmap, onSelectCell }: Props) {
       left: 'center',
       bottom: 0,
       inRange: {
-        color: ['#ef4444', '#1a2f47', '#22c55e'],
+        color: ['#ef4444', '#22342b', '#22c55e'],
       },
       textStyle: { color: '#8aa0b5' },
     },

@@ -129,7 +129,7 @@ export function CecchinoTodayScanProgressCard({ job }: Props) {
           ) : null}
         </div>
         {isRunning ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand px-2.5 py-1 text-xs font-semibold text-white">
             <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
             Scanning
           </span>

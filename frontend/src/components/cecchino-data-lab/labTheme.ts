@@ -1,18 +1,18 @@
-/** Tema locale Cecchino Lab — isolato dal tema globale app. */
+/** Tema Cecchino Lab: dal 05/12/2026 segue i colori del marchio (Campo/Notte). */
 
 export const labCssVars = {
-  '--lab-bg': '#0b1624',
-  '--lab-bg-elevated': '#122033',
-  '--lab-surface': '#15263a',
-  '--lab-surface-2': '#1a2f47',
-  '--lab-border': 'rgba(120, 190, 220, 0.14)',
-  '--lab-cyan': '#2ee6ff',
-  '--lab-cyan-dim': 'rgba(46, 230, 255, 0.15)',
-  '--lab-ok': '#3dd68c',
-  '--lab-warn': '#f0b429',
-  '--lab-err': '#f07178',
-  '--lab-text': '#e8f1f8',
-  '--lab-muted': '#8aa0b5',
+  '--lab-bg': 'var(--c-bg)',
+  '--lab-bg-elevated': 'var(--c-surface)',
+  '--lab-surface': 'var(--c-surface)',
+  '--lab-surface-2': 'var(--c-surface-2)',
+  '--lab-border': 'var(--c-border)',
+  '--lab-cyan': 'var(--c-brand)',
+  '--lab-cyan-dim': 'color-mix(in oklab, var(--c-brand) 15%, transparent)',
+  '--lab-ok': 'var(--color-emerald-600)',
+  '--lab-warn': 'var(--color-amber-600)',
+  '--lab-err': 'var(--color-red-600)',
+  '--lab-text': 'var(--c-text)',
+  '--lab-muted': 'var(--c-text-muted)',
 } as const
 
 export function qualityLabel(status: string): string {

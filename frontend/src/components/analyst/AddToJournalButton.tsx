@@ -423,7 +423,7 @@ export function JournalDialog({
                       type="button"
                       aria-pressed={answers[a.key] === v}
                       onClick={() => setAnswers((x) => ({ ...x, [a.key]: v }))}
-                      className={`px-2.5 py-1 text-[13px] font-medium ${answers[a.key] === v ? 'bg-[#2457B3] text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+                      className={`px-2.5 py-1 text-[13px] font-medium ${answers[a.key] === v ? 'bg-brand text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
                     >
                       {v === 'nv' ? a.none : values[v]}
                     </button>
@@ -499,7 +499,7 @@ export function JournalDialog({
             type="button"
             onClick={() => void save()}
             disabled={busy || !info || fx?.started}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${exception ? 'bg-[#B03030] hover:bg-[#962828]' : 'bg-slate-900 hover:bg-slate-800'}`}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${exception ? 'bg-red-700 hover:bg-red-800' : 'bg-slate-900 hover:bg-slate-800'}`}
           >
             {busy ? 'Salvo…' : exception ? 'Salva eccezione' : 'Salva nel diario'}
           </button>
@@ -528,7 +528,7 @@ function SignStateBox({ check, reason, onReason }: { check: PlayCheck; reason: s
   if (s.state === 'blocked' || s.state === 'out') {
     return (
       <div className="space-y-2">
-        <div className="space-y-2 rounded-xl border-2 border-[#B03030] p-3" role="alert">
+        <div className="space-y-2 rounded-xl border-2 border-red-700 p-3" role="alert">
           <p className="font-semibold" style={{ color: C.loss.text }}>
             {s.state === 'out' ? 'Fuori fascia' : 'Bloccato'}: si compra solo come {s.coverage ? 'copertura' : 'eccezione'}
           </p>

@@ -55,7 +55,7 @@ export function MetricTooltip({ metric, children, className }: Props) {
           role="tooltip"
           className="absolute left-0 top-full z-40 mt-2 w-64 rounded-lg px-3 py-2 text-xs leading-relaxed shadow-lg"
           style={{
-            background: '#0f1c2c',
+            background: '#0a2a1c',
             border: '1px solid var(--lab-border)',
             color: 'var(--lab-text)',
           }}

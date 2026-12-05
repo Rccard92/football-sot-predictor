@@ -47,7 +47,7 @@ export function CecchinoTodayFixtureDrawer({ open, onClose, title, children }: P
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="absolute inset-y-0 left-0 flex h-[100dvh] w-[calc(100vw-24px)] max-w-[420px] flex-col bg-[#F6F7F9] shadow-xl sm:w-[390px]"
+        className="absolute inset-y-0 left-0 flex h-[100dvh] w-[calc(100vw-24px)] max-w-[420px] flex-col bg-slate-50 shadow-xl sm:w-[390px]"
       >
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-3">
           <h2 id={titleId} className="text-sm font-semibold text-slate-900">

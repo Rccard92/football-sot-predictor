@@ -49,7 +49,7 @@ export function CecchinoTodayFilters({
             onClick={() => onStatusFilterChange(opt.value)}
             className={`rounded-full px-3 py-1 text-xs font-medium transition ${
               statusFilter === opt.value
-                ? 'bg-blue-600 text-white'
+                ? 'bg-brand text-white'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >

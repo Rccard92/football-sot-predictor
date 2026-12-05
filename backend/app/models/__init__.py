@@ -76,6 +76,12 @@ from app.models.analyst_capitolato import (
     AnalystVenueGeo,
     AnalystWeather,
 )
+from app.models.analyst_progression import (
+    AnalystProgression,
+    AnalystProgressionEntry,
+    AnalystProgressionLog,
+    AnalystProgressionMonth,
+)
 from app.models.cecchino_v3 import (
     CecchinoV3EvaluatorPlay,
     CecchinoV3EvaluatorRun,
@@ -149,6 +155,10 @@ from app.models.cecchino_v4 import (  # Cecchino V4: tabelle proprie, additive
 from app.models.cecchino_v5 import CecchinoV5Play  # Cecchino V5: giocate degli specialisti, additiva
 
 __all__ = [
+    "AnalystProgression",
+    "AnalystProgressionEntry",
+    "AnalystProgressionLog",
+    "AnalystProgressionMonth",
     "CecchinoXgLeagueTag",
     "AppUser",
     "AppUserSession",

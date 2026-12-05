@@ -28,7 +28,7 @@ export function FlatRoiExplorer({ outcomes, goals }: Props) {
     textStyle: { color: '#8aa0b5' },
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#0f1c2c',
+      backgroundColor: '#0a2a1c',
       borderColor: 'rgba(120,190,220,0.2)',
       textStyle: { color: '#e8f1f8' },
       formatter: (params: Array<{ dataIndex: number; value: number }>) => {

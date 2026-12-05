@@ -183,6 +183,8 @@ export type JournalEntry = {
   /** 03/12/2026: copertura (prompt 19) e campionato fuori perimetro (prompt 13), calcolati in lettura */
   coverage?: boolean
   out_of_perimeter?: boolean
+  /** 06/12/2026 (Prompt P): colonna «Progressione» di Giocate */
+  progression?: import('./progressionApi').EntryProgression | null
 }
 
 export type FixtureInfo = {

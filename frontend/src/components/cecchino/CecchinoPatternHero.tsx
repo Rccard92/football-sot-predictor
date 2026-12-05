@@ -34,7 +34,7 @@ const CHECK_MARK: Record<number, { sign: string; tone: string }> = {
 /** Lettura indipendente dei moduli sul mercato del pattern. */
 function ModuleVerdictBlock({ verdict }: { verdict: ModuleVerdict }) {
   return (
-    <div className="mt-3 rounded-md border border-slate-500/40 bg-[#0f2847]/60 px-2.5 py-2">
+    <div data-mode="campo" className="mt-3 rounded-md border border-slate-500/40 bg-[#08301f]/60 px-2.5 py-2">
       <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${VERDICT_TONE[verdict.key]}`}>
         {verdict.label}
       </span>
@@ -113,7 +113,7 @@ export function CecchinoPatternHero({
         const idx = indexFor?.(key)
         const open = openKey === g.key
         return (
-          <article key={g.key} className="rounded-lg border border-slate-500/40 bg-[#1a3d5c]/40 p-3 text-white">
+          <article data-mode="campo" key={g.key} className="rounded-lg border border-slate-500/40 bg-[#0f4a33]/40 p-3 text-white">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-lg font-bold">{MARKET_LABELS[key] ?? g.first.market_label}</span>
@@ -185,14 +185,14 @@ export function CecchinoPatternHero({
 
   return (
     <section className="overflow-hidden rounded-xl border border-slate-300 shadow-md" data-testid={`pattern-hero-${model}`}>
-      <div className="bg-[#1e3a5f] px-4 py-3">
+      <div data-mode="campo" className="bg-[#0b4a30] px-4 py-3">
         <h3 className="text-sm font-bold tracking-wide text-white sm:text-base">PREDIZIONE {model} · PATTERN ACCESI</h3>
         <p className="mt-1 text-[10px] text-slate-300 sm:text-xs">
           Mercati con quota Bet365 indicati dai Pattern Master {model} accesi · per ognuno la lettura indipendente dei moduli: confermato, smentito o discordante
         </p>
       </div>
 
-      <div className="bg-[#163352] p-3">
+      <div data-mode="campo" className="bg-[#0c3a27] p-3">
         {patterns?.status !== 'ok' ? (
           <p className="px-1 py-2 text-sm text-slate-300">Pattern Master {model} non disponibili per questa partita.</p>
         ) : (

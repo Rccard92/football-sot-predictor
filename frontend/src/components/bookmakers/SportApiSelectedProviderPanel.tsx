@@ -64,7 +64,7 @@ export function SportApiSelectedProviderPanel({
           type="button"
           onClick={() => void runDetail()}
           disabled={busy}
-          className="mt-3 rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-600 disabled:opacity-50"
+          className="mt-3 rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand disabled:opacity-50"
         >
           {busy ? 'Sync…' : 'Aggiorna dettaglio Sisal'}
         </button>
@@ -84,7 +84,7 @@ export function SportApiSelectedProviderPanel({
           type="button"
           onClick={() => void runDetail()}
           disabled={busy}
-          className="rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-600 disabled:opacity-50"
+          className="rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand disabled:opacity-50"
         >
           {busy ? 'Sync…' : 'Aggiorna dettaglio'}
         </button>

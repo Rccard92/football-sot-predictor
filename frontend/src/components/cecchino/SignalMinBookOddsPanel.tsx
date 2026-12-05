@@ -318,7 +318,7 @@ export function SignalMinBookOddsPanel({
           type="button"
           onClick={() => void handleSaveAndBacktest()}
           disabled={busy || loading || hasValidationErrors}
-          className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
         >
           {backtesting ? 'Ricalcolo…' : 'Salva e ricalcola'}
         </button>

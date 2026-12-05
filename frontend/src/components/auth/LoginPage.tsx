@@ -6,7 +6,7 @@ import { BrandLockup } from '../brand/BrandLockup'
 export function LoginPage() {
   const { refresh } = useAuth()
   return (
-    <div data-mode="campo" className="flex min-h-screen items-center justify-center bg-page px-4">
+    <div className="flex min-h-screen items-center justify-center bg-page px-4">
       <div className="w-full max-w-sm rounded-3xl bg-surface p-6 shadow-card">
         <BrandLockup />
         <h1 className="mt-4 text-xl font-semibold text-slate-900">Accedi al Cecchino</h1>

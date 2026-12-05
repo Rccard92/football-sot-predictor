@@ -4,27 +4,27 @@ import type { EvaluatedSign, MatchTableRow, OddsMoveMarket, RowEvaluation, Table
 
 // un colore per ogni significato
 export const C = {
-  win: { text: '#1F7A45', fill: '#1F9D55', bg: '#E7F6EC' },
-  loss: { text: '#B03030', fill: '#D64545', bg: '#FDE8E8' },
-  even: { text: '#5B6478', fill: '#8A94A6', bg: '#EEF0F5' },
-  warn: { text: '#8A6400', dot: '#C99A00', bg: '#FFF4D6' },
-  cmd: { text: '#2457B3', bg: '#E3EDFF' },
-  market: { bg: '#F4F5F8' },
-  model: { text: '#2457B3', bg: '#EEF4FF' },
-  level: '#46506A',
+  win: { text: 'var(--color-emerald-700)', fill: 'var(--color-emerald-600)', bg: 'var(--color-emerald-50)' },
+  loss: { text: 'var(--color-red-700)', fill: 'var(--color-red-600)', bg: 'var(--color-red-50)' },
+  even: { text: 'var(--color-slate-600)', fill: 'var(--color-slate-400)', bg: 'var(--color-slate-100)' },
+  warn: { text: 'var(--color-amber-800)', dot: 'var(--color-amber-500)', bg: 'var(--color-amber-50)' },
+  cmd: { text: 'var(--c-brand)', bg: 'var(--c-brand-tint)' },
+  market: { bg: 'var(--color-slate-100)' },
+  model: { text: 'var(--c-brand)', bg: 'var(--c-brand-tint)' },
+  level: 'var(--color-slate-600)',
 }
 export const OUTCOME_FILL: Record<TableOutcome, string> = { V: C.win.fill, N: C.even.fill, P: C.loss.fill }
 
 /** tipo di partita ed equilibrio (modifica 16): mai verde o rosso */
 export const CLASS_STYLE: Record<string, { color: string; background: string; borderColor: string }> = {
-  Squilibrio: { color: '#B4500A', background: '#FFF1E6', borderColor: '#F3B27A' },
-  Equilibrio: { color: '#1F5FA8', background: '#E8F1FB', borderColor: '#9CC0E8' },
+  Squilibrio: { color: 'var(--color-orange-700)', background: 'var(--color-orange-50)', borderColor: 'var(--color-orange-300)' },
+  Equilibrio: { color: 'var(--color-sky-700)', background: 'var(--color-sky-50)', borderColor: 'var(--color-sky-300)' },
   // 05/12/2026 sera (prompt M): colore suo, mai verde o rosso
-  'Equilibrio aperto': { color: '#6B3FA0', background: '#F3EEFB', borderColor: '#C9B3E8' },
-  'Equilibrio forte': { color: '#FFFFFF', background: '#1F5FA8', borderColor: '#1F5FA8' },
-  'Scala 1X': { color: '#46506A', background: '#F4F5F8', borderColor: '#CFD5E2' },
-  'Scala X2': { color: '#46506A', background: '#F4F5F8', borderColor: '#CFD5E2' },
-  Transizione: { color: '#46506A', background: '#F4F5F8', borderColor: '#CFD5E2' },
+  'Equilibrio aperto': { color: 'var(--color-violet-700)', background: 'var(--color-violet-50)', borderColor: 'var(--color-violet-300)' },
+  'Equilibrio forte': { color: 'var(--color-white)', background: 'var(--color-sky-700)', borderColor: 'var(--color-sky-700)' },
+  'Scala 1X': { color: 'var(--color-slate-600)', background: 'var(--color-slate-100)', borderColor: 'var(--color-slate-300)' },
+  'Scala X2': { color: 'var(--color-slate-600)', background: 'var(--color-slate-100)', borderColor: 'var(--color-slate-300)' },
+  Transizione: { color: 'var(--color-slate-600)', background: 'var(--color-slate-100)', borderColor: 'var(--color-slate-300)' },
 }
 export const MATCH_TYPE_HELP =
   'Squilibrio: X almeno 4,00 e la quota più alta fra 1 e 2 è almeno il doppio dell’altra. Equilibrio: rapporto fra 1 e 2 sotto 1,5 e X fino a 3,60. Equilibrio aperto: rapporto sotto 1,5 e X sopra 3,60. Altrimenti Scala 1X o X2, verso la favorita.'
