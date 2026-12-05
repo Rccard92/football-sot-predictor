@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
-from sqlalchemy import JSON, func, or_, select
+from sqlalchemy import JSON, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from app.services.api_football_client import ApiFootballError, ApiFootballQuotaExhausted
@@ -1060,7 +1060,85 @@ def job_history_players(ctx: JobContext) -> dict[str, Any]:
     return {**counts, "api_calls": ctx.client.calls - start_calls, "finished": finished}
 
 
+# --- job: team_map ------------------------------------------------------------------------------------------------------------
+# 05/12/2026: neopromosse e retrocesse non collegate allo storico (nome API diverso, es. "Hull City" / "Hull"): 500 partite
+# 2026/27 su 2.291, la V5 le trattava come squadre senza passato. Le partite di agosto-ottobre sono sia nel Lab sia in V4:
+# stesso campionato, stesso giorno (+-1), stesso risultato e avversaria gia' collegata danno il nome dello storico. Si collega
+# solo con almeno TEAM_INFER_MIN partite concordi e TEAM_INFER_SHARE dei casi. Nessuna chiamata API, nessun dato cancellato:
+# si riempiono solo i nomi mancanti.
+TEAM_INFER_MIN = 5
+TEAM_INFER_SHARE = 0.75
+TEAM_INFER_CONFIDENCE = 0.99
+_TEAM_INFER_SQL = """
+WITH v AS (
+    SELECT league_code, match_date, home_team_api_id, away_team_api_id, home_team_history AS hh, away_team_history AS ah,
+           ft_home, ft_away
+    FROM cecchino_v4_fixtures
+    WHERE status IN ('FT', 'AET', 'PEN') AND ft_home IS NOT NULL AND (home_team_history IS NULL OR away_team_history IS NULL)
+)
+SELECT v.league_code, v.home_team_api_id AS team_id, l.home_team AS lab_name
+FROM v JOIN cecchino_lab_matches l
+  ON l.division_code = v.league_code AND abs(l.match_date - v.match_date) <= 1
+ AND l.ft_home_goals = v.ft_home AND l.ft_away_goals = v.ft_away AND (v.ah IS NULL OR l.away_team = v.ah)
+WHERE v.hh IS NULL
+UNION ALL
+SELECT v.league_code, v.away_team_api_id, l.away_team
+FROM v JOIN cecchino_lab_matches l
+  ON l.division_code = v.league_code AND abs(l.match_date - v.match_date) <= 1
+ AND l.ft_home_goals = v.ft_home AND l.ft_away_goals = v.ft_away AND (v.hh IS NULL OR l.home_team = v.hh)
+WHERE v.ah IS NULL
+"""
+
+
+def pick_team_names(rows: list[tuple[str, int, str]]) -> dict[tuple[str, int], str]:
+    """(campionato, id squadra API, nome Lab) per ogni partita compatibile -> nome Lab scelto, solo se netto."""
+    votes: dict[tuple[str, int], dict[str, int]] = {}
+    for league, team_id, name in rows:
+        if team_id is None or not name:
+            continue
+        bucket = votes.setdefault((str(league), int(team_id)), {})
+        bucket[str(name)] = bucket.get(str(name), 0) + 1
+    out: dict[tuple[str, int], str] = {}
+    for key, bucket in votes.items():
+        name, n = max(bucket.items(), key=lambda kv: kv[1])
+        if n >= TEAM_INFER_MIN and n / sum(bucket.values()) >= TEAM_INFER_SHARE:
+            out[key] = name
+    return out
+
+
+def job_team_map(ctx: JobContext) -> dict[str, Any]:
+    if ctx.db.get_bind().dialect.name != "postgresql":
+        return {"linked": 0, "skipped": "solo su PostgreSQL"}
+    picks = pick_team_names([(r[0], r[1], r[2]) for r in ctx.db.execute(text(_TEAM_INFER_SQL)).all()])
+    linked: list[dict[str, Any]] = []
+    fixtures_fixed = 0
+    for (league, team_id), name in sorted(picks.items()):
+        row = ctx.db.scalars(
+            select(CecchinoV4TeamMap).where(CecchinoV4TeamMap.league_code == league, CecchinoV4TeamMap.api_team_id == team_id).limit(1)
+        ).first()
+        if row is not None and row.verified:
+            continue  # una scelta fatta a mano non si tocca
+        if row is None:
+            continue
+        row.history_team_name = name
+        row.confidence = TEAM_INFER_CONFIDENCE
+        for col_id, col_name in (
+            (CecchinoV4Fixture.home_team_api_id, CecchinoV4Fixture.home_team_history),
+            (CecchinoV4Fixture.away_team_api_id, CecchinoV4Fixture.away_team_history),
+        ):
+            res = ctx.db.execute(
+                update(CecchinoV4Fixture)
+                .where(CecchinoV4Fixture.league_code == league, col_id == team_id, col_name.is_(None))
+                .values({col_name.key: name})
+            )
+            fixtures_fixed += int(res.rowcount or 0)
+        linked.append({"league_code": league, "api_team_id": team_id, "api_team_name": row.api_team_name, "history_team_name": name})
+    ctx.db.commit()
+    return {"linked": len(linked), "fixtures_fixed": fixtures_fixed, "teams": linked}
+
+
 JOBS: dict[str, Callable[[JobContext], dict[str, Any]]] = {
+    "team_map": job_team_map,
     "fixtures": job_fixtures,
     "post_match": job_post_match,
     "lineups": job_lineups,
