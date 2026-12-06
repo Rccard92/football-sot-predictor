@@ -195,3 +195,35 @@ def test_calendar_404_means_no_matches_that_day(v4_db):
     assert out["errors"] == 0 and out["not_found"] == 1
     row = v4_db.scalars(select(CecchinoV4SportApiEvent)).one()
     assert row.event_id is None and row.match_json["events"] == 0
+
+
+def test_every_name_of_a_player_links_and_old_snapshot_is_relinked(v4_db):
+    f = _fixture(v4_db)
+    pm = v4_db.scalars(select(CecchinoV4PlayerMinutes).where(CecchinoV4PlayerMinutes.player_api_id == 1000)).one()
+    pm.player_name = "Mario"  # come "Yuri" per Yuri Berchiche: il nome breve non basta a collegare
+    v4_db.commit()
+    api = FakeSportApi()
+    pl.run(v4_db, now=NOW, client=api)
+    row = v4_db.scalars(select(CecchinoV4ProbableLineup)).one()
+    assert row.lineups_json["linked"] == {"home": 10, "away": 11}
+    assert pl.best_lineup(v4_db, f)[1] is None  # 10 su 11: la V5 non la usa ancora
+
+    other = CecchinoV4Fixture(api_fixture_id=8999, league_code="I1", api_league_id=135, competition="Serie A", season_label="2026/2027",
+                              match_date=date(2026, 11, 22), kickoff_at=KICK - timedelta(days=14), status="FT", home_team_api_id=1,
+                              away_team_api_id=2, home_team="AC Milan", away_team="Inter")
+    v4_db.add(other)
+    v4_db.flush()
+    v4_db.add(CecchinoV4PlayerMinutes(fixture_id=other.id, team_api_id=1, player_api_id=1000, player_name="Mario Rossi0",
+                                      minutes=90, started=True))
+    v4_db.commit()
+    out = pl.run(v4_db, now=NOW + timedelta(minutes=61), client=api)
+    assert out["unchanged"] == 1 and out["relinked"] == 1 and out["new_snapshots"] == 0
+    row = v4_db.scalars(select(CecchinoV4ProbableLineup)).one()
+    assert row.lineups_json["linked"] == {"home": 11, "away": 11} and row.lineups_json["home"]["starters"][0]["id"] == 1000
+    assert pl.best_lineup(v4_db, f)[1] == "probabile"
+
+
+def test_fold_name_reads_html_entities():
+    from app.services.cecchino_v4.live.normalize import fold_name
+
+    assert fold_name("L. O&apos;Nien") == fold_name("L. O'Nien") == "l o nien"
