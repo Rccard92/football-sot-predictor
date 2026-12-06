@@ -340,6 +340,35 @@ def summary(db: Session, prog: AnalystProgression, now: datetime, rules: dict[st
     }
 
 
+def recent_rows(db: Session, user_id: int | None, now: datetime, limit: int = 8) -> dict[str, Any]:
+    """Riquadro «In progressione» della Dashboard (06/12/2026): le giocate in progressione del mese delle progressioni
+    non chiuse (dell'analista, o di tutti per l'amministratore). Prima le aperte (per calcio d'inizio), poi le chiuse
+    piu' recenti; open_count = giocate aperte in progressione («In gioco adesso»)."""
+    q = select(AnalystProgression).where(AnalystProgression.status != PROG_CLOSED)
+    if user_id is not None:
+        q = q.where(AnalystProgression.user_id == user_id)
+    progs = list(db.execute(q).scalars().all())
+    nm = names(db, {p.user_id for p in progs})
+    epoch = datetime.min.replace(tzinfo=timezone.utc)
+    opened: list[tuple[datetime, dict[str, Any]]] = []
+    closed: list[tuple[datetime, dict[str, Any]]] = []
+    for prog in progs:
+        rows = _rows(db, prog, prog.month)
+        afters = calc.running_banks(prog.month_start_bank, _calc_rows(rows))
+        for (pe, e), a in zip(rows, afters):
+            item = _row_payload(pe, e, a)
+            item["user_name"] = nm.get(prog.user_id)
+            ko = _aware(pe.kickoff) or epoch
+            (opened if pe.profit is None else closed).append((ko, item))
+    opened.sort(key=lambda t: t[0])
+    closed.sort(key=lambda t: t[0], reverse=True)
+    return {
+        "has_progression": bool(progs),
+        "open_count": len(opened),
+        "rows": [i for _, i in opened + closed][:limit],
+    }
+
+
 def detail(db: Session, prog: AnalystProgression, now: datetime) -> dict[str, Any]:
     rules = load_rules(db)
     st = state(db, prog, now, rules)

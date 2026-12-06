@@ -197,6 +197,9 @@ export type EntryProgression = {
 }
 
 export const listProgressions = () => request<ProgList>('')
+/** Riquadro «In progressione» della Dashboard (06/12/2026): aperte prima, poi le chiuse più recenti. */
+export type RecentProgRows = { has_progression: boolean; open_count: number; rows: (ProgRow & { user_name: string | null })[] }
+export const getRecentProgRows = () => request<RecentProgRows>('/recent')
 export const getProgression = (id: number) => request<ProgDetail>(`/${id}`)
 export const getMonths = (id: number) => request<{ progression: ProgSummary; months: ProgMonth[]; rules: ProgRules; can_admin: boolean }>(`/${id}/months`)
 export const getMonthRows = (id: number, month: string) => request<{ rows: ProgRow[] }>(`/${id}/months/${month}/rows`)
