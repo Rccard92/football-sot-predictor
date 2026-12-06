@@ -3,8 +3,9 @@
 - Password: hash scrypt con sale casuale; la password generata dall'admin vale fino al primo accesso,
   poi il cambio e' obbligatorio (`must_change_password`).
 - Sessione: token casuale nel cookie HttpOnly `cecchino_session`; nel database solo lo SHA-256, cosi' una
-  copia del database non basta per entrare. Scade dopo `user_session_days` giorni; al massimo
-  `user_max_devices` sessioni attive per account (la piu' vecchia viene scollegata).
+  copia del database non basta per entrare. Scade dopo `user_session_days` giorni. Con `user_max_devices` > 0
+  al massimo quel numero di sessioni attive per account (la meno usata viene scollegata); 0 = nessun limite
+  (scelta dell'utente, 06/12/2026).
 - Chi chiama (`Principal`): utente con sessione, accesso di emergenza con la password admin storica
   (cookie `cecchino_admin_session`, vale come amministratore), la chiave API personale di un account
   (solo letture) oppure la chiave di audit dell'MCP (solo GET).
@@ -122,18 +123,26 @@ def active_sessions(db: Session, user_id: int, now: datetime | None = None) -> l
     return [s for s in rows if _aware(s.expires_at) > now]
 
 
+def max_devices_limit(settings: Settings | None = None) -> int | None:
+    """Limite di dispositivi collegati insieme, oppure None se non c'e' limite (valore 0 o negativo)."""
+    value = int((settings or get_settings()).user_max_devices)
+    return value if value > 0 else None
+
+
 def create_user_session(
     db: Session, user: AppUser, *, ip: str | None, agent: str | None, settings: Settings | None = None
 ) -> str:
-    """Nuova sessione; se l'account ha gia' il massimo di dispositivi, si scollega il meno usato di recente."""
+    """Nuova sessione; con un limite di dispositivi (>0) e gia' raggiunto, si scollega il meno usato di recente.
+    Con `user_max_devices` = 0 (dal 06/12/2026) non si scollega nessuno."""
     settings = settings or get_settings()
     now = _now()
-    current = active_sessions(db, user.id, now)
-    max_devices = max(1, int(settings.user_max_devices))
-    while len(current) >= max_devices:
-        oldest = current.pop(0)
-        oldest.revoked_at = now
-        oldest.revoke_reason = "limite_dispositivi"
+    max_devices = max_devices_limit(settings)
+    if max_devices:
+        current = active_sessions(db, user.id, now)
+        while len(current) >= max_devices:
+            oldest = current.pop(0)
+            oldest.revoked_at = now
+            oldest.revoke_reason = "limite_dispositivi"
     token = secrets.token_urlsafe(32)
     db.add(
         AppUserSession(

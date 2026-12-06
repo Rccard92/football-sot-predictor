@@ -75,8 +75,10 @@ class Settings(BaseSettings):
     # email dell'accesso di emergenza (con ADMIN_PASSWORD); vuota = si usa la parola "admin"
     emergency_admin_email: str = ""
     user_session_days: int = 30
-    # 06/12/2026: da 2 a 3 (telefono + tablet + PC); con 2 il terzo accesso scollegava in silenzio un altro dispositivo
-    user_max_devices: int = 3
+    # Dispositivi collegati insieme per account; 0 = nessun limite. 06/12/2026: prima 2, poi 3, poi tolto su
+    # richiesta dell'utente ("togli il limite per il momento"): ogni browser e l'icona Home di iPhone/iPad
+    # contano a parte, quindi il limite scollegava gente che usava solo i suoi dispositivi.
+    user_max_devices: int = 0
 
     prematch_refresh_minutes_before: int = 30
     prematch_refresh_window_minutes: int = 10

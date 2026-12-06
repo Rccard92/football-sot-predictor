@@ -1,6 +1,7 @@
 """Accessi da piu' dispositivi (06/12/2026, caso Cristian: iPhone + iPad + PC).
 
-- Il limite e' 3 dispositivi: il quarto accesso scollega il meno usato di recente.
+- Nessun limite di dispositivi (scelta dell'utente): tutti restano collegati insieme. Se si rimette un limite
+  (USER_MAX_DEVICES > 0), l'accesso in piu' scollega il meno usato di recente.
 - /auth/me spiega perche' un dispositivo non e' piu' collegato (limite, password cambiata, revoca, scaduta),
   ma non dopo un logout volontario.
 - Dopo il cambio password il dispositivo che l'ha cambiata resta dentro, gli altri devono usare la nuova.
@@ -78,12 +79,22 @@ def _login(db, pw: str, ua: str, settings: Settings | None = None):
     return auth_routes.login(_req(ua=ua), {"email": EMAIL, "password": pw}, db, settings or _settings())
 
 
-def test_default_limit_is_three_devices():
-    assert Settings().user_max_devices == 3
+def test_default_no_device_limit():
+    assert Settings().user_max_devices == 0
+    assert user_auth.max_devices_limit(_settings()) is None
 
 
-def test_three_devices_stay_connected_fourth_kicks_oldest(db):
+def test_no_limit_all_devices_stay_connected_together(db):
     s = _settings()
+    tokens = [_token(_login(db, TEMP_PW, f"dispositivo-{i}", s)) for i in range(10)]
+    for t in tokens:
+        assert _body(auth_routes.me(_req(t), db, s))["authenticated"] is True
+    reasons = [r for r in db.execute(select(AppUserSession.revoke_reason)).scalars()]
+    assert reasons == [None] * 10
+
+
+def test_with_a_limit_the_extra_device_kicks_oldest(db):
+    s = _settings(user_max_devices=3)
     tokens = [_token(_login(db, TEMP_PW, ua, s)) for ua in ("iphone", "ipad", "pc")]
     for t in tokens:
         assert _body(auth_routes.me(_req(t), db, s))["authenticated"] is True

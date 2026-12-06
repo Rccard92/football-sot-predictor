@@ -16,7 +16,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.access_control import TAB_CATALOG, require_admin_principal
-from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.user_auth import (
     KIND_API_KEY,
@@ -27,6 +26,7 @@ from app.core.user_auth import (
     generate_api_key,
     generate_password,
     hash_password,
+    max_devices_limit,
     normalize_email,
     revoke_user_sessions,
 )
@@ -94,7 +94,7 @@ def _with_activity(db: Session, user: AppUser) -> dict[str, Any]:
     return {
         **user_payload(user),
         "active_devices": len(sessions),
-        "max_devices": max(1, int(get_settings().user_max_devices)),
+        "max_devices": max_devices_limit(),  # None = nessun limite
         "last_seen_at": max((_aware(s.last_seen_at) for s in sessions), default=None),
     }
 

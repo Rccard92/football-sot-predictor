@@ -479,7 +479,7 @@ export function UsersAdminPanel() {
                       {u.phone ? ` · ${u.phone}` : ''}
                     </p>
                     <p className="text-[13px] text-slate-500">
-                      Ultimo accesso {fmt(u.last_login_at)} · dispositivi collegati {u.active_devices ?? 0}/{u.max_devices ?? 3}
+                      Ultimo accesso {fmt(u.last_login_at)} · dispositivi collegati {u.active_devices ?? 0}{u.max_devices ? `/${u.max_devices}` : ''}
                     </p>
                     <p className="text-[13px] text-slate-500">{tabsText}</p>
                     {u.has_api_key ? (

@@ -30,6 +30,7 @@ from app.core.user_auth import (
     failed_logins_left,
     hash_password,
     login_lockout_remaining,
+    max_devices_limit,
     normalize_email,
     password_problem,
     register_failed_login,
@@ -69,7 +70,7 @@ def _me(principal, settings: Settings, *, session_ended: str | None = None) -> d
         out: dict[str, Any] = {"enforced": bool(settings.auth_enforced), "authenticated": False}
         if session_ended:
             out["session_ended"] = session_ended
-            out["max_devices"] = max(1, int(settings.user_max_devices))
+            out["max_devices"] = max_devices_limit(settings)  # None = nessun limite
         return out
     return {
         "enforced": bool(settings.auth_enforced),
