@@ -163,4 +163,19 @@ def refresh_recent_results(
             pass
     finally:
         db.close()
+
+    # ricontrollo delle giocate in progressione chiuse in diretta con il finale ufficiale (06/12/2026)
+    db = session_factory()
+    try:
+        from app.services.analyst.live_settle import reconcile_live_settled
+
+        summary["analyst_live_reconciled"] = reconcile_live_settled(db)
+    except Exception:  # noqa: BLE001
+        logger.exception("auto results: ricontrollo delle chiusure in diretta non riuscito")
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+    finally:
+        db.close()
     return summary

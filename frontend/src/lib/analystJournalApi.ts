@@ -171,6 +171,7 @@ export type JournalEntry = {
   outcome: Outcome
   result_ht: string | null
   result_ft: string | null
+  live_note?: string | null
   profit: number | null
   profit_units: number | null
   locked: boolean

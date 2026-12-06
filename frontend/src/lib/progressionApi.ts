@@ -98,6 +98,7 @@ export type ProgRow = {
   bank_after: string | null
   is_exception: boolean
   exception_reason: string | null
+  live_note?: string | null
 }
 
 export type PctOption = { pct: number; label: string; enabled: boolean; reason: string | null }

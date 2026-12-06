@@ -24,6 +24,7 @@ from app.models.analyst_journal import (
     AnalystEntry,
 )
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
+from app.services.analyst.live_settle import live_note
 from app.services.analyst.staking import METHOD_LABELS, SettledBet, cycle_state, suggest_stake
 
 # --- mercati (stesse chiavi di Today, Bet Builder e V3) -------------------------------------------
@@ -186,6 +187,7 @@ def entry_payload(entry: AnalystEntry, *, user_name: str | None = None, now: dat
         "outcome": entry.outcome,
         "result_ht": entry.result_ht,
         "result_ft": entry.result_ft,
+        "live_note": live_note(entry),  # chiusa in diretta (06/12/2026)
         "profit": entry.profit,
         "profit_units": entry.profit_units,
         "settled_at": _aware(entry.settled_at).isoformat() if entry.settled_at else None,

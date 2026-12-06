@@ -105,6 +105,11 @@ class AnalystEntry(Base, TimestampMixin):
     answers_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     risk_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     tech_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # chiusura in diretta delle giocate in progressione (06/12/2026): settle_source "live" quando l'esito e' stato
+    # deciso a partita in corso (o appena finita); live_settle_json conserva minuto, punteggio visto e l'ultima
+    # osservazione, poi il ricontrollo con il finale ufficiale (verified true/false)
+    settle_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    live_settle_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class AnalystMatchNote(Base, TimestampMixin):

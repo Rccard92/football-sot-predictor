@@ -463,6 +463,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                   <span>
                     <span className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${OUTCOME_BADGE[e.outcome]}`}>{OUTCOME_LABELS[e.outcome]}</span>
                     {e.result_ft ? <span className="ml-1.5 text-[13px] tabular-nums text-slate-500">{e.result_ft}{e.result_ht ? ` (${e.result_ht})` : ''}</span> : null}
+                    {e.live_note ? <span className="mt-1 block text-[12px] text-slate-500">{e.live_note}</span> : null}
                     {e.out_of_rules ? (
                       <span
                         className="mt-1 block w-fit rounded-full bg-rose-50 px-2 py-0.5 text-[12px] font-medium text-rose-700 ring-1 ring-inset ring-rose-200"
@@ -847,6 +848,7 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
             Esito: <span className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${OUTCOME_BADGE[entry.outcome]}`}>{OUTCOME_LABELS[entry.outcome]}</span>
             {entry.result_ft ? ` · finale ${entry.result_ft}` : ''}
             {entry.result_ht ? ` · primo tempo ${entry.result_ht}` : ''}
+            {entry.live_note ? ` · ${entry.live_note}` : ''}
             {entry.profit !== null ? ` · ${money(entry.profit)}` : ''}
           </p>
           {toolBits.length ? <p className="mt-1 text-[13px] text-slate-500">Il tool, quando l&apos;hai scelta: {toolBits.join(' · ')}</p> : null}

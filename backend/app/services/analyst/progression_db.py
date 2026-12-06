@@ -33,6 +33,7 @@ from app.models.analyst_progression import (
 from app.models.app_user import ROLE_ADMIN, AppUser
 from app.services.analyst import progression as calc
 from app.services.analyst.leagues import league_admitted
+from app.services.analyst.live_settle import live_note
 from app.services.reserve_teams import reserve_in
 
 STATUS_LABELS = {PROG_ACTIVE: "Attiva", PROG_PAUSED: "In pausa", PROG_STOP: "Stop del mese", PROG_CLOSED: "Chiusa"}
@@ -299,6 +300,7 @@ def _row_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decim
         "bank_after": _money(bank_after),
         "is_exception": bool(pe.is_exception),
         "exception_reason": pe.exception_reason,
+        "live_note": live_note(e),  # chiusa in diretta (06/12/2026)
     }
 
 
