@@ -13,7 +13,7 @@ export default defineConfig({
   preview: {
     host: '0.0.0.0',
     port: Number(process.env.PORT) || 8080,
-    allowedHosts: ['.up.railway.app'],
+    allowedHosts: ['.up.railway.app', '.cecchino.app'],
     proxy: backendProxyTarget
       ? { '/api': { target: backendProxyTarget, changeOrigin: true, xfwd: true, secure: true } }
       : undefined,
@@ -21,6 +21,6 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 8080,
-    allowedHosts: ['.up.railway.app'],
+    allowedHosts: ['.up.railway.app', '.cecchino.app'],
   },
 })
