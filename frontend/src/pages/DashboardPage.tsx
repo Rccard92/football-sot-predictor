@@ -16,6 +16,10 @@ import {
   type CecchinoTodayListFixture,
   type CecchinoTodayListResponse,
 } from '../lib/cecchinoTodayApi'
+import { eur, getRecentProgRows, quotaText, type RecentProgRows, type RowState } from '../lib/progressionApi'
+
+/** Stato della riga di progressione -> stesso badge degli esiti del Diario. */
+const ROW_OUTCOME: Record<RowState, Outcome> = { in_corso: 'pending', vinta: 'won', persa: 'lost', nulla: 'void' }
 
 /** Dashboard (05/12/2026): pagina iniziale con i colori del marchio. Due blocchi, ognuno visibile solo a chi ha la scheda
  *  da cui vengono i dati: utile dal Diario analisi (in unita', perche' le giocate non hanno ancora la puntata in euro)
@@ -335,19 +339,16 @@ export function DashboardPage() {
     [today],
   )
 
-  const name = me?.user?.first_name?.trim()
+  // 06/12/2026: riquadro «In progressione» e «In gioco adesso» dalle giocate in progressione, non da tutto il Diario
+  const prog = useLoad<RecentProgRows>(showDiario, () => getRecentProgRows(), [])
+  // l'accesso amministratore d'emergenza non ha un utente: e' Antonio
+  const name = me?.user?.first_name?.trim() || (me?.kind === 'emergency_admin' ? 'Antonio' : undefined)
   const total = report?.status === 'ok' ? report.data.total : null
   const monthKey = today.slice(0, 7)
   const month = report?.status === 'ok' ? report.data.months.find((m) => m.month === monthKey) ?? null : null
   const months = report?.status === 'ok' ? report.data.months.slice(0, 6) : []
   const entryList = entries?.status === 'ok' ? entries.data : []
   const points = useMemo(() => cumulativeByDay(entryList), [entryList])
-  const pending = entryList.filter((e) => e.outcome === 'pending')
-  const recent = useMemo(() => {
-    const open = entryList.filter((e) => e.outcome === 'pending').sort((a, b) => (a.kickoff ?? '').localeCompare(b.kickoff ?? ''))
-    const closed = entryList.filter((e) => e.outcome !== 'pending')
-    return [...open, ...closed].slice(0, 6)
-  }, [entryList])
 
   const flat = useMemo(() => (fixtures?.status === 'ok' ? flattenFixtures(fixtures.data) : []), [fixtures])
   const next = useMemo(() => pickFixtures(flat, 8), [flat])
@@ -392,7 +393,11 @@ export function DashboardPage() {
                 value={fmtPct(total?.win_pct)}
                 hint={total ? `${total.won} su ${total.won + total.lost} · quota media ${fmtQuota(total.avg_quota)}` : undefined}
               />
-              <Kpi label="In gioco adesso" value={String(pending.length)} hint={pending.length === 1 ? 'giocata aperta' : 'giocate aperte'} />
+              <Kpi
+                label="In gioco adesso"
+                value={prog?.status === 'ok' ? String(prog.data.open_count) : '—'}
+                hint={prog?.status === 'ok' ? (prog.data.open_count === 1 ? 'giocata aperta in progressione' : 'giocate aperte in progressione') : undefined}
+              />
             </>
           ) : report?.status === 'error' ? (
             <div className="col-span-2 lg:col-span-4">
@@ -502,44 +507,50 @@ export function DashboardPage() {
         {showDiario ? (
           <Card className={`p-4 sm:p-5 ${showToday ? 'lg:col-span-5' : 'lg:col-span-12'}`}>
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className={cardTitle}>Le giocate</h2>
+              <h2 className={cardTitle}>In progressione</h2>
               <Link
-                to="/diario-analisi"
+                to="/progressioni"
                 className="rounded-xl px-2.5 py-1.5 text-[13px] font-semibold text-brand hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
-                Apri il Diario →
+                Apri le Progressioni →
               </Link>
             </div>
-            {entries?.status === 'ok' ? (
-              recent.length ? (
+            {prog?.status === 'ok' ? (
+              prog.data.rows.length ? (
                 <ul className="-mx-2">
-                  {recent.map((e) => (
-                    <li key={e.id} className="flex items-center gap-3 rounded-2xl px-2 py-2.5 hover:bg-surface-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[14px] font-medium text-ink">
-                          {e.home_team} <span className="text-muted">–</span> {e.away_team}
-                        </p>
-                        <p className="truncate text-[13px] text-muted">
-                          {e.market_label} · {fmtQuota(e.quota)}
-                          {isAdmin && e.user_name ? ` · ${e.user_name}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <OutcomeBadge outcome={e.outcome} />
-                        {e.outcome !== 'pending' && e.profit_units != null ? (
-                          <span className={`text-[13px] font-semibold tabular-nums ${toneOf(e.profit_units)}`}>{fmtUnits(e.profit_units)}</span>
-                        ) : (
-                          <span className="text-[13px] tabular-nums text-muted">{e.kickoff ? formatKickoffTime(e.kickoff) : dayLabel(e.match_date)}</span>
-                        )}
-                      </div>
-                    </li>
-                  ))}
+                  {prog.data.rows.map((r) => {
+                    const profit = r.profit === null ? null : Number(r.profit)
+                    return (
+                      <li key={r.row_id} className="flex items-center gap-3 rounded-2xl px-2 py-2.5 hover:bg-surface-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[14px] font-medium text-ink">
+                            {r.home_team} <span className="text-muted">–</span> {r.away_team}
+                          </p>
+                          <p className="truncate text-[13px] text-muted">
+                            {r.market_label} · {quotaText(r.quota)} · {eur(r.stake)}
+                            {isAdmin && r.user_name ? ` · ${r.user_name}` : ''}
+                          </p>
+                          {r.live_note ? <p className="truncate text-[12px] text-muted">{r.live_note}</p> : null}
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <OutcomeBadge outcome={ROW_OUTCOME[r.state]} />
+                          {profit !== null ? (
+                            <span className={`text-[13px] font-semibold tabular-nums ${toneOf(profit)}`}>{eur(r.profit, true)}</span>
+                          ) : (
+                            <span className="text-[13px] tabular-nums text-muted">{r.kickoff ? formatKickoffTime(r.kickoff) : dayLabel(r.day)}</span>
+                          )}
+                        </div>
+                      </li>
+                    )
+                  })}
                 </ul>
               ) : (
-                <p className="py-6 text-center text-[14px] text-muted">Ancora nessuna giocata nel Diario.</p>
+                <p className="py-6 text-center text-[14px] text-muted">
+                  {prog.data.has_progression ? 'Nessuna giocata in progressione questo mese.' : 'Nessuna progressione aperta.'}
+                </p>
               )
-            ) : entries?.status === 'error' ? (
-              <ErrorNote text={entries.message} />
+            ) : prog?.status === 'error' ? (
+              <ErrorNote text={prog.message} />
             ) : (
               <div className="space-y-2">
                 {[0, 1, 2, 3].map((i) => (

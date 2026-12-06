@@ -112,6 +112,17 @@ def get_rules(principal: Principal = Depends(journal_principal), db: Session = D
     return {"rules": pdb.load_rules(db)}
 
 
+@router.get("/recent")
+def recent(principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Riquadro «In progressione» della Dashboard: giocate in progressione (aperte prima) e quante sono in gioco."""
+    now = _now()
+    uid = None if principal.is_admin else _uid(principal)
+    if not principal.is_admin and uid is None:
+        return {"has_progression": False, "open_count": 0, "rows": []}
+    _refresh(db, uid, now)
+    return pdb.recent_rows(db, uid, now)
+
+
 @router.get("/cron/close", dependencies=[Depends(_health_token)])
 def cron_close(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Cron leggero delle 00:05 (chiave DIARIO_HEALTH_TOKEN): esiti e chiusure dei mesi. Si puo' rifare."""
