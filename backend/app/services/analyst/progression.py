@@ -189,9 +189,9 @@ def clv_text(clv_values: list[float]) -> str:
 
 
 def max_pct_allowed(clv_values: list[float], rules: dict[str, Any]) -> tuple[int, str | None]:
-    """Tetto del CLV (prompt del 05/12/2026, punti 1 e 2). CLV = media sulle giocate chiuse con chiusura letta.
-    Sotto 100 giocate il CLV non sblocca nulla: resta la percentuale di partenza (1%). Con 100 giocate o piu' e
-    CLV medio non positivo: fino al 2%. Oltre il 2% solo con CLV positivo su almeno 100 giocate.
+    """Tetto del CLV (prompt del 05/12/2026, punti 1 e 2; decisione di Giovanni del 06/12/2026, correzioni punto 5).
+    CLV = media sulle giocate chiuse con chiusura letta. Con CLV non positivo o sotto 100 giocate: permessi 1% e 2%
+    (clv_cap_pct), bloccati 3-4-5%. Oltre il 2% solo con CLV positivo su almeno 100 giocate.
     Torna la voce piu' alta permessa e il motivo del limite."""
     top = int(D(rules["max_pct"]))
     base = int(D(rules["default_pct"]))
@@ -199,10 +199,9 @@ def max_pct_allowed(clv_values: list[float], rules: dict[str, Any]) -> tuple[int
     need = int(rules["clv_min_plays"])
     n = len(clv_values)
     mean = (sum(clv_values) / n) if n else None
-    if n < need:
-        return min(top, base), f"{clv_text(clv_values)}: sotto {need} giocate il limite resta {base}%"
-    if mean is None or mean <= 0:
-        return min(top, cap), f"{clv_text(clv_values)}: serve un CLV positivo per andare oltre il {cap}%"
+    reason = f"bloccato finché il CLV non è positivo su almeno {need} giocate (oggi {clv_text(clv_values)})"
+    if n < need or mean is None or mean <= 0:
+        return min(top, max(base, cap)), reason
     return top, None
 
 

@@ -24,6 +24,7 @@ from app.models.analyst_journal import (
     AnalystEntry,
 )
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
+from app.services.analyst.live_entries import live_payload
 from app.services.analyst.live_settle import live_note
 from app.services.analyst.staking import METHOD_LABELS, SettledBet, cycle_state, suggest_stake
 
@@ -199,6 +200,8 @@ def entry_payload(entry: AnalystEntry, *, user_name: str | None = None, now: dat
         "answers": getattr(entry, "answers_json", None),
         "risk_note": getattr(entry, "risk_note", None),
         "tech": getattr(entry, "tech_json", None),
+        # giocate LIVE (06/12/2026, punto 10): None per le giocate pre-gara
+        "live": live_payload(entry),
     }
 
 
@@ -399,7 +402,7 @@ def checklist_hints(db: Session, fx: CecchinoTodayFixture, market_key: str | Non
         row = kpi_row(fx, market_key)
         if row and row.get("quota_cecchino") and row.get("quota_book"):
             hints["quota_statistica"] = (
-                f"Quota del tool {float(row['quota_cecchino']):.2f} contro book {float(row['quota_book']):.2f}"
+                f"Quota del tool {float(row['quota_cecchino']):.2f} contro book {float(row['quota_book']):.2f}".replace(".", ",")
                 + (f" (probabilità del tool {float(row['prob_cecchino']) * 100:.0f}%)" if row.get("prob_cecchino") else "")
             )
     if fx.local_fixture_id:
@@ -480,7 +483,20 @@ def _bucket() -> dict[str, Any]:
     }
 
 
-def _add(b: dict[str, Any], e: AnalystEntry) -> None:
+def progression_money(e: AnalystEntry, stake: Any, profit: Any, quota: Any) -> tuple[float, float]:
+    """Puntata e profitto in euro di una giocata in progressione (06/12/2026, correzioni punto 4): conta la puntata
+    della progressione, mai sommata a quella del Diario. Profitto della progressione se c'e', altrimenti dall'esito."""
+    s = float(stake)
+    if profit is not None:
+        return s, float(profit)
+    if e.outcome == ENTRY_WON:
+        return s, round(s * (float(quota or e.quota) - 1.0), 2)
+    if e.outcome == ENTRY_LOST:
+        return s, -s
+    return s, 0.0
+
+
+def _add(b: dict[str, Any], e: AnalystEntry, money: tuple[float, float] | None = None) -> None:
     b["entries"] += 1
     b["minutes"] += int(e.minutes_spent or 0)
     # CLV (09/11/2026): conta appena c'e' la chiusura, anche prima del risultato; esclusi i rimborsi
@@ -508,7 +524,10 @@ def _add(b: dict[str, Any], e: AnalystEntry) -> None:
         b["exp_won"] += 1 if e.outcome == ENTRY_WON else 0
     b["quota_sum"] += float(e.quota)
     b["units"] += float(e.profit_units or 0.0)
-    if e.stake:
+    if money is not None:
+        b["staked"] += money[0]
+        b["profit"] += money[1]
+    elif e.stake:
         b["staked"] += float(e.stake)
         b["profit"] += float(e.profit or 0.0)
     prob = (e.tool_json or {}).get("probability")
@@ -521,6 +540,9 @@ def _add(b: dict[str, Any], e: AnalystEntry) -> None:
     if p is not None:
         b["prob_sum"] += p / 100.0 if p > 1 else p
         b["prob_n"] += 1
+
+
+_add_money = _add
 
 
 def _finish(b: dict[str, Any]) -> dict[str, Any]:
@@ -555,6 +577,15 @@ def _finish(b: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+RULE_ROW_LABELS = {
+    "dentro": "Dentro le regole",
+    "fuori": "Fuori dalle regole",
+    "perimetro": "Fuori perimetro",
+    "live_dentro": "LIVE dentro le regole",
+    "live_eccezioni": "LIVE eccezioni",
+}
+
+
 def build_report(
     entries: list[AnalystEntry],
     *,
@@ -563,6 +594,7 @@ def build_report(
     quota_codes: set[str] | None = None,
     inside_ids: set[int] | None = None,
     perimeter_ids: set[int] | None = None,
+    money: dict[int, tuple[float, float]] | None = None,
 ) -> dict[str, Any]:
     """Report come nel file (segni per mese e gruppo, gestione cassa) + confronto con il tool e scheda.
 
@@ -571,6 +603,11 @@ def build_report(
     codes = codes or {}
     code_labels = code_labels or {}
     quota_codes = quota_codes or set()
+    money = money or {}
+
+    def _add(b: dict[str, Any], e: AnalystEntry) -> None:  # noqa: F811 - con la puntata della progressione
+        _add_money(b, e, money.get(e.id))
+
     by_code: dict[str, dict[str, Any]] = defaultdict(_bucket)
     by_rule: dict[str, dict[str, Any]] = defaultdict(_bucket)
     total = _bucket()
@@ -593,7 +630,10 @@ def build_report(
             _add(by_code[code], e)
         # 05/12/2026 (correttivi del 04/12, prompt 5): stesso conto del valore delle regole, i campionati fuori
         # perimetro non sono mai "dentro" e le eccezioni nemmeno
-        if inside_ids is not None:
+        # 06/12/2026 (punto 10): le giocate LIVE in righe a parte, mai mescolate al pre-gara
+        if getattr(e, "is_live", None):
+            key = "live_eccezioni" if getattr(e, "is_exception", None) else "live_dentro"
+        elif inside_ids is not None:
             key = "perimetro" if e.id in (perimeter_ids or set()) else "dentro" if e.id in inside_ids else "fuori"
         else:
             key = "fuori" if mine & quota_codes else "dentro"
@@ -625,8 +665,8 @@ def build_report(
             for c, b in sorted(by_code.items(), key=lambda x: (-x[1]["lost"], -x[1]["entries"]))
         ],
         "rules": [
-            {"key": k, "label": {"dentro": "Dentro le regole", "fuori": "Fuori dalle regole", "perimetro": "Fuori perimetro"}[k], **_finish(by_rule[k])}
-            for k in ("dentro", "fuori", "perimetro")
+            {"key": k, "label": RULE_ROW_LABELS[k], **_finish(by_rule[k])}
+            for k in ("dentro", "fuori", "perimetro", "live_dentro", "live_eccezioni")
             if k in by_rule
         ],
     }

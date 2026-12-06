@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,9 +17,10 @@ from app.models.fixture import Fixture
 from app.services.analyst.calendar import load_games, team_schedule
 from app.services.analyst.form import LeagueSeason
 from app.services.analyst.lineups import HABIT_GAMES, api_team_ids, habitual_xi, injuries_for, squad_status, team_lineups
-from app.services.analyst.odds_reads import kpi_quotes, movement, reads_for
+from app.services.analyst.odds_reads import MISSING_FROM, RETRY_BEFORE, RETRY_KIND, kpi_quotes, movement, reads_for
 
 logger = logging.getLogger(__name__)
+_ROME = ZoneInfo("Europe/Rome")
 
 
 def _aware(dt: datetime | None) -> datetime | None:
@@ -48,18 +50,33 @@ def compute_extras(
 
 
 def _odds_moves(db, fixtures, locals_, targets, seasons, picked, out, yellows) -> None:
-    reads = reads_for(db, [int(f.id) for f in fixtures])
+    ids = [int(f.id) for f in fixtures]
+    reads = reads_for(db, ids)
+    retries = reads_for(db, ids, RETRY_KIND)
     for f in fixtures:
         r = reads.get(int(f.id))
         if r is None:
             continue
         morning, cecchino = kpi_quotes(f)
+        read_at = _aware(r.read_at)
+        retry = retries.get(int(f.id))
+        kickoff = _aware((targets.get(int(f.id)) or {}).get("kickoff"))
         out[int(f.id)]["odds_move"] = {
             "status": r.status,
-            "read_at": _aware(r.read_at).isoformat() if r.read_at else None,
+            "read_at": read_at.isoformat() if read_at else None,
             "markets": movement(morning, r.markets_json or {}, cecchino) if r.status == "ok" else [],
             # 05/12/2026 sera (Giovanni, prompt F): tutte le quote della seconda lettura, non solo i 9 mercati del movimento
             "quotes": {str(k): float(v) for k, v in (r.markets_json or {}).items() if v} if r.status == "ok" else {},
+            # 06/12/2026 (correzioni, punto 1): secondo tentativo a T-30 per i segni senza quota e regola «mancante»
+            "missing_rule": bool(read_at and read_at.astimezone(_ROME).date() >= MISSING_FROM),
+            "retry_due": (kickoff - RETRY_BEFORE).isoformat() if kickoff else None,
+            "retry": {
+                "status": retry.status,
+                "read_at": _aware(retry.read_at).isoformat() if retry.read_at else None,
+                "quotes": {str(k): float(v) for k, v in (retry.markets_json or {}).items() if v} if retry.status == "ok" else {},
+            }
+            if retry is not None
+            else None,
         }
 
 

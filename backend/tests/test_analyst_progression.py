@@ -128,12 +128,14 @@ def test_max_drawdown_on_day_end_banks():
 
 
 def test_clv_cap():
-    """Prompt del 05/12, punti 1 e 2: sotto 100 giocate il limite resta 1%; con 100 e CLV non positivo 2%;
-    3-4-5% visibili ma bloccati finche' il CLV non e' positivo su 100 giocate."""
+    """Prompt del 05/12, punti 1 e 2, e decisione di Giovanni del 06/12 (correzioni punto 5): con CLV non positivo o
+    sotto 100 giocate permessi 1% e 2%; 3-4-5% visibili ma bloccati finche' il CLV non e' positivo su 100 giocate."""
     rules = calc.normalize_rules(None)
-    menu = calc.pct_menu([0.05] * 63, rules)  # CLV positivo ma solo 63 giocate: non sblocca nulla
-    assert [m["enabled"] for m in menu] == [True, False, False, False, False]
-    assert "63 giocate" in (menu[1]["reason"] or "") and "1%" in (menu[1]["reason"] or "")
+    menu = calc.pct_menu([0.05] * 63, rules)  # CLV positivo ma solo 63 giocate: 1% e 2%
+    assert [m["enabled"] for m in menu] == [True, True, False, False, False]
+    assert menu[1]["reason"] is None
+    assert (menu[2]["reason"] or "").startswith("bloccato finché il CLV non è positivo su almeno 100 giocate")
+    assert "63 giocate" in (menu[2]["reason"] or "")
     menu = calc.pct_menu([-0.02] * 120, rules)
     assert [m["enabled"] for m in menu] == [True, True, False, False, False]
     assert "−2,0% su 120 giocate" in (menu[4]["reason"] or "")
@@ -343,7 +345,7 @@ def test_remove_needs_reason_and_before_kickoff(db):
 def test_pct_change_applies_next_month_only_if_approved(db):
     prog = opened(db, bank="1000.00")
     with pytest.raises(pdb.ProgressionError):
-        pdb.request_pct(db, prog, 2, 2, False, NOW)  # sotto 100 giocate con CLV il limite resta 1%
+        pdb.request_pct(db, prog, 3, 2, False, NOW)  # sotto 100 giocate: 3% bloccato (il 2% e' permesso dal 06/12)
     old = NOW - timedelta(days=40)
     db.add_all([
         AnalystEntry(
@@ -429,7 +431,7 @@ def test_detail_and_months_payload(db):
     assert d["progression"]["month_profit"] == "3.61"
     assert d["rows"][0]["bank_after"] == "1005.01" and d["rows"][0]["state"] == "vinta"
     assert d["chart"] == [{"day": "2026-12-05", "bank": "1005.01"}]
-    assert [m["enabled"] for m in d["menu"]][:2] == [True, False]  # nessun CLV letto: resta 1%
+    assert [m["enabled"] for m in d["menu"]][:3] == [True, True, False]  # nessun CLV letto: 1% e 2% (06/12/2026)
     ms = pdb.months(db, prog, NOW)
     assert ms["months"][-1]["status"] == "aperto" and ms["months"][-1]["end_bank"] == "1005.01"
     ov = pdb.admin_overview(db, NOW)

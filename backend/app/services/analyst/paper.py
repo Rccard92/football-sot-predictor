@@ -196,6 +196,8 @@ def group_summary(plays: list[Any]) -> dict[str, Any]:
         "won": sum(1 for p in settled if p.outcome == "won"),
         "lost": sum(1 for p in settled if p.outcome == "lost"),
         "units": round(sum(float(p.profit_units or 0) for p in settled), 2),
+        # 06/12/2026 (correzioni, punto 3): le giocate senza esito a parte («in corso»), mai tra le chiuse
+        "open": sum(1 for p in plays if p.outcome not in ("won", "lost", "void")),
         # CLV medio delle giocate vere (sulla carta non c'e'): correttivi del 04/12/2026, prompt 11
         **_clv([getattr(p, "clv", None) for p in plays]),
     }

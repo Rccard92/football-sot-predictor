@@ -33,6 +33,8 @@ from app.models.analyst_progression import (
 from app.models.app_user import ROLE_ADMIN, AppUser
 from app.services.analyst import progression as calc
 from app.services.analyst.leagues import league_admitted
+from app.services.analyst.live_entries import add_open as live_add_open
+from app.services.analyst.live_entries import badge_text, is_live, live_payload
 from app.services.analyst.live_settle import live_note
 from app.services.reserve_teams import reserve_in
 
@@ -301,6 +303,9 @@ def _row_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decim
         "is_exception": bool(pe.is_exception),
         "exception_reason": pe.exception_reason,
         "live_note": live_note(e),  # chiusa in diretta (06/12/2026)
+        # giocata LIVE (06/12/2026, correzioni punto 10): stessi campi di entries[].live, None per il pre-gara
+        "live": live_payload(e),
+        "live_badge": badge_text(e),
     }
 
 
@@ -511,8 +516,16 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
     res = reserve_in(e.home_team, e.away_team)
     admitted = league_admitted(e.country_name, e.league_name)
     pct_up = ((st.bank_now / calc.D(prog.month_start_bank)) - 1) * 100 if calc.D(prog.month_start_bank) else Decimal(0)
+    # giocata LIVE (punto 10): si mette in progressione solo subito dopo il salvataggio, poi non si toglie mai
+    live_ok = live_add_open(e, now)
+    not_started = not _started(e, now) or live_ok
     checks = [
-        {"key": "not_started", "label": "Gara non ancora iniziata", "ok": not _started(e, now), "reason": None if not _started(e, now) else "La gara è già iniziata"},
+        {
+            "key": "not_started",
+            "label": "Giocata live appena salvata: dopo non si toglie più" if live_ok else "Gara non ancora iniziata",
+            "ok": not_started,
+            "reason": None if not_started else ("Giocata live: si mette in progressione solo subito dopo il salvataggio" if is_live(e) else "La gara è già iniziata"),
+        },
         {
             "key": "admitted",
             "label": "Campionato ammesso, nessuna squadra riserva",
@@ -969,6 +982,8 @@ def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dic
             out[e.id] = {"state": "none", "progression_id": None, "stake": None, "can_remove": False, "reason": "Nessuna progressione attiva"}
             continue
         reason = None
+        if started and live_add_open(e, now):
+            started = False  # giocata live appena salvata: «Metti in progressione» resta possibile per pochi minuti
         if started:
             reason = "Iniziata: non si aggiunge più"
         elif prog.status == PROG_PAUSED:

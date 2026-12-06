@@ -293,7 +293,7 @@ def suggest_stake(state: CycleState, quota: float) -> dict[str, Any]:
     if state.method == METHOD_CECCHINO:
         qmin, qmax = state.settings["quota_min"], state.settings["quota_max"]
         if not qmin <= quota <= qmax:
-            out["warning"] = f"Quota fuori dal range scelto ({qmin:g}–{qmax:g})"
+            out["warning"] = f"Quota fuori dal range scelto ({qmin:g}–{qmax:g})".replace(".", ",")
     if stake > state.bankroll:
         out["warning"] = "La puntata supera la cassa disponibile"
     return out

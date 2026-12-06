@@ -110,6 +110,11 @@ class AnalystEntry(Base, TimestampMixin):
     # osservazione, poi il ricontrollo con il finale ufficiale (verified true/false)
     settle_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
     live_settle_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # giocate LIVE (correzioni del 06/12/2026, punto 10): is_live true per le giocate salvate a gara in corso;
+    # live_json = minuto, risultato e ora del salvataggio messi dal tool, controllo antitrucco, conferma o
+    # annullamento di un amministratore (services/analyst/live_entries.py). None per le giocate pre-gara.
+    is_live: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    live_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class AnalystMatchNote(Base, TimestampMixin):

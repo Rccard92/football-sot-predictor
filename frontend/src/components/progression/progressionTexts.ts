@@ -1,8 +1,34 @@
 /** Testi fissi delle Progressioni, dal PDF di Giovanni del 05/12/2026 e dal prompt rivisto lo stesso giorno
  *  (schermate «vista amministratori» e «vista analista»). Stanno tutti qui, così il controllo è facile.
- *  Le cifre dei riquadri del rischio vengono dalla simulazione d'esempio (lib/progressionSim.ts), non sono scritte a mano. */
+ *  Dal 06/12/2026 (correzioni di Giovanni, punto 6) le cifre del rischio sono quelle della simulazione del CF
+ *  (4.000 percorsi, 200 giocate, cassa 1.000 €, stop mensile -20%), scritte qui sotto: la simulazione d'esempio della
+ *  pagina e il riquadro «Cosa può succedere in 4 mesi» sono tolti (risposta 4 del CF). */
 
 export type RiskNumbers = { dd: string; dd1: string; stop: string; gainVsPrev: string }
+
+/** «2.00» -> «2,00», «Under PT 1.5» -> «Under PT 1,5» (le ore «18:30» non cambiano) */
+export const comma = (text: string | number | null | undefined): string => String(text ?? '').replace(/(\d)\.(\d)/g, '$1,$2')
+
+/** riga della tabella dei rischi: cassa tipica dopo 200 giocate, calo tipico, calo 1 volta su 20, stop toccato (in %) */
+export type RiskRow = { pct: number; bank: number; dd: number; dd95: number; stop: number }
+
+/** con il vantaggio delle giocate (simulazione del CF del 06/12/2026) */
+export const RISK_WITH_EDGE: RiskRow[] = [
+  { pct: 1, bank: 1093, dd: 8, dd95: 16, stop: 0 },
+  { pct: 2, bank: 1172, dd: 16, dd95: 30, stop: 6 },
+  { pct: 3, bank: 1229, dd: 24, dd95: 41, stop: 31 },
+  { pct: 4, bank: 1259, dd: 30, dd95: 50, stop: 57 },
+  { pct: 5, bank: 1278, dd: 35, dd95: 56, stop: 72 },
+]
+
+/** se non c'è vantaggio: stesse giocate ma senza margine sopra il book */
+export const RISK_NO_EDGE: RiskRow[] = [
+  { pct: 1, bank: 899, dd: 15, dd95: 26, stop: 0 },
+  { pct: 2, bank: 796, dd: 29, dd95: 45, stop: 27 },
+  { pct: 3, bank: 714, dd: 39, dd95: 56, stop: 72 },
+  { pct: 4, bank: 659, dd: 45, dd95: 62, stop: 90 },
+  { pct: 5, bank: 613, dd: 50, dd95: 64, stop: 97 },
+]
 
 export const T = {
   // P1
@@ -38,26 +64,27 @@ export const T = {
     'A fine mese si divide solo l’utile oltre il massimo raggiunto: 30% amministratori, 20% cassa, 50% analista.',
   ],
   // Appendice A — riquadro del rischio (nei testi del 4% e del 5% nome e CLV sono quelli dell'analista)
-  // il riquadro sotto il menù; s = numeri della simulazione d'esempio per quella percentuale (null mentre calcola)
+  // il riquadro sotto il menù; s = numeri della tabella dei rischi del CF per quella percentuale
   risk: (pct: number, name: string, clv: string, s: RiskNumbers | null): string =>
     ({
       1: 'Consigliato. È il metodo che abbiamo approvato il 6 novembre: cali piccoli, lo stop quasi mai toccato, si arriva vivi a fine anno anche se il vantaggio sparisse.',
       2: s
-        ? `Prudente, ma il calo tipico passa dal ${s.dd1} al ${s.dd} e lo stop del mese scatta in ${s.stop} casi su 100. Solo dopo 3 mesi positivi all’1%.`
-        : 'Prudente, ma il calo tipico raddoppia e lo stop del mese scatta più spesso. Solo dopo 3 mesi positivi all’1%.',
+        ? `Prudente, ma il calo tipico passa dal ${s.dd1} al ${s.dd} e lo stop del mese scatta in ${s.stop} casi su 100.`
+        : 'Prudente, ma il calo tipico raddoppia e lo stop del mese scatta più spesso.',
       3: s
         ? `Rischio alto: il guadagno in più è piccolo (${s.gainVsPrev} sul 2%) e lo stop arriva in ${s.stop} casi su 100.`
         : 'Rischio alto: il guadagno in più è piccolo e lo stop arriva spesso.',
       4: `Rischio molto alto: ${s ? `la cassa cala del ${s.dd} in un caso tipico e lo stop arriva in ${s.stop} casi su 100` : 'cali grandi e stop frequenti'}. Il vantaggio di ${name} non è ancora provato (${clv}).`,
       5: 'Sconsigliato: più si punta, più le perdite pesano.',
     })[pct] ?? '',
-  riskSource: 'Cifre dalla simulazione d’esempio qui accanto.',
+  riskSource: 'Cifre dalla tabella dei rischi qui accanto.',
   locked: (pct: number) => `${pct}% · bloccato`,
   // P2
   giocateSubtitle: 'Ogni giocata comprata finisce qui. Sei tu a decidere quali vanno nella tua progressione.',
   exposureTitle: 'Esposizione in progressione oggi',
   exposureOf: (max: string) => `su ${max} massimo`,
-  exposureSub: (bank: string, pct: string, stake: string) => `Cassa del mattino ${bank} · puntata ${pct}% = ${stake}`,
+  // 06/12/2026 (correzioni, punto 7): decimali sempre con la virgola («2,00%», «Under PT 1,5»)
+  exposureSub: (bank: string, pct: string, stake: string) => `Cassa del mattino ${bank} · puntata ${comma(pct)}% = ${stake}`,
   started: 'Iniziata: non si aggiunge più',
   put: 'Metti in progressione',
   inProg: (stake: string) => `In progressione · ${stake}`,
@@ -66,8 +93,8 @@ export const T = {
   how: 'Premi «Metti in progressione» su una giocata: il Diario calcola la puntata con la tua percentuale, controlla le regole e ti chiede conferma. Da quel momento la giocata è bloccata: si toglie solo prima del via, scrivendo il motivo.',
   // P2b
   confirmTitle: 'Mettere in progressione?',
-  confirmLine: (sign: string, quota: string, hour: string) => `${sign} a ${quota} · via alle ${hour}`,
-  stakeLabel: (pct: string) => `Puntata (${pct}%)`,
+  confirmLine: (sign: string, quota: string, hour: string) => `${comma(sign)} a ${comma(quota)} · via alle ${hour}`,
+  stakeLabel: (pct: string) => `Puntata (${comma(pct)}%)`,
   winLabel: 'Vincita possibile',
   exposureAfter: 'Esposizione dopo',
   confirm: 'Conferma',
@@ -118,14 +145,12 @@ export const T = {
   historyNote: (month: string, plays: number, name: string, pct: string, rebuilt: boolean) =>
     `${month} ${rebuilt ? 'ricalcolato' : 'calcolato'} sulle ${plays} giocate chiuse di ${name} all’${pct}% della cassa del mattino.`,
   whatIf: (pct: number, end: string, nothing: boolean) => `Con le stesse giocate al ${pct}% il mese finiva a ${end}${nothing ? ': niente da dividere' : ''}.`,
-  // simulazione (punto 5)
-  simTitle: 'Cosa può succedere in 4 mesi (200 giocate)',
-  simBadge: 'Esempio',
-  simSub: (name: string) =>
-    `Simulazione d’esempio su 4.000 percorsi con cassa 1.000 €: non sono dati reali. Prima riga: giocate come quelle di ${name} (ROI +4,5%). Seconda: se il vantaggio non c’è (ROI −5%).`,
-  simCols: ['%', 'Cassa tipica', 'Calo tipico', 'Calo 1 volta su 20', 'Stop toccato', 'Senza vantaggio'],
-  simFoot: 'Quote pescate dalle ultime giocate chiuse dell’analista, 3 al giorno, stop del mese a −20%, niente ripartizione. Il codice è in lib/progressionSim.ts.',
-  simLoading: 'Calcolo la simulazione…',
+  // tabella dei rischi (correzioni del 06/12/2026, punto 6): cifre del CF, niente «esempio»
+  riskTitle: 'Rischio per percentuale — simulazione su 200 giocate, cassa 1.000 €, stop -20% al mese',
+  riskEdge: 'Con il vantaggio delle giocate',
+  riskNoEdge: 'Se non c’è vantaggio (stesse giocate ma senza margine sopra il book)',
+  riskCols: ['Percentuale', 'Cassa tipica dopo 200', 'Calo tipico', 'Calo 1 volta su 20', 'Stop toccato'],
+  riskFoot: (pct: number) => `Simulazione del CF su 4.000 percorsi. In grassetto la percentuale in uso (${pct}%).`,
   downloadExcel: 'Scarica Excel',
   downloadPdf: 'Scarica PDF',
   approveClose: 'Approva chiusura (amministratore)',

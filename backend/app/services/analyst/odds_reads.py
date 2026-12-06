@@ -32,6 +32,13 @@ logger = logging.getLogger(__name__)
 READ_BEFORE = timedelta(minutes=75)
 READ_UNTIL: date | None = None  # fissa dal 26/11/2026 (prima fino al 13/01/2027)
 KIND = "t75"
+# 06/12/2026 (Giovanni, correzioni punto 1): se alla seconda lettura Bet365 non da' la quota di un segno (linee 1,5 e
+# 3,5, Under/Over PT: circa una gara su tre), secondo tentativo a 30 minuti dal via solo per quei segni. Se manca
+# ancora, il segno e' «quota 2ª lettura mancante»: n.d., si compra solo come eccezione con il motivo.
+RETRY_KIND = "t30"
+RETRY_BEFORE = timedelta(minutes=30)
+# la regola della quota mancante vale per le letture dal 07/12/2026: i giorni prima restano identici
+MISSING_FROM = date(2026, 12, 7)
 BET365 = (8, "Bet365", "bet365")
 # mercati mostrati nel movimento (le doppie chance si leggono dall'1-X-2)
 MOVE_MARKETS = ("HOME", "DRAW", "AWAY", "OVER_2_5", "UNDER_2_5", "OVER_1_5", "UNDER_3_5", "DRAW_PT", "UNDER_PT_1_5")
@@ -119,6 +126,66 @@ def run_second_read(db: Session, client: Any, now: datetime | None = None, *, ma
     return out
 
 
+def missing_keys(fx: CecchinoTodayFixture, later: dict[str, Any] | None) -> list[str]:
+    """Segni del Diario con la quota del mattino ma senza quota nella seconda lettura."""
+    from app.services.analyst.signs import SIGN_GROUPS
+
+    morning, _ = kpi_quotes(fx)
+    return [k for k in SIGN_GROUPS if k in morning and not (later or {}).get(k)]
+
+
+def due_retries(db: Session, now: datetime) -> list[tuple[CecchinoTodayFixture, datetime]]:
+    """Gare che partono entro 30 minuti, con la seconda lettura fatta ma senza la quota di qualche segno, e senza
+    ancora il secondo tentativo."""
+    rows = db.execute(
+        select(CecchinoTodayFixture, Fixture.kickoff_at)
+        .join(Fixture, Fixture.id == CecchinoTodayFixture.local_fixture_id)
+        .where(
+            CecchinoTodayFixture.eligibility_status == "eligible",
+            Fixture.kickoff_at > now,
+            Fixture.kickoff_at <= now + RETRY_BEFORE,
+        )
+    ).all()
+    if not rows:
+        return []
+    ids = [int(f.id) for f, _ in rows]
+    first = reads_for(db, ids)
+    done = set(reads_for(db, ids, RETRY_KIND))
+    out = []
+    for f, ko in rows:
+        r = first.get(int(f.id))
+        if r is None or int(f.id) in done or not league_admitted(f.country_name, f.league_name) or reserve_in(f.home_team_name, f.away_team_name):
+            continue
+        if missing_keys(f, r.markets_json if r.status == "ok" else None):
+            out.append((f, _aware(ko)))
+    return out
+
+
+def run_retry_read(db: Session, client: Any, now: datetime | None = None, *, max_calls: int = 60) -> dict[str, int]:
+    """Secondo tentativo a T-30 (una chiamata "odds?fixture=" per gara, solo dove mancano quote)."""
+    now = now or datetime.now(timezone.utc)
+    out = {"due": 0, "ok": 0, "nd": 0, "errors": 0}
+    due = due_retries(db, now)
+    out["due"] = len(due)
+    for fx, kickoff in due[:max_calls]:
+        try:
+            items = client.get_fixture_odds_by_fixture(int(fx.provider_fixture_id))
+        except Exception:  # noqa: BLE001 - si riprova al giro dopo, finche' la gara non parte
+            logger.warning("secondo tentativo: quote non lette per %s", fx.provider_fixture_id, exc_info=True)
+            out["errors"] += 1
+            continue
+        quotes = book_quotes(items or [], *BET365)
+        db.add(
+            AnalystOddsRead(
+                today_fixture_id=int(fx.id), provider_fixture_id=int(fx.provider_fixture_id), kind=RETRY_KIND,
+                status="ok" if quotes else "nd", read_at=now, kickoff=kickoff, bookmaker_id=BET365[0], markets_json=quotes or None,
+            )
+        )
+        out["ok" if quotes else "nd"] += 1
+    db.commit()
+    return out
+
+
 def _cecchino_prob(quota: float | None) -> float | None:
     try:
         q = float(quota) if quota else None
@@ -159,13 +226,13 @@ def movement(morning: dict[str, Any], later: dict[str, Any], cecchino: dict[str,
     return out
 
 
-def reads_for(db: Session, today_fixture_ids: list[int]) -> dict[int, AnalystOddsRead]:
+def reads_for(db: Session, today_fixture_ids: list[int], kind: str = KIND) -> dict[int, AnalystOddsRead]:
     if not today_fixture_ids:
         return {}
     return {
         int(r.today_fixture_id): r
         for r in db.execute(
-            select(AnalystOddsRead).where(AnalystOddsRead.today_fixture_id.in_(today_fixture_ids), AnalystOddsRead.kind == KIND)
+            select(AnalystOddsRead).where(AnalystOddsRead.today_fixture_id.in_(today_fixture_ids), AnalystOddsRead.kind == kind)
         ).scalars()
     }
 
@@ -258,6 +325,9 @@ def second_read_loop() -> None:
                     res = run_second_read(db, client)
                     if res.get("due"):
                         logger.info("seconda lettura %s", res)
+                    retry = run_retry_read(db, client)
+                    if retry.get("due"):
+                        logger.info("secondo tentativo T-30 %s", retry)
                 finally:
                     if postgres:
                         db.execute(text("select pg_advisory_unlock(:k)"), {"k": _SECOND_READ_LOCK})

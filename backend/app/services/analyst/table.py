@@ -56,6 +56,7 @@ from app.services.analyst.form import (
     strength,
     strength_ppg,
 )
+from app.services.analyst.form_verdict import form_verdict
 from app.services.analyst.formats import format_of, is_top_division, phase_group_zones
 from app.services.analyst.leagues import league_admitted
 from app.services.analyst.motivation import LAST_ROUNDS, close_games, end_of_season, turnover_alert
@@ -210,13 +211,17 @@ def _block(
     games = [g for g in games if g["gh"] is not None and g["ga"] is not None][-MAX_GAMES:]
     lacking = [g["kickoff"].date().isoformat() for g in (missing or []) if g["kickoff"]]
     if len(games) < MIN_GAMES:
-        return {"games": len(games), "enough": False, "missing_results": lacking}
+        return {"games": len(games), "enough": False, "missing_results": lacking, "verdict": form_verdict([])}
     rows = [
         _game(g, team, ranks, names, season.diff_ppg(team, g), season.diff(team, g), scored=True)
         if season
         else _game(g, team, ranks, names)
         for g in games
     ]
+    if season:
+        # 06/12/2026 (punto 9c): posizione dell'avversaria alla data della gara (per punti), per il dettaglio del verdetto
+        for r, g in zip(rows, games):
+            r["opponent_rank_at"] = season.rank_at(int(r["opponent_id"]), g)
     points = sum(3 if r["ft_outcome"] == "V" else 1 if r["ft_outcome"] == "N" else 0 for r in rows)
     scored = sum(int(r["ft"].split("-")[0]) for r in rows if r["ft"])
     conceded = sum(int(r["ft"].split("-")[1]) for r in rows if r["ft"])
@@ -243,6 +248,8 @@ def _block(
         "strength_points": strength([r["diff_points"] for r in rows if r.get("diff_points") is not None]),
         "signs": signs(rows),
         "missing_results": lacking,
+        # 06/12/2026 (correzioni, punto 9): verdetto della forma per l'elenco a sinistra (campo aggiunto)
+        "verdict": form_verdict(rows),
     }
 
 

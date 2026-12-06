@@ -232,12 +232,13 @@ def test_remaining_games_exact_with_calendar_or_estimated():
     now = T0 + timedelta(days=8)
     games = [game(1, 0, A, B, 1, 0), game(2, 0, C, D, 0, 0), game(3, 7, A, C), game(4, 14, D, A), game(5, 21, A, B)]
     target = {"id": 3, "kickoff": games[2]["kickoff"]}
-    est = {"games": 29, "exact": False, "season_games": 30, "round": 2, "source": "stima"}
+    # dal 06/12/2026 (correzioni, punto 2): senza calendario ufficiale e senza riga nella tabella dei formati le
+    # giornate restano n.d. (nessun badge di fine campionato), anche se l'anno prima ne aveva 30
+    est = {"games": None, "exact": False, "season_games": None, "round": 2, "source": "stima", "nd": "calendario della stagione non noto"}
     assert LeagueSeason(games, {"": 30}).remaining(A, target, now=now) == est
-    # senza calendario: lunghezza della stagione precedente (30 gare), A ne ha giocata 1
     assert LeagueSeason(games[:3], {"": 30}).remaining(A, target, now=now) == est
-    # senza stagione precedente: girone all'italiana, (4 squadre - 1) x 2 = 6 giornate
-    assert LeagueSeason(games[:3]).remaining(A, target, now=now) == {"games": 5, "exact": False, "season_games": 6, "round": 2, "source": "stima"}
+    # senza stagione precedente: mai dal numero di squadre
+    assert LeagueSeason(games[:3]).remaining(A, target, now=now) == est
     # calendario ufficiale: 4 squadre, 6 giornate, A alla 2a
     from app.services.analyst.season_calendar import SeasonCalendar
 
@@ -257,10 +258,10 @@ def test_remaining_games_exact_with_calendar_or_estimated():
         [game(1, 0, A, B, 1, 0, rnd="Apertura - 1"), game(2, 0, C, D, 0, 0, rnd="Apertura - 1"), game(3, 7, A, C, rnd="Apertura - 2")],
         {"apertura": 15, "clausura": 17},
     )
-    assert ap.remaining(A, {"id": 3, "kickoff": T0 + timedelta(days=7)}, now=now)["games"] == 14
-    # turni con nomi diversi dall'anno prima ma tornei della stessa lunghezza (Costa Rica)
+    assert ap.remaining(A, {"id": 3, "kickoff": T0 + timedelta(days=7)}, now=now)["games"] is None  # 06/12: n.d.
+    # turni con nomi diversi dall'anno prima ma tornei della stessa lunghezza (Costa Rica): n.d. senza calendario
     cr = LeagueSeason(games[:3], {"apertura": 14, "clausura": 14})
-    assert cr.remaining(A, target, now=now)["games"] == 13
+    assert cr.remaining(A, target, now=now)["games"] is None
     # gara a eliminazione diretta: fase finale
     ko = LeagueSeason(games[:2] + [game(3, 7, A, C, rnd="Quarter-finals")], {"": 30})
     view = ko.remaining(A, target, now=now)
