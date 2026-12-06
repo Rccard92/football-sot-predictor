@@ -174,6 +174,8 @@ export type JournalEntry = {
   live_note?: string | null
   /** giocata LIVE (06/12/2026, punto 10): null per le giocate pre-gara */
   live?: EntryLive | null
+  /** registrata a posteriori da un amministratore (06/12/2026): conta in progressione, fuori dal Report */
+  late?: EntryLate | null
   profit: number | null
   profit_units: number | null
   locked: boolean
@@ -404,6 +406,38 @@ export function liveBadgeText(live: EntryLive | null | undefined): string | null
   return `LIVE ${minute} · ${live.score_home ?? '?'}-${live.score_away ?? '?'}`
 }
 
+export type EntryLate = {
+  reason: string | null
+  placed_at: string | null
+  registered_at: string | null
+  registered_by: number | null
+  registered_by_name: string | null
+}
+export type LateEntryInput = {
+  user_id: number
+  today_fixture_id: number
+  market_key: string
+  quota: string
+  bookmaker: string
+  reason: string
+  placed_at: string
+  progression: boolean
+  file: File
+}
+/** Solo amministratori (06/12/2026): giocata presa davvero ma salvata a gara iniziata; motivo e foto obbligatori */
+export const createLateEntry = (input: LateEntryInput) => {
+  const form = new FormData()
+  form.append('user_id', String(input.user_id))
+  form.append('today_fixture_id', String(input.today_fixture_id))
+  form.append('market_key', input.market_key)
+  form.append('quota', input.quota)
+  form.append('bookmaker', input.bookmaker)
+  form.append('reason', input.reason)
+  form.append('placed_at', input.placed_at)
+  form.append('progression', input.progression ? '1' : '0')
+  form.append('file', input.file)
+  return request<{ entry: JournalEntry; progression: boolean }>('/entries/late', { method: 'POST', body: form })
+}
 export const getJournalMeta = () => request<JournalMeta>('/meta')
 export const listAnalysts = () => request<{ analysts: { id: number; name: string }[] }>('/analysts')
 export const getFixtureInfo = (id: number, marketKey?: string) =>

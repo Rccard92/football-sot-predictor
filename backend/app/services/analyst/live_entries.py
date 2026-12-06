@@ -336,7 +336,12 @@ def annulled_text(entry: Any) -> str | None:
 
 
 def in_report(entry: Any) -> bool:
-    """Una giocata live «da verificare» o annullata resta fuori dal Report."""
+    """Una giocata live «da verificare» o annullata resta fuori dal Report; anche una giocata registrata a posteriori
+    da un amministratore (06/12/2026: conta solo nella progressione)."""
+    from app.services.analyst.late_entries import is_late
+
+    if is_late(entry):
+        return False
     p = live_payload(entry)
     if p is None:
         return True

@@ -34,6 +34,7 @@ from app.models.app_user import ROLE_ADMIN, AppUser
 from app.services.analyst import progression as calc
 from app.services.analyst.leagues import league_admitted
 from app.services.analyst.live_entries import add_open as live_add_open
+from app.services.analyst.late_entries import is_late, late_text
 from app.services.analyst.live_entries import annulled_text, badge_text, is_live, live_payload
 from app.services.analyst.live_settle import live_note
 from app.services.reserve_teams import reserve_in
@@ -307,6 +308,7 @@ def _row_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decim
         "live": live_payload(e),
         "live_badge": badge_text(e),
         "live_annulled": annulled_text(e),  # CF 06/12/2026: resta in progressione, segnata con il motivo
+        "late_note": late_text(e),  # registrata a posteriori da un amministratore (06/12/2026)
     }
 
 
@@ -519,11 +521,17 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
     pct_up = ((st.bank_now / calc.D(prog.month_start_bank)) - 1) * 100 if calc.D(prog.month_start_bank) else Decimal(0)
     # giocata LIVE (punto 10): si mette in progressione solo subito dopo il salvataggio, poi non si toglie mai
     live_ok = live_add_open(e, now)
-    not_started = not _started(e, now) or live_ok
+    # registrata a posteriori da un amministratore (06/12/2026): la gara e' iniziata ma la giocata e' stata presa
+    late_ok = is_late(e)
+    not_started = not _started(e, now) or live_ok or late_ok
     checks = [
         {
             "key": "not_started",
-            "label": "Giocata live appena salvata: dopo non si toglie più" if live_ok else "Gara non ancora iniziata",
+            "label": (
+                "Registrata a posteriori da un amministratore"
+                if late_ok
+                else "Giocata live appena salvata: dopo non si toglie più" if live_ok else "Gara non ancora iniziata"
+            ),
             "ok": not_started,
             "reason": None if not_started else ("Giocata live: si mette in progressione solo subito dopo il salvataggio" if is_live(e) else "La gara è già iniziata"),
         },

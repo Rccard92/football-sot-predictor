@@ -103,6 +103,8 @@ export type ProgRow = {
   live_badge?: string | null
   /** CF 06/12/2026: «annullata dal Report: motivo» per una live annullata (resta in progressione) */
   live_annulled?: string | null
+  /** «registrata a posteriori: motivo» (06/12/2026) */
+  late_note?: string | null
 }
 
 export type PctOption = { pct: number; label: string; enabled: boolean; reason: string | null }

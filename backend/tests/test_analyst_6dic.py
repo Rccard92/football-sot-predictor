@@ -278,7 +278,7 @@ def test_live_entry_saved_long_ago_cannot_be_added(db):
     e = _live_entry(db, NOW - timedelta(minutes=30))
     assert pdb.entry_fields(db, [e], NOW)[e.id]["state"] == "started"
     # CF 06/12/2026: al salvataggio o al massimo entro 2 minuti
-    late = _live_entry(db, NOW - timedelta(minutes=3))
+    late = _live_entry(db, NOW - timedelta(minutes=3), eid=51, fid=5002)
     assert pdb.entry_fields(db, [late], NOW)[late.id]["state"] == "started"
 
 
@@ -320,3 +320,53 @@ def test_recheck_not_before_five_minutes(db, monkeypatch):
     _live_entry(db, NOW - timedelta(minutes=3))
     client = FakeClient([_item()])
     assert le.run_recheck(db, client, NOW)["due"] == 0 and client.calls == []
+
+
+# --- registrata a posteriori da un amministratore (06/12/2026, caso Kayserispor - Bodrum) -----------------------
+
+
+def _late_entry(db, kickoff, *, eid=60, fid=6001):
+    from app.services.analyst.late_entries import LATE_NOTE
+
+    e = AnalystEntry(
+        id=eid, user_id=2, match_date=calc.rome_day(kickoff), kickoff=kickoff, league_name="1. Lig", country_name="Turkey",
+        home_team="Kayserispor", away_team="Bodrum FK", source="today", market_key="OVER_PT_0_5", market_label="Over PT 0.5",
+        quota=1.30, outcome="pending", provider_fixture_id=fid, is_exception=False, answers_json={}, bookmaker="Bet365",
+        tech_json={"late": {"reason": "gara partita mentre ricaricavo il conto", "placed_at": None}, "rules_checked": []},
+        closing_status="nd", closing_note=LATE_NOTE,
+    )
+    db.add(e)
+    db.commit()
+    return e
+
+
+def test_late_entry_goes_in_progression_but_not_in_the_report(db):
+    from app.services.analyst.late_entries import is_late, late_payload, late_text
+    from app.services.analyst.live_entries import in_report
+
+    prog = pdb.open_progression(db, 2, "1000.00", 1, 1, NOW - timedelta(days=1))
+    e = _late_entry(db, NOW - timedelta(hours=10))
+    assert is_late(e) and in_report(e) is False
+    assert late_text(e) == "registrata a posteriori: gara partita mentre ricaricavo il conto"
+    assert late_payload(e)["reason"] == "gara partita mentre ricaricavo il conto"
+    chk = pdb.check_entry(db, prog, e, NOW)
+    started = next(c for c in chk["checks"] if c["key"] == "not_started")
+    assert started["ok"] is True and started["label"] == "Registrata a posteriori da un amministratore"
+    pdb.add_entry(db, prog, e, 1, NOW)
+    rows = pdb.month_rows(db, prog, prog.month)
+    row = next(r for r in rows if r["entry_id"] == e.id)
+    assert row["late_note"] == "registrata a posteriori: gara partita mentre ricaricavo il conto"
+    assert row["stake"] == "20.00"
+
+
+def test_normal_entry_after_kickoff_still_blocked(db):
+    prog = pdb.open_progression(db, 2, "1000.00", 1, 1, NOW - timedelta(days=1))
+    kickoff = NOW - timedelta(hours=2)
+    e = AnalystEntry(
+        id=61, user_id=2, match_date=calc.rome_day(kickoff), kickoff=kickoff, league_name="1. Lig", country_name="Turkey",
+        home_team="Casa", away_team="Ospite", source="today", market_key="OVER_PT_0_5", market_label="Over PT 0.5",
+        quota=1.30, outcome="pending", provider_fixture_id=6002, is_exception=False, answers_json={}, bookmaker="Bet365",
+    )
+    db.add(e)
+    db.commit()
+    assert pdb.check_entry(db, prog, e, NOW)["ok"] is False

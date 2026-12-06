@@ -22,6 +22,7 @@ import { JournalDialog } from './AddToJournalButton'
 import { ClassPill, ContextSection, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, PhaseLine, SaveButton, SignsTable } from './DiarioScheda'
 import { C, OUTCOME_FILL, matchTypeTitle } from './diarioFormat'
 import { FormVerdictBadge } from './FormVerdictBadge'
+import { LateSaveButton } from './LateSave'
 import { LiveBadgeText, LiveSaveButton } from './LiveSave'
 
 /** Tabella analisi (bozza di Giovanni, 05/11/2026; grafica rifatta il 05/11): lista compatta delle partite con
@@ -923,7 +924,11 @@ function MatchDetail({
           </button>
           {/* 06/12/2026 (correzioni, punto 10): a gara iniziata, fino all'80', la giocata live */}
           {row.started && canWrite && row.editable !== false ? (
-            <LiveSaveButton row={row} />
+            <>
+              <LiveSaveButton row={row} />
+              {/* 06/12/2026: solo amministratori, giocata presa davvero ma salvata a gara iniziata */}
+              <LateSaveButton row={row} />
+            </>
           ) : (
             <SaveButton sign={sign} disabledReason={disabled} onClick={() => setSaving(true)} />
           )}

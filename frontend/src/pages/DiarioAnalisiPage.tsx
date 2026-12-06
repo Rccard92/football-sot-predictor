@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ChecklistEditor } from '../components/analyst/ChecklistEditor'
 import { MatchTable } from '../components/analyst/MatchTable'
-import { LiveBadge, LiveReview } from '../components/analyst/LiveSave'
+import { LiveAnnulledText, LiveBadge, LiveReview } from '../components/analyst/LiveSave'
 import {
   ConfirmAddSheet,
   EntryProgressionCell,
@@ -504,6 +504,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                     ) : null}
                     {/* 06/12/2026 (correzioni, punto 10): giocata LIVE, con conferma o annullamento dell'amministratore */}
                     <LiveBadge live={e.live} />
+                    {e.late ? <LiveAnnulledText text={`registrata a posteriori: ${e.late.reason ?? ''}`} /> : null}
                     {meta.is_admin ? <LiveReview entry={e} onChanged={() => void fetchEntries()} /> : null}
                   </div>
                 ) : null}

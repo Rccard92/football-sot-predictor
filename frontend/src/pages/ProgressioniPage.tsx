@@ -451,6 +451,7 @@ function RowsTable({ rows }: { rows: ProgRow[] }) {
                     </span>
                   ) : null}
                   <LiveAnnulledText text={r.live_annulled} />
+                  <LiveAnnulledText text={r.late_note} />
                 </td>
                 <td className="px-3 py-2 tabular-nums">{quotaText(r.quota)}</td>
                 <td className="px-3 py-2 tabular-nums">{eur(r.bank_morning)}</td>
@@ -479,6 +480,7 @@ function RowsTable({ rows }: { rows: ProgRow[] }) {
                 </p>
                 {r.live_badge ? <LiveBadgeText text={r.live_badge} /> : null}
                 <LiveAnnulledText text={r.live_annulled} />
+                <LiveAnnulledText text={r.late_note} />
                 {r.is_exception ? <ExceptionTag reason={r.exception_reason} /> : null}
                 {r.live_note ? <p className="text-[12px] text-muted">{r.live_note}</p> : null}
               </div>

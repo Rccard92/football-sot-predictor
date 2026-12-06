@@ -24,6 +24,7 @@ from app.models.analyst_journal import (
     AnalystEntry,
 )
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
+from app.services.analyst.late_entries import late_payload
 from app.services.analyst.live_entries import live_payload
 from app.services.analyst.live_settle import live_note
 from app.services.analyst.staking import METHOD_LABELS, SettledBet, cycle_state, suggest_stake
@@ -202,6 +203,8 @@ def entry_payload(entry: AnalystEntry, *, user_name: str | None = None, now: dat
         "tech": getattr(entry, "tech_json", None),
         # giocate LIVE (06/12/2026, punto 10): None per le giocate pre-gara
         "live": live_payload(entry),
+        # registrata a posteriori da un amministratore (06/12/2026): None per le giocate normali
+        "late": late_payload(entry),
     }
 
 
