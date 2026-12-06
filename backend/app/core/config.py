@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     analyst_closing_enabled: bool = True
     # Diario analisi (18/11/2026): seconda lettura a 75', calendario con le coppe, formazioni e indisponibili
     analyst_extras_enabled: bool = True
+    # Progressioni (06/12/2026): chiusura in diretta delle giocate in progressione (cron ogni 10 minuti)
+    analyst_live_settle_enabled: bool = True
+    analyst_live_settle_daily_cap: int = 100
     # Cecchino 1-X-2 v2 (09/11/2026): fattore campo; 1.0 e 1.0 lo spengono senza rilascio (verifica a 30 giorni)
     cecchino_home_factor_1: float = 1.25
     cecchino_home_factor_x: float = 1.05

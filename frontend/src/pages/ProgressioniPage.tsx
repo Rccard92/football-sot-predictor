@@ -469,6 +469,7 @@ function RowsTable({ rows }: { rows: ProgRow[] }) {
                 <td className="px-3 py-2 font-semibold tabular-nums">{eur(r.stake)}</td>
                 <td className="px-3 py-2">
                   <OutcomeBadge state={r.state} />
+                  {r.live_note ? <span className="mt-1 block text-[12px] text-muted">{r.live_note}</span> : null}
                 </td>
                 <td className={`px-3 py-2 tabular-nums ${n(r.profit) > 0 ? 'text-brand' : n(r.profit) < 0 ? 'text-loss' : ''}`}>{r.profit === null ? '—' : eur(r.profit, true)}</td>
                 <td className="px-3 py-2 pr-5 tabular-nums">{eur(r.bank_after)}</td>
@@ -489,6 +490,7 @@ function RowsTable({ rows }: { rows: ProgRow[] }) {
                   {dayShort(r.day)} · {r.market_label} a {quotaText(r.quota)}
                 </p>
                 {r.is_exception ? <ExceptionTag reason={r.exception_reason} /> : null}
+                {r.live_note ? <p className="text-[12px] text-muted">{r.live_note}</p> : null}
               </div>
               <OutcomeBadge state={r.state} />
             </div>

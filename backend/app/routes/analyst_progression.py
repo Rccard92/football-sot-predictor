@@ -117,7 +117,10 @@ def cron_close(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Cron leggero delle 00:05 (chiave DIARIO_HEALTH_TOKEN): esiti e chiusure dei mesi. Si puo' rifare."""
     now = _now()
     settle_entries(db, now=now)
-    return {"closed": pdb.ensure_month_closes(db, now)}
+    from app.services.analyst.live_settle import reconcile_live_settled
+
+    reconciled = reconcile_live_settled(db, now)
+    return {"closed": pdb.ensure_month_closes(db, now), "live_reconciled": reconciled}
 
 
 @router.get("/{pid}")
