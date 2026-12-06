@@ -645,7 +645,7 @@ function LineupCard({ lu }: { lu: V5Lineup }) {
         )}
       </div>
       {!official && lu.probable_checked_at ? (
-        <p className={`${LABEL} -mt-2 mb-3`}>SportAPI, controllata alle {time(lu.probable_checked_at)}: i giocatori qui sotto partono da questa.</p>
+        <p className={`${LABEL} -mt-2 mb-3`}>SportAPI, ultimo controllo {time(lu.probable_checked_at)}: i giocatori qui sotto partono da questa.</p>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2">
         {[lu.home, lu.away].map((s) => (
