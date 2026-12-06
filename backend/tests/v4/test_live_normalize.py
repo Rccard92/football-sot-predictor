@@ -275,6 +275,16 @@ def test_player_bets_are_kept_raw_and_read():
     assert parse_player_value("Player Shots", {"value": "X", "odd": "1.00"}) is None
 
 
+def test_bet365_shots_on_target_total_is_two_plus_for_both_teams():
+    from app.services.cecchino_v4.live.normalize import parse_player_value
+
+    sot = parse_player_value("Away Player Shots On Target Total", {"value": "Raphinha", "odd": "17.00"})
+    assert sot == {"market": "sot", "bet": "Away Player Shots On Target Total", "side": None, "player_name": "Raphinha",
+                   "direction": "over", "line": 1.5, "odd": 17.0}
+    plain = parse_player_value("Away Player Shots", {"value": "Raphinha", "odd": "2.10"})
+    assert (plain["side"], plain["direction"], plain["line"]) == ("away", None, None)  # senza linea nota resta grezzo
+
+
 def test_player_names_link_only_when_unique():
     from app.services.cecchino_v4.live.normalize import fold_name, link_player_name
 
