@@ -47,8 +47,12 @@ class FakeSportApi:
         self.paths.append(path)
         self.quota = {"x-ratelimit-requests-remaining": self._q}
 
-    def get_scheduled_events(self, day):
-        self._hit(f"events/{day}")
+    def get_unique_tournament_events(self, ut, day):
+        self._hit(f"events/{ut}/{day}")
+        if self._events == 403:
+            raise SportApiError("HTTP 403: calendario")
+        if self._events == 404:
+            raise SportApiError(f"HTTP 404: api/v1/unique-tournament/{ut}/scheduled-events/{day}/0")
         return {"events": self._events}
 
     def get_lineups(self, eid):
@@ -101,7 +105,7 @@ def test_job_matches_fetches_links_and_refreshes(v4_db):
     f = _fixture(v4_db)
     api = FakeSportApi()
     out = pl.run(v4_db, now=NOW, client=api)
-    assert out["matched_new"] == 1 and out["new_snapshots"] == 1 and api.paths == ["events/2026-12-06", "lineups/555"]
+    assert out["matched_new"] == 1 and out["new_snapshots"] == 1 and api.paths == ["events/23/2026-12-06", "lineups/555"]
     row = v4_db.scalars(select(CecchinoV4ProbableLineup)).one()
     assert row.lineups_json["linked"] == {"home": 11, "away": 11}
     assert row.lineups_json["home"]["starters"][3]["id"] == 1003
@@ -159,3 +163,35 @@ def test_refresh_every():
     assert pl.refresh_every(600) == timedelta(hours=3)
     assert pl.refresh_every(200) == timedelta(hours=1)
     assert pl.refresh_every(60) == timedelta(minutes=20)
+
+
+def test_calendar_error_marks_nothing_and_retries_next_run(v4_db):
+    _fixture(v4_db)
+    api = FakeSportApi(events=403)
+    out = pl.run(v4_db, now=NOW, client=api)
+    assert out["errors"] == 1 and out["not_found"] == 0
+    assert v4_db.scalars(select(CecchinoV4SportApiEvent)).all() == []
+    api = FakeSportApi()
+    out = pl.run(v4_db, now=NOW + timedelta(minutes=15), client=api)
+    assert out["matched_new"] == 1 and api.paths[0] == "events/23/2026-12-06"
+
+
+def test_empty_calendar_is_retried_without_waiting(v4_db):
+    _fixture(v4_db)
+    pl.run(v4_db, now=NOW, client=FakeSportApi(events=[]))
+    row = v4_db.scalars(select(CecchinoV4SportApiEvent)).one()
+    assert row.event_id is None and row.match_json["events"] == 0
+    out = pl.run(v4_db, now=NOW + timedelta(minutes=15), client=FakeSportApi())
+    assert out["matched_new"] == 1
+
+
+def test_every_league_has_a_sportapi_id():
+    assert set(pl.UNIQUE_TOURNAMENTS) == {"E0", "E1", "E2", "E3", "SP1", "SP2", "I1", "I2", "D1", "D2", "F1", "F2", "N1", "P1", "T1", "B1"}
+
+
+def test_calendar_404_means_no_matches_that_day(v4_db):
+    _fixture(v4_db)
+    out = pl.run(v4_db, now=NOW, client=FakeSportApi(events=404))
+    assert out["errors"] == 0 and out["not_found"] == 1
+    row = v4_db.scalars(select(CecchinoV4SportApiEvent)).one()
+    assert row.event_id is None and row.match_json["events"] == 0
