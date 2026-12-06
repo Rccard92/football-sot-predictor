@@ -190,7 +190,62 @@ def _verdict_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str
     return verdict(legs_from_picks(picks, f.home_team, f.away_team), has_odds=bool(books), probable=probable)
 
 
-def _players_block(plays: list[CecchinoV5Play]) -> list[dict[str, Any]]:
+def _official_ids(f: CecchinoV4Fixture | None) -> set[int] | None:
+    """Id dei titolari ufficiali delle due squadre; None senza formazione ufficiale."""
+    from app.services.cecchino_v4.live.normalize import LINEUPS_OFFICIAL
+
+    if f is None or f.lineups_status != LINEUPS_OFFICIAL or not isinstance(f.lineups_json, dict):
+        return None
+    ids = set()
+    for side in ("home", "away"):
+        for p in ((f.lineups_json.get(side) or {}).get("starters")) or []:
+            try:
+                ids.add(int(p.get("id")))
+            except (TypeError, ValueError, AttributeError):
+                continue
+    return ids
+
+
+def _lineup_block(db: Session, f: CecchinoV4Fixture) -> dict[str, Any] | None:
+    """Formazione su cui lavorano i motori giocatori: ufficiale se c'e', altrimenti la probabile SportAPI (dal
+    06/12/2026), con modulo, titolari e assenti (dalla probabile) e, a ufficiale uscita, quanti titolari aveva indovinato."""
+    from app.services.cecchino_v4.live.probable_lineups import SOURCE_OFFICIAL, SOURCE_PROBABLE, latest_probable
+
+    prob = latest_probable(db, int(f.id))
+    official = _official_ids(f)
+    if official is None and prob is None:
+        return None
+    plu = (prob.lineups_json if prob is not None else None) or {}
+    sides = {}
+    for side, team in (("home", f.home_team), ("away", f.away_team)):
+        pb = plu.get(side) or {}
+        if official is not None:
+            ob = (f.lineups_json or {}).get(side) or {}
+            formation, starters = ob.get("formation"), [{"name": p.get("name"), "pos": p.get("pos")} for p in ob.get("starters") or []]
+            off_ids = {int(p["id"]) for p in ob.get("starters") or [] if p.get("id") is not None}
+            guessed = sum(1 for p in pb.get("starters") or [] if p.get("id") is not None and int(p["id"]) in off_ids) if prob else None
+        else:
+            formation, starters = pb.get("formation"), [{"name": p.get("name"), "pos": p.get("pos")} for p in pb.get("starters") or []]
+            guessed = None
+        sides[side] = {
+            "team": team,
+            "formation": formation,
+            "starters": starters,
+            "missing": [{"name": m.get("name"), "type": m.get("type"), "reason": m.get("reason")} for m in pb.get("missing") or []],
+            "linked": (plu.get("linked") or {}).get(side),
+            "guessed": guessed,
+        }
+    return {
+        "source": SOURCE_OFFICIAL if official is not None else SOURCE_PROBABLE,
+        "confirmed": bool(prob.confirmed) if prob is not None else None,
+        "probable_taken_at": _iso(prob.taken_at) if prob is not None else None,
+        "probable_checked_at": _iso(prob.checked_at) if prob is not None else None,
+        "home": sides["home"],
+        "away": sides["away"],
+    }
+
+
+def _players_block(plays: list[CecchinoV5Play], f: CecchinoV4Fixture | None = None) -> list[dict[str, Any]]:
     """Giocatori sigillati con la formazione ufficiale, dal piu' probabile: motore M1 (tiri e tiri in porta, quota
     Bet365 quando c'e'); per le partite sigillate prima del 05/12 sera, C2 (solo tiri). Dal 05/12 notte anche scala tiri
     (M1b), falli (F1) e parate (P1): `group` dice il blocco, `ladder` i gradini della scala."""
@@ -199,6 +254,7 @@ def _players_block(plays: list[CecchinoV5Play]) -> list[dict[str, Any]]:
     m1_prefixes = tuple(m["prefix"] for m in M1_MARKETS.values())
     extra = {m["prefix"]: g for g, m in EXTRA_MARKETS.items()}
     has_m1 = any(p.specialist.startswith(m1_prefixes) for p in plays)
+    official = _official_ids(f)
     out = []
     for p in plays:
         is_m1 = p.specialist.startswith(m1_prefixes)
@@ -220,6 +276,9 @@ def _players_block(plays: list[CecchinoV5Play]) -> list[dict[str, Any]]:
                 "what": legs.get("what"),
                 "ladder": legs.get("ladder"),
                 "result": p.result,
+                # dal 06/12/2026: formazione usata (probabile SportAPI o ufficiale) e, a ufficiale uscita, se e' titolare
+                "lineup_source": legs.get("lineup_source") or "ufficiale",
+                "starter_official": (int(legs["player_api_id"]) in official) if official is not None and legs.get("player_api_id") is not None else None,
             }
         )
     out.sort(key=lambda x: x["probability"] or 0.0, reverse=True)
@@ -330,7 +389,7 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
     hist = cached_history(db)
     plays = list(db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id == f.id).order_by(CecchinoV5Play.id)).scalars())
     verdict_block = _verdict_block(hist, f, odds)
-    verdict_block["players"] = _players_block(plays)
+    verdict_block["players"] = _players_block(plays, f)
     return {
         "status": "ok",
         "version": VERSION,
@@ -354,6 +413,7 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
         "specialists": [_stat_block(s, hist, f, goals, odds) for s in STAT_SPECIALISTS] + [_valore_block(f, goals, odds)],
         "specialist_labels": SPECIALIST_LABELS,
         "verdict": verdict_block,
+        "lineup": _lineup_block(db, f),
         "dynamic": _dynamic_block(hist, f, odds),
         "combos": _combos_block(hist, f, goals),
         "plays": [

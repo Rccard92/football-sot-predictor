@@ -46,6 +46,8 @@ class SportApiClient:
         self._host = host if host is not None else settings.sportapi_rapidapi_host
         self._timeout = timeout_s
         self._force_enabled = force_enabled
+        self.calls = 0  # richieste HTTP fatte (tentativi compresi)
+        self.quota: dict[str, str] = {}  # ultime intestazioni x-ratelimit-* di RapidAPI
 
     def _ensure_enabled(self) -> None:
         if self._force_enabled:
@@ -75,6 +77,8 @@ class SportApiClient:
             try:
                 with httpx.Client(timeout=self._timeout) as client:
                     resp = client.get(url, params=query, headers=self._headers())
+                self.calls += 1
+                self.quota = {k.lower(): v for k, v in resp.headers.items() if "ratelimit" in k.lower()} or self.quota
                 elapsed_ms = int((time.perf_counter() - started) * 1000)
                 logger.info(
                     "sportapi GET %s status=%s ms=%s attempt=%s",

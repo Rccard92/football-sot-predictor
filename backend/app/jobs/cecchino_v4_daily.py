@@ -28,11 +28,11 @@ from app.services.cecchino_v4.settings import v4_enabled
 logger = logging.getLogger("cecchino_v4_daily")
 
 PLANS: dict[str, list[str]] = {
-    "daily": ["fixtures", "odds_snapshot", "post_match", "predict", "v5", "settle", "history_players"],
+    "daily": ["fixtures", "odds_snapshot", "post_match", "predict", "probable_lineups", "v5", "settle", "history_players"],
     # 05/12/2026: anche nel pomeriggio il recupero storico giocatori, sempre entro il tetto di 4.500 chiamate al giorno
-    "odds": ["odds_snapshot", "shortlist", "v5", "settle", "history_players"],  # odds_snapshot con `force`: quote sempre fresche
+    "odds": ["odds_snapshot", "shortlist", "probable_lineups", "v5", "settle", "history_players"],  # odds_snapshot con `force`: quote sempre fresche
     # 05/12/2026: team_map (nessuna chiamata API) collega allo storico le squadre con nome diverso, prima della V5
-    "prematch": ["team_map", "lineups", "odds_closing", "post_match", "shortlist", "v5", "settle"],
+    "prematch": ["team_map", "lineups", "probable_lineups", "odds_closing", "post_match", "shortlist", "v5", "settle"],
     "predict": ["predict"],
     "settle": ["settle"],
 }

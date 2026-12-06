@@ -11,6 +11,8 @@ import {
   type V5SpecialistView,
   type V5Status,
   type V5LadderStep,
+  type V5Lineup,
+  type V5LineupSide,
   type V5PlayerLine,
   type V5ProbableLine,
   type V5Verdict,
@@ -512,6 +514,10 @@ function PlayerLines({ players }: { players: V5PlayerLine[] }) {
                             {above ? null : <span className="text-slate-500"> (sotto la minima)</span>}
                           </>
                         ) : null}
+                        {x.lineup_source === 'probabile' ? <> · da probabile</> : null}
+                        {x.starter_official === false ? (
+                          <> · <span className="font-medium text-rose-700">non titolare nell'ufficiale</span></>
+                        ) : null}
                         {x.result === 'vinta' ? <> · <span className="font-medium text-emerald-700">vinta</span></> : null}
                         {x.result === 'persa' ? <> · <span className="font-medium text-rose-700">persa</span></> : null}
                       </div>
@@ -610,6 +616,62 @@ function VerdictHero({ v }: { v: V5Verdict }) {
   )
 }
 
+const MISSING_REASON: Record<string, string> = {
+  injury: 'infortunio',
+  yellow_card_accumulation_suspension: 'squalifica (gialli)',
+  red_card_suspension: 'squalifica (rosso)',
+  suspension: 'squalifica',
+  illness: 'malattia',
+}
+
+function missingLabel(m: V5LineupSide['missing'][number]): string {
+  const reason = typeof m.reason === 'string' ? (MISSING_REASON[m.reason] ?? m.reason.replace(/_/g, ' ')) : null
+  const doubt = m.type === 'doubtful' ? 'in dubbio' : null
+  const extra = [doubt, reason].filter(Boolean).join(', ')
+  return extra ? `${m.name} (${extra})` : (m.name ?? '')
+}
+
+/** Formazione da cui parte l'analisi giocatori: probabile SportAPI fino all'ufficiale (dal 06/12/2026). */
+function LineupCard({ lu }: { lu: V5Lineup }) {
+  const official = lu.source === 'ufficiale'
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-lineup">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h3 className={todaySectionTitle}>Formazioni</h3>
+        {official ? (
+          <span className={todayBadgeOk}>ufficiali</span>
+        ) : (
+          <span className={todayBadgeMuted}>probabili{lu.confirmed ? ' · confermate' : ''}</span>
+        )}
+      </div>
+      {!official && lu.probable_checked_at ? (
+        <p className={`${LABEL} -mt-2 mb-3`}>SportAPI, controllata alle {time(lu.probable_checked_at)}: i giocatori qui sotto partono da questa.</p>
+      ) : null}
+      <div className="grid gap-4 md:grid-cols-2">
+        {[lu.home, lu.away].map((s) => (
+          <div key={s.team} className="min-w-0">
+            <div className="text-[15px] font-semibold text-slate-900">
+              {s.team}
+              {s.formation ? <span className="font-normal text-slate-500"> · {s.formation}</span> : null}
+            </div>
+            <p className="mt-1 text-sm leading-relaxed text-slate-700">
+              {s.starters.length ? s.starters.map((p) => p.name).join(', ') : 'Titolari non ancora noti'}
+            </p>
+            {s.missing.length ? (
+              <p className={`${LABEL} mt-1`}>
+                <span className="font-medium text-rose-700">Assenti:</span> {s.missing.map(missingLabel).join(', ')}
+              </p>
+            ) : null}
+            {official && s.guessed != null ? (
+              <p className={`${LABEL} mt-1`}>La probabile ne aveva indovinati {s.guessed} su 11.</p>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) {
   const { data, error, loading } = useV5Fixture(todayFixtureId)
   if (loading) return <div className={`${todayCard} ${todayCardPadding} h-48 animate-pulse`} aria-busy="true" />
@@ -631,6 +693,7 @@ export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) 
   const la = data.fixture?.lambda_away
   return (
     <div className="space-y-5">
+      {data.lineup ? <LineupCard lu={data.lineup} /> : null}
       {data.verdict ? <VerdictHero v={data.verdict} /> : null}
 
       <details className="group space-y-5">

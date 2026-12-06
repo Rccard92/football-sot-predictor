@@ -516,6 +516,13 @@ def job_lineups(ctx: JobContext) -> dict[str, Any]:
     return {"fixtures_checked": len(rows), "official": official, "pending": len(rows) - official}
 
 
+def job_probable_lineups(ctx: JobContext) -> dict[str, Any]:
+    """Probabili formazioni SportAPI (RapidAPI) per le prossime 36 ore: nessuna chiamata API-Football."""
+    from app.services.cecchino_v4.live.probable_lineups import run
+
+    return run(ctx.db, now=ctx.now, heartbeat=ctx.heartbeat)
+
+
 # --- job: infortuni e classifiche -------------------------------------------------------------------------------------
 def _league_day(ctx: JobContext, league_code: str, day: date) -> CecchinoV4LeagueDay:
     row = ctx.db.scalars(select(CecchinoV4LeagueDay).where(CecchinoV4LeagueDay.league_code == league_code, CecchinoV4LeagueDay.day == day).limit(1)).first()
@@ -1203,6 +1210,7 @@ JOBS: dict[str, Callable[[JobContext], dict[str, Any]]] = {
     "fixtures": job_fixtures,
     "post_match": job_post_match,
     "lineups": job_lineups,
+    "probable_lineups": job_probable_lineups,
     "injuries": job_injuries,
     "standings": job_standings,
     "odds_snapshot": job_odds_snapshot,
