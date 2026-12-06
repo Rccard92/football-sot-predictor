@@ -266,7 +266,7 @@ def test_morning_reconcile_confirms_or_corrects(db, no_cap):
     assert ls.run_live_settle(db, client, NOW)["settled"] == 2
     # finale ufficiale di Today: 1001 col gol (confermata), 1002 0-0 all'intervallo (gol annullato dopo)
     for e, ht in ((e1, (1, 0)), (e2, (0, 0))):
-        fx = CecchinoTodayFixture(
+        fx = CecchinoTodayFixture(id=5000 + e.id,
             scan_date=NOW.date(), provider_source="api_football", provider_fixture_id=e.provider_fixture_id, eligibility_status="eligible",
             fixture_status="FT", score_fulltime_home=ht[0] + 1, score_fulltime_away=0, score_halftime_home=ht[0], score_halftime_away=ht[1],
         )
