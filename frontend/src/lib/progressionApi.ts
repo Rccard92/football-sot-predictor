@@ -101,6 +101,8 @@ export type ProgRow = {
   live_note?: string | null
   /** giocata LIVE (06/12/2026, punto 10): «LIVE 63' · 0-0», null per il pre-gara */
   live_badge?: string | null
+  /** CF 06/12/2026: «annullata dal Report: motivo» per una live annullata (resta in progressione) */
+  live_annulled?: string | null
 }
 
 export type PctOption = { pct: number; label: string; enabled: boolean; reason: string | null }

@@ -34,7 +34,7 @@ from app.models.app_user import ROLE_ADMIN, AppUser
 from app.services.analyst import progression as calc
 from app.services.analyst.leagues import league_admitted
 from app.services.analyst.live_entries import add_open as live_add_open
-from app.services.analyst.live_entries import badge_text, is_live, live_payload
+from app.services.analyst.live_entries import annulled_text, badge_text, is_live, live_payload
 from app.services.analyst.live_settle import live_note
 from app.services.reserve_teams import reserve_in
 
@@ -306,6 +306,7 @@ def _row_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decim
         # giocata LIVE (06/12/2026, correzioni punto 10): stessi campi di entries[].live, None per il pre-gara
         "live": live_payload(e),
         "live_badge": badge_text(e),
+        "live_annulled": annulled_text(e),  # CF 06/12/2026: resta in progressione, segnata con il motivo
     }
 
 
@@ -983,7 +984,7 @@ def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dic
             continue
         reason = None
         if started and live_add_open(e, now):
-            started = False  # giocata live appena salvata: «Metti in progressione» resta possibile per pochi minuti
+            started = False  # giocata live appena salvata: «Metti in progressione» resta possibile per 2 minuti
         if started:
             reason = "Iniziata: non si aggiunge più"
         elif prog.status == PROG_PAUSED:

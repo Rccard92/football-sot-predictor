@@ -57,13 +57,23 @@ export function LiveBadge({ live, className = '' }: { live: EntryLive | null | u
       </span>
       {live.annulled ? (
         <span className="whitespace-nowrap rounded-full bg-slate-200 px-2 py-0.5 text-[12px] font-semibold text-slate-600" title={live.annul_reason ?? undefined}>
-          annullata
+          annullata dal Report
         </span>
       ) : live.check === 'da_verificare' ? (
         <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-semibold text-amber-800" title={live.check_reason ?? undefined}>
           da verificare
         </span>
       ) : null}
+    </span>
+  )
+}
+
+/** Riga delle progressioni (CF 06/12/2026): la live annullata resta, segnata «annullata dal Report» con il motivo. */
+export function LiveAnnulledText({ text }: { text: string | null | undefined }) {
+  if (!text) return null
+  return (
+    <span className="mt-1 block text-[12px] font-medium text-slate-600" data-testid="live-annullata">
+      {text}
     </span>
   )
 }
@@ -332,7 +342,7 @@ export function LiveSaveDialog({
                 Metti in progressione
               </button>
             ) : null}
-            {prog && !added ? <p className="text-[12px] text-slate-500">Solo adesso: chiusa questa finestra la giocata live non si mette più in progressione.</p> : null}
+            {prog && !added ? <p className="text-[12px] text-slate-500">Decidi adesso: hai al massimo 2 minuti, poi la giocata live non si mette più in progressione.</p> : null}
           </div>
         ) : !live.can_save ? (
           <p className="rounded-lg bg-slate-100 px-3 py-2 text-[14px] text-slate-700">{live.reason}</p>

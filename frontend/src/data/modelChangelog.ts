@@ -12,6 +12,20 @@ export type ChangelogEntry = {
 
 export const MODEL_CHANGELOG: ChangelogEntry[] = [
   {
+    version: 'diario-live-cf-2026-12-06',
+    date: '2026-12-06',
+    title: 'Giocate live — risposte del CF del 6 dicembre',
+    type: 'patch',
+    summary:
+      'Risposte del CF sulle giocate live: «Metti in progressione» al salvataggio o al massimo entro 2 minuti; una live annullata resta nella progressione, segnata «annullata dal Report» con il motivo. Malta confermata a 16 giornate (11 + 5) nella fase di apertura.',
+    highlights: [
+      '«Metti in progressione» per una giocata live: al salvataggio o al massimo entro 2 minuti (prima erano 10).',
+      'Live annullata da un amministratore: fuori dal Report, ma resta nella progressione con «annullata dal Report: motivo» (anche nell’Excel).',
+      'Confermati: domande e nota sul rischio facoltative in live, motivo obbligatorio per le eccezioni; un gol nel minuto dopo il salvataggio segna la giocata «da verificare», non la scarta.',
+    ],
+    visible_to_user: true,
+  },
+  {
     version: 'diario-correzioni-2026-12-06',
     date: '2026-12-06',
     title: 'Diario analisi — correzioni del 6 dicembre (punti 1-10)',

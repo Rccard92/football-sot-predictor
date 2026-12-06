@@ -196,7 +196,7 @@ def export_months(pid: int, principal: Principal = Depends(journal_principal), d
             rows.append([
                 m["month"][:7], r["day"], f"{r['home_team']} – {r['away_team']}", r["league_name"], r["market_label"], num(r["quota"]),
                 num(r["bank_morning"]), num(r["stake"]), r["state"], num(r["profit"]), num(r["bank_after"]), r["exception_reason"] or "",
-                r.get("live_badge") or "",
+                " · ".join(x for x in (r.get("live_badge"), r.get("live_annulled")) if x),
             ])
     buf = io.BytesIO()
     wb.save(buf)

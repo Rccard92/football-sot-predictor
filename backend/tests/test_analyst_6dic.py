@@ -259,7 +259,7 @@ def _live_entry(db, saved_at, *, eid=50, fid=5001):
 
 def test_live_entry_goes_in_progression_only_right_after_saving_and_never_leaves(db):
     prog = pdb.open_progression(db, 2, "1000.00", 1, 1, NOW - timedelta(days=1))
-    e = _live_entry(db, NOW - timedelta(minutes=2))
+    e = _live_entry(db, NOW - timedelta(seconds=90))
     fields = pdb.entry_fields(db, [e], NOW)[e.id]
     assert fields["state"] == "can_add"
     pdb.add_entry(db, prog, e, 2, NOW)
@@ -277,6 +277,20 @@ def test_live_entry_saved_long_ago_cannot_be_added(db):
     pdb.open_progression(db, 2, "1000.00", 1, 1, NOW - timedelta(days=1))
     e = _live_entry(db, NOW - timedelta(minutes=30))
     assert pdb.entry_fields(db, [e], NOW)[e.id]["state"] == "started"
+    # CF 06/12/2026: al salvataggio o al massimo entro 2 minuti
+    late = _live_entry(db, NOW - timedelta(minutes=3))
+    assert pdb.entry_fields(db, [late], NOW)[late.id]["state"] == "started"
+
+
+def test_annulled_live_entry_stays_in_progression_marked_with_reason():
+    from app.services.analyst.live_entries import annulled_text, in_report
+
+    e = SimpleNamespace(is_live=True, live_json={"minute": 63, "score_home": 0, "score_away": 0, "check": "ok"})
+    assert annulled_text(e) is None and in_report(e) is True
+    e.live_json = {**e.live_json, "annulled": True, "annul_reason": "gol prima del salvataggio"}
+    assert annulled_text(e) == "annullata dal Report: gol prima del salvataggio"
+    assert in_report(e) is False
+    assert annulled_text(SimpleNamespace(is_live=False, live_json=None)) is None
 
 
 class FakeClient:
