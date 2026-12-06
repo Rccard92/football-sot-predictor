@@ -226,18 +226,17 @@ def decide(market_key: str, snap: dict[str, Any]) -> tuple[str | None, str | Non
 
 def open_progression_entries(db: Session, now: datetime) -> list[AnalystEntry]:
     """Giocate aperte messe in progressione (riga non tolta), partite nelle ultime 12 ore."""
-    q = (
-        select(AnalystEntry)
-        .join(AnalystProgressionEntry, AnalystProgressionEntry.entry_id == AnalystEntry.id)
-        .where(
-            AnalystProgressionEntry.removed_at.is_(None),
-            AnalystProgressionEntry.profit.is_(None),
-            AnalystEntry.outcome == ENTRY_PENDING,
-            AnalystEntry.kickoff.is_not(None),
-            AnalystEntry.kickoff <= now,
-            AnalystEntry.kickoff >= now - LOOKBACK,
-        )
-        .distinct()
+    # niente DISTINCT sulle righe intere: Postgres non confronta le colonne json; si filtra per id
+    in_progression = select(AnalystProgressionEntry.entry_id).where(
+        AnalystProgressionEntry.removed_at.is_(None),
+        AnalystProgressionEntry.profit.is_(None),
+    )
+    q = select(AnalystEntry).where(
+        AnalystEntry.id.in_(in_progression),
+        AnalystEntry.outcome == ENTRY_PENDING,
+        AnalystEntry.kickoff.is_not(None),
+        AnalystEntry.kickoff <= now,
+        AnalystEntry.kickoff >= now - LOOKBACK,
     )
     return list(db.execute(q).scalars().all())
 
