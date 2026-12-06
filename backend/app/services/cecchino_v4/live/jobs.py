@@ -593,9 +593,12 @@ def _store_snapshot(ctx: JobContext, fixture_id: int, bookmaker_id: int, kind: s
 
 
 def player_candidates(db: Session, fx: CecchinoV4Fixture) -> list[tuple[int, str, str]]:
-    """(id, nome, lato) dei giocatori delle due squadre: formazione della partita se c'e', piu' chi ha giocato in stagione."""
+    """(id, nome, lato) dei giocatori delle due squadre: formazione della partita se c'e', piu' chi ha giocato in stagione.
+
+    Ogni nome con cui il giocatore compare resta un candidato ("Yuri" e "Yuri Berchiche" sono lo stesso id): i fornitori
+    scrivono i nomi in modi diversi e il collegamento resta unico per id."""
     sides = {int(fx.home_team_api_id): "home", int(fx.away_team_api_id): "away"}
-    out: dict[tuple[int, str], tuple[int, str, str]] = {}
+    out: dict[tuple[int, str, str], tuple[int, str, str]] = {}
     lu = fx.lineups_json if isinstance(fx.lineups_json, dict) else {}
     for side in ("home", "away"):
         for group in ("starters", "bench"):
@@ -605,7 +608,7 @@ def player_candidates(db: Session, fx: CecchinoV4Fixture) -> list[tuple[int, str
                 except (TypeError, ValueError, AttributeError):
                     continue
                 if p.get("name"):
-                    out[(pid, side)] = (pid, str(p["name"]), side)
+                    out[(pid, side, str(p["name"]))] = (pid, str(p["name"]), side)
     rows = db.execute(
         select(CecchinoV4PlayerMinutes.player_api_id, CecchinoV4PlayerMinutes.player_name, CecchinoV4PlayerMinutes.team_api_id)
         .join(CecchinoV4Fixture, CecchinoV4Fixture.id == CecchinoV4PlayerMinutes.fixture_id)
@@ -614,8 +617,8 @@ def player_candidates(db: Session, fx: CecchinoV4Fixture) -> list[tuple[int, str
     ).all()
     for pid, name, team in rows:
         side = sides.get(int(team))
-        if side and name and (int(pid), side) not in out:
-            out[(int(pid), side)] = (int(pid), str(name), side)
+        if side and name:
+            out[(int(pid), side, str(name))] = (int(pid), str(name), side)
     return list(out.values())
 
 

@@ -176,7 +176,7 @@ def run(db: Session, *, now: datetime, client: Any | None = None, max_calls: int
         ).all()
     )
     out: dict[str, Any] = {"fixtures": len(fixtures), "matched_new": 0, "not_found": 0, "fetched": 0, "new_snapshots": 0,
-                           "unchanged": 0, "no_lineup_yet": 0, "errors": 0, "stopped": None}
+                           "unchanged": 0, "relinked": 0, "no_lineup_yet": 0, "errors": 0, "stopped": None}
     if not fixtures:
         return {**out, "calls": 0}
     maps = {m.fixture_id: m for m in db.scalars(select(CecchinoV4SportApiEvent).where(CecchinoV4SportApiEvent.fixture_id.in_([f.id for f in fixtures]))).all()}
@@ -262,6 +262,12 @@ def run(db: Session, *, now: datetime, client: Any | None = None, max_calls: int
             if last is not None and _starters_key(last.lineups_json) == _starters_key(parsed) and bool(last.confirmed) == parsed["confirmed"]:
                 last.checked_at = now
                 out["unchanged"] += 1
+                before = sum(((last.lineups_json or {}).get("linked") or {}).values())
+                if before < 22:  # stessi titolari: si riprova solo a collegare chi mancava
+                    parsed["linked"] = link_players(parsed, player_candidates(db, fx))
+                    if sum(parsed["linked"].values()) > before:
+                        last.lineups_json = parsed
+                        out["relinked"] += 1
                 db.commit()
                 continue
             parsed["linked"] = link_players(parsed, player_candidates(db, fx))

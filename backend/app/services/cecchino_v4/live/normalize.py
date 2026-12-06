@@ -598,9 +598,10 @@ _NAME_FOLD = str.maketrans({"ø": "o", "æ": "ae", "ß": "ss", "ł": "l", "đ": 
 
 def fold_name(name: str | None) -> str:
     """"R. Højlund" -> "r hojlund": minuscole, senza accenti, punti e trattini."""
+    import html
     import unicodedata
 
-    text = str(name or "").lower().translate(_NAME_FOLD)
+    text = html.unescape(str(name or "")).lower().translate(_NAME_FOLD)
     text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     text = re.sub(r"[.\-'`’]", " ", text)
     return re.sub(r"\s+", " ", text).strip()
