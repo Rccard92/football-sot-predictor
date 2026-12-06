@@ -294,6 +294,9 @@ export type V5PlayerLine = {
   bet365?: number | null
   /** scala tiri M1b: i gradini con probabilita' >= 35% */
   ladder?: V5LadderStep[] | null
+  /** formazione usata per la linea e, a ufficiale uscita, se il giocatore e' titolare */
+  lineup_source?: 'ufficiale' | 'probabile'
+  starter_official?: boolean | null
   result: string | null
 }
 
@@ -303,6 +306,26 @@ export type V5Verdict = {
   players?: V5PlayerLine[]
   reason: string | null
   combo: V5VerdictCombo | null
+}
+
+/** Formazione su cui lavorano i motori giocatori (dal 06/12/2026): ufficiale, altrimenti probabile SportAPI. */
+export type V5LineupSide = {
+  team: string
+  formation: string | null
+  starters: { name: string | null; pos: string | null }[]
+  missing: { name: string | null; type: string | null; reason: string | number | null }[]
+  linked: number | null
+  /** a ufficiale uscita: titolari indovinati dalla probabile, su 11 */
+  guessed: number | null
+}
+
+export type V5Lineup = {
+  source: 'ufficiale' | 'probabile'
+  confirmed: boolean | null
+  probable_taken_at: string | null
+  probable_checked_at: string | null
+  home: V5LineupSide
+  away: V5LineupSide
 }
 
 export type V5FixtureView = {
@@ -325,6 +348,7 @@ export type V5FixtureView = {
   specialist_labels?: Record<string, string>
   combos?: V5Combo[]
   verdict?: V5Verdict
+  lineup?: V5Lineup | null
   dynamic?: V5Dynamic
   plays?: V5FixturePlay[]
 }

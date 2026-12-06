@@ -169,6 +169,44 @@ def get_m1b_forward(start: bool = Query(default=False)) -> JSONResponse:
     return JSONResponse(content=jsonable_encoder(forward_state(start=start)))
 
 
+@router.get("/v5/probable-lineups")
+def get_probable_lineups(date_: str | None = Query(default=None, alias="date"), db: Session = Depends(readonly_session)) -> JSONResponse:
+    """Probabili SportAPI del giorno (Europe/Rome): per partita evento collegato, titolari collegati, assenti, ultimo
+    controllo; per le partite con l'ufficiale, titolari indovinati su 11 dall'ultima probabile presa prima."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from sqlalchemy import select
+
+    from app.models.cecchino_v4 import CecchinoV4Fixture, CecchinoV4SportApiEvent
+    from app.services.cecchino_v4.live.probable_lineups import accuracy, latest_probable
+
+    day = date.fromisoformat(date_) if date_ else datetime.now(ZoneInfo("Europe/Rome")).date()
+    fixtures = list(db.scalars(select(CecchinoV4Fixture).where(CecchinoV4Fixture.match_date == day).order_by(CecchinoV4Fixture.kickoff_at)).all())
+    events = {e.fixture_id: e for e in db.scalars(select(CecchinoV4SportApiEvent).where(CecchinoV4SportApiEvent.fixture_id.in_([f.id for f in fixtures] or [0]))).all()}
+    rows = []
+    for f in fixtures:
+        ev = events.get(f.id)
+        prob = latest_probable(db, f.id)
+        lu = (prob.lineups_json if prob is not None else None) or {}
+        rows.append({
+            "fixture_id": f.id, "match": f"{f.home_team} - {f.away_team}", "competition": f.competition,
+            "kickoff_at": f.kickoff_at.isoformat() if f.kickoff_at else None, "official": f.lineups_status,
+            "event_id": ev.event_id if ev else None, "match_info": ev.match_json if ev else None,
+            "probable_taken_at": prob.taken_at.isoformat() if prob else None,
+            "probable_checked_at": prob.checked_at.isoformat() if prob else None,
+            "confirmed": prob.confirmed if prob else None, "linked": lu.get("linked"),
+            "starters": {s: len((lu.get(s) or {}).get("starters") or []) for s in ("home", "away")} if prob else None,
+            "missing": {s: [m.get("name") for m in (lu.get(s) or {}).get("missing") or []] for s in ("home", "away")} if prob else None,
+        })
+    summary = {
+        "fixtures": len(fixtures), "with_event": sum(1 for r in rows if r["event_id"]),
+        "with_probable": sum(1 for r in rows if r["probable_taken_at"]),
+        "complete_linked": sum(1 for r in rows if (r["linked"] or {}).get("home", 0) >= 11 and (r["linked"] or {}).get("away", 0) >= 11),
+    }
+    return JSONResponse(content=jsonable_encoder({"day": day.isoformat(), "summary": summary, "accuracy": accuracy(db, fixtures), "fixtures": rows}))
+
+
 @router.get("/v5/fase2-diag")
 def get_fase2_diag(start: bool = Query(default=False)) -> JSONResponse:
     """Diagnosi delle giocabili su quote V4 (app/services/cecchino_v5/fase2_diag.py): `start=true` la avvia in sottofondo."""

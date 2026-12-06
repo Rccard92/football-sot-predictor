@@ -452,24 +452,36 @@ def _place_probable(db: Session, fixtures, odds, hist: History, taken, report: V
 
 
 def _place_players(db: Session, fixtures, hist: History, taken, report: V5Report, now: datetime) -> None:
-    """Giocatori, motore M1 (docs/v5/esami/M1_MOTORE_GIOCATORI_RISULTATO.md; prima del 05/12 sera C2): con la formazione
-    ufficiale, una volta sola per partita e mercato. Quota Bet365 quando c'e' (profitto vero), altrimenti quota minima
-    con bookmaker -1 (si misura quanto vincono, non il profitto)."""
-    from app.services.cecchino_v4.live.normalize import LINEUPS_OFFICIAL
+    """Giocatori, motore M1 (docs/v5/esami/M1_MOTORE_GIOCATORI_RISULTATO.md; prima del 05/12 sera C2), scala tiri M1b,
+    falli F1, parate P1: una volta sola per partita. Dal 06/12/2026 la formazione e' la probabile SportAPI finche' non
+    c'e' l'ufficiale (si gioca al mattino): `lineup_source` dice quale. Quota Bet365 quando c'e' (profitto vero),
+    altrimenti quota minima con bookmaker -1 (si misura quanto vincono, non il profitto)."""
+    from app.services.cecchino_v4.live.probable_lineups import SOURCE_PROBABLE, WithLineup, best_lineup
     from app.services.cecchino_v5.playable import breakdown
     from app.services.cecchino_v5.players_live import (
         ALL_GROUPS,
+        ALL_PREFIXES,
         BET365_ID,
-        M1_MARKETS,
         bet365_player_odds,
         engine_lines,
         extra_lines,
         load_engine,
     )
 
-    prefixes = tuple(m["prefix"] for m in M1_MARKETS.values())
-    done = {fid for key, fid in taken if key.startswith(prefixes)}
-    todo = [f for f in fixtures if f.id not in done and f.lineups_status == LINEUPS_OFFICIAL]
+    done = {fid for key, fid in taken if key.startswith(ALL_PREFIXES)}
+    todo = []
+    for f in fixtures:
+        if f.id in done:
+            continue
+        try:
+            lu, source, prob = best_lineup(db, f)
+        except Exception as exc:  # noqa: BLE001 - senza probabile si aspetta l'ufficiale
+            report.errors.append(f"formazione {f.id}: {exc.__class__.__name__}: {exc}"[:300])
+            continue
+        if lu is None:
+            continue
+        lineup_info = {"lineup_source": source, "lineup_taken_at": prob.taken_at.isoformat() if prob is not None else None}
+        todo.append((WithLineup(f, lu) if source == SOURCE_PROBABLE else f, lineup_info))
     if not todo:
         return
     try:
@@ -478,7 +490,8 @@ def _place_players(db: Session, fixtures, hist: History, taken, report: V5Report
         logger.exception("giocatori V5 non caricati")
         report.errors.append(f"giocatori: {exc.__class__.__name__}: {exc}"[:300])
         return
-    for f in todo:
+    for f, lineup_info in todo:
+        orm = getattr(f, "_f", f)
         home = f.home_team_history or f.home_team
         away = f.away_team_history or f.away_team
         cache: dict[str, Any] = {}
@@ -509,11 +522,11 @@ def _place_players(db: Session, fixtures, hist: History, taken, report: V5Report
             for step in x.get("ladder") or []:
                 step["bet365"] = odds.get((step["stat"], step["k"] - 0.5, x["player_api_id"]))
             if bet365 is not None and bet365 > 1.0:
-                c = Candidate(f, x["market_key"], x["expected"], x["probability"], x["probability"], bet365, BET365_ID, odds_at)
+                c = Candidate(orm, x["market_key"], x["expected"], x["probability"], x["probability"], bet365, BET365_ID, odds_at)
             else:
-                c = Candidate(f, x["market_key"], x["expected"], x["probability"], x["probability"], x["min_quota"], -1, None)
+                c = Candidate(orm, x["market_key"], x["expected"], x["probability"], x["probability"], x["min_quota"], -1, None)
             model_name = {"prob_m1b": "M1b", "prob_f1falli": "F1", "prob_p1parate": "P1"}.get(x["group"], "M1")
-            _insert(db, key, STATUS_OBSERVATION, c, now, {"kind": "giocatore", "model": model_name, **x}, label=f"{x['label']} ({x['team']})")
+            _insert(db, key, STATUS_OBSERVATION, c, now, {"kind": "giocatore", "model": model_name, **x, **lineup_info}, label=f"{x['label']} ({x['team']})")
             taken.add((key, f.id))
             report.created[x["group"]] = report.created.get(x["group"], 0) + 1
 

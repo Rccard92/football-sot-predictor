@@ -178,6 +178,39 @@ class CecchinoV4PlayerOdds(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class CecchinoV4SportApiEvent(Base):
+    """Partita V4 -> evento SportAPI (RapidAPI), dal 06/12/2026. `event_id` vuoto = non trovato (si riprova)."""
+
+    __tablename__ = "cecchino_v4_sportapi_events"
+    __table_args__ = (UniqueConstraint("fixture_id", name="uq_cecchino_v4_sportapi_events_fixture"),)
+
+    id: Mapped[int] = mapped_column(PkInteger, primary_key=True, autoincrement=True)
+    fixture_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cecchino_v4_fixtures.id", ondelete="CASCADE"), nullable=False)
+    event_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    matched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    match_json: Mapped[dict[str, Any] | None] = mapped_column(PortableJSON, nullable=True)
+
+
+class CecchinoV4ProbableLineup(Base):
+    """Formazione SportAPI (probabile o confermata) di una partita V4, dal 06/12/2026: la base dell'analisi giocatori
+    prima della formazione ufficiale. Una riga nuova solo quando i titolari cambiano; `checked_at` = ultimo controllo.
+
+    `lineups_json`: {"home": {"formation", "starters": [{"id" (API-Football, se collegato), "sportapi_id", "name",
+    "pos"}], "bench": [...], "missing": [{"name", "id", "type", "reason"}]}, "away": {...}}."""
+
+    __tablename__ = "cecchino_v4_probable_lineups"
+    __table_args__ = (Index("ix_cecchino_v4_probable_lineups_fixture", "fixture_id", "taken_at"),)
+
+    id: Mapped[int] = mapped_column(PkInteger, primary_key=True, autoincrement=True)
+    fixture_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cecchino_v4_fixtures.id", ondelete="CASCADE"), nullable=False)
+    event_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    lineups_json: Mapped[dict[str, Any]] = mapped_column(PortableJSON, nullable=False)
+    payload_json: Mapped[dict[str, Any] | None] = mapped_column(PortableJSON, nullable=True)
+
+
 class CecchinoV4Injury(Base):
     """Assenze per partita (infortuni, squalifiche) da /injuries per campionato e stagione (storico, dal 24/10/2026)."""
 
@@ -351,6 +384,8 @@ V4_TABLES = (
     CecchinoV4PlayerMinutes.__table__,
     CecchinoV4FixtureFull.__table__,
     CecchinoV4PlayerOdds.__table__,
+    CecchinoV4SportApiEvent.__table__,
+    CecchinoV4ProbableLineup.__table__,
     CecchinoV4Run.__table__,
     CecchinoV4Prediction.__table__,
     CecchinoV4Explanation.__table__,
