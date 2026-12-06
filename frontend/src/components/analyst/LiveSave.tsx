@@ -7,6 +7,7 @@
  *    R1/anomalia/valore «n.d. in live», eccezione con motivo; minuto e risultato li mette il server. Subito dopo il
  *    salvataggio, e solo lì, «Metti in progressione». */
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   createEntry,
   getLiveState,
@@ -172,16 +173,20 @@ export function LiveSaveButton({ row, onSaved }: { row: MatchTableRow; onSaved?:
       >
         + Salva giocata live · {state.minute_label} · {state.score_home}-{state.score_away}
       </button>
-      {open ? (
-        <LiveSaveDialog
-          row={row}
-          initial={state}
-          onClose={() => setOpen(false)}
-          onSaved={(e) => {
-            onSaved?.(e)
-          }}
-        />
-      ) : null}
+      {/* portale: la scheda e la barra dei filtri fissa non coprono mai la finestra */}
+      {open
+        ? createPortal(
+            <LiveSaveDialog
+              row={row}
+              initial={state}
+              onClose={() => setOpen(false)}
+              onSaved={(e) => {
+                onSaved?.(e)
+              }}
+            />,
+            document.body,
+          )
+        : null}
     </>
   )
 }
@@ -282,7 +287,7 @@ export function LiveSaveDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[65] flex items-start justify-center overflow-y-auto bg-slate-900/50 p-3 sm:p-6"
+      className="fixed inset-0 z-[75] flex items-start justify-center overflow-y-auto bg-slate-900/50 p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Giocata live"

@@ -3,7 +3,8 @@
  *  Il dettaglio è un riquadro a comparsa: si apre passando il mouse sul badge (sul telefono toccandolo), appena sotto
  *  la riga e sopra l'elenco; si chiude togliendo il mouse (sul telefono toccando fuori). Non sposta le righe sotto e
  *  resta largo quanto la riga, quindi non tocca la scheda di destra. Mai rosso: è una lente, non blocca nulla. */
-import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import type { FormVerdict, FormVerdictCode, TableGame } from '../../lib/analystJournalApi'
 
 const VERDICT_STYLE: Record<FormVerdictCode, { background: string; color: string; borderColor: string }> = {
@@ -51,11 +52,30 @@ export function FormVerdictBadge({
   strength: number | null | undefined
 }) {
   const [open, setOpen] = useState(false)
+  // il riquadro sta sopra la pagina (portale), ancorato sotto la riga: una riga sbiadita (gara iniziata) o la riga
+  // dopo non lo coprono mai
+  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null)
+  const anchor = useRef<HTMLSpanElement>(null)
+  const show = () => {
+    const el = anchor.current
+    const row = (el?.closest('[data-forma-riga]') as HTMLElement | null) ?? el
+    if (row) {
+      const r = row.getBoundingClientRect()
+      setBox({ top: r.bottom + 4, left: r.left, width: r.width })
+    }
+    setOpen(true)
+  }
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(false)
     document.addEventListener('click', close)
-    return () => document.removeEventListener('click', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('click', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
   }, [open])
   const style = VERDICT_STYLE[verdict.code] ?? VERDICT_STYLE.nd
   const nd = verdict.code === 'nd'
@@ -63,26 +83,28 @@ export function FormVerdictBadge({
     // sul telefono il tocco apre il dettaglio e non seleziona la partita
     e.stopPropagation()
     e.preventDefault()
-    setOpen(true)
+    show()
   }
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.stopPropagation()
       e.preventDefault()
-      setOpen((x) => !x)
+      if (open) setOpen(false)
+      else show()
     }
     if (e.key === 'Escape') setOpen(false)
   }
   return (
     <>
       <span
+        ref={anchor}
         role="button"
         tabIndex={0}
         aria-expanded={open}
         aria-label={`Verdetto della forma: ${verdict.label}`}
         className="inline-flex cursor-help items-center gap-1 whitespace-nowrap rounded border px-1 text-[10px] font-semibold leading-4"
         style={style}
-        onMouseEnter={() => setOpen(true)}
+        onMouseEnter={show}
         onMouseLeave={() => setOpen(false)}
         onClick={onClick}
         onKeyDown={onKey}
@@ -96,10 +118,12 @@ export function FormVerdictBadge({
           </span>
         )}
       </span>
-      {open ? (
+      {open && box
+        ? createPortal(
         <span
           role="tooltip"
-          className="absolute left-0 right-0 top-full z-30 mt-1 block rounded-lg border border-slate-200 bg-white p-2 text-left text-[12px] font-normal normal-case leading-4 tracking-normal text-slate-700 shadow-lg"
+          className="fixed z-[70] block rounded-lg border border-slate-200 bg-white p-2 text-left text-[12px] font-normal normal-case leading-4 tracking-normal text-slate-700 shadow-lg"
+          style={{ top: box.top, left: Math.max(4, box.left), width: Math.min(box.width, window.innerWidth - 8) }}
           onClick={(e) => e.stopPropagation()}
           data-testid="verdetto-dettaglio"
         >
@@ -124,8 +148,10 @@ export function FormVerdictBadge({
           <span className="mt-1 block text-[11px] text-slate-400">
             Posizione e forza alla data · forza media avversarie {strength != null ? ppg(strength) : 'n.d.'} punti a partita
           </span>
-        </span>
-      ) : null}
+        </span>,
+            document.body,
+          )
+        : null}
     </>
   )
 }

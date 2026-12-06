@@ -243,11 +243,11 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     expect(cells[3].querySelector('[data-half="ht"]')?.getAttribute('data-outcome')).toBe('N')
     // il dettaglio si apre al tocco senza selezionare un'altra partita e si chiude toccando fuori
     await userEvent.click(badge)
-    const tip = within(list).getByTestId('verdetto-dettaglio')
+    const tip = screen.getByTestId('verdetto-dettaglio')
     expect(tip.textContent).toContain('Juve Stabia · in casa · PUNTI VERI')
     expect(tip.textContent).toContain('7 dei 7 punti contro avversarie più forti o alla pari')
     await userEvent.click(document.body)
-    expect(within(list).queryByTestId('verdetto-dettaglio')).toBeNull()
+    expect(screen.queryByTestId('verdetto-dettaglio')).toBeNull()
     const d = screen.getByRole('heading', { level: 2 }).closest('aside')!
     const reminder = within(d).getByTestId('promemoria')
     expect(within(reminder).getByText(/^(ENTRA|VALUTA|NO)$/)).toBeTruthy()

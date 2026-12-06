@@ -268,7 +268,7 @@ function RemainingLine({ row }: { row: MatchTableRow }) {
  *  06/12/2026 (correzioni, punto 9): al posto di DURO/MEDIO/FACILE il verdetto della forma con il dettaglio a comparsa. */
 function ListFormRow({ label, short, block, team }: { label: string; short: string; block: TableBlock; team: string }) {
   return (
-    <span className="relative grid grid-cols-[34px_auto_minmax(0,1fr)] items-center gap-x-1.5 @lg:grid-cols-[46px_auto_minmax(0,1fr)] @lg:gap-x-2">
+    <span data-forma-riga className="relative grid grid-cols-[34px_auto_minmax(0,1fr)] items-center gap-x-1.5 @lg:grid-cols-[46px_auto_minmax(0,1fr)] @lg:gap-x-2">
       <span className="text-[10px] font-semibold uppercase leading-3 tracking-wide text-slate-400" title={label}>
         <span className="@lg:hidden">{short}</span>
         <span className="hidden @lg:inline">{label}</span>
