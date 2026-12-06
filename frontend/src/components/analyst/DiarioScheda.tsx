@@ -315,7 +315,7 @@ const TAG_STYLE: Record<SignState, { color: string; background: string }> = {
 
 /** Freccia del movimento quota accanto a Q (03/12/2026, prompt 7): ▲ sale, ▼ scende, = ferma; dettaglio al passaggio del mouse. */
 function MoveArrow({ s }: { s: EvaluatedSign }) {
-  if (s.q_source !== 't75' || s.change == null) return null
+  if ((s.q_source !== 't75' && s.q_source !== 't30') || s.change == null) return null
   const arrow = Math.abs(s.change) < 0.0005 ? '=' : s.change > 0 ? '▲' : '▼'
   const color = arrow === '=' ? C.even.text : arrow === '▲' ? C.win.text : C.loss.text
   return (
@@ -363,7 +363,15 @@ function SignRow({ s, selected, onPick, narrow, stale }: { s: EvaluatedSign; sel
           </span>
         </td>
         <td className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums" style={{ background: C.market.bg }}>
-          <b className="text-slate-900">{q2(s.q)}</b>
+          {/* 06/12/2026 (punto 1): senza quota della seconda lettura il segno e' n.d.; la quota del mattino solo come riferimento */}
+          {s.q_source === "mancante" ? (
+            <span title="Bet365 non ha dato la quota di questo segno né alla seconda lettura né al secondo tentativo a 30 minuti">
+              <b className="text-slate-500">n.d.</b>
+              <span className="block text-[10px] font-normal text-slate-400">mattino {q2(s.morning)}</span>
+            </span>
+          ) : (
+            <b className="text-slate-900">{q2(s.q)}</b>
+          )}
           <MoveArrow s={s} />
           {/* 05/12/2026 sera (prompt F): segno non letto alla seconda lettura, resta la quota del mattino */}
           {stale ? (
@@ -533,7 +541,7 @@ function SignGroup({ label, rows, selectedKey, pick, narrow, secondDone }: { lab
     <>
       <GroupRow label={label} cols={narrow ? 4 : 7} />
       {rows.map((s) => (
-        <SignRow key={s.key} s={s} selected={selectedKey === s.key} onPick={pick ? pick(s.key) : undefined} narrow={narrow} stale={Boolean(secondDone) && s.q_source !== "t75"} />
+        <SignRow key={s.key} s={s} selected={selectedKey === s.key} onPick={pick ? pick(s.key) : undefined} narrow={narrow} stale={Boolean(secondDone) && s.q_source === "morning"} />
       ))}
     </>
   )
@@ -1030,7 +1038,7 @@ export function EntryReminder({ row }: { row: MatchTableRow }) {
               `scelto per probabilità del book senza margine ${pct0(best.prob_book)}`,
               `valore ${signedPct(best.value)} (solo informazione)`,
               `quota di pareggio ${best.q ? `${Math.round(100 / best.q)}%` : 'n.d.'}`,
-              best.q_source === 't75' ? `quota ${q2(best.morning)} → ${q2(best.q)}` : 'seconda lettura n.d.',
+              best.q_source === 't75' || best.q_source === 't30' ? `quota ${q2(best.morning)} → ${q2(best.q)}` : best.q_source === 'mancante' ? 'quota 2ª lettura mancante' : 'seconda lettura n.d.',
             ].join(' · ') + ' · '
           : ''}
         pietre: {alerts.length ? alerts.join(', ') : 'nessuna'} · R1 {r1 ? `${r1} segni bloccati` : 'ok'} · R2 {r2 ? `${r2} segni bloccati` : 'ok'}

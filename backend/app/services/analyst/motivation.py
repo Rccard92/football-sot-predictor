@@ -388,7 +388,9 @@ def end_of_season(
     n = (rh or {}).get("games") if rh and rh.get("games") is not None else min(games)
     exact = all(x.get("exact") for x in (rh, ra) if x)
     first_phase = bool(fmt is not None and fmt.tagli and any((x or {}).get("first_phase") for x in (rh, ra)))
-    of_phase = " della prima fase" if first_phase else ""
+    # 06/12/2026 (punto 2): fase con un nome nella tabella dei formati (Malta «fase di apertura»)
+    named = getattr(fmt, "fase", None) if fmt is not None and any((x or {}).get("phase_name") for x in (rh, ra)) else None
+    of_phase = f" della {named}" if named else " della prima fase" if first_phase else ""
     if exact and n == 1 and (rh or {}).get("season_games"):
         label = f"⚑ ultima giornata{of_phase} · {rh['season_games']} di {rh['season_games']}"
     elif exact:
@@ -398,6 +400,10 @@ def end_of_season(
     base: dict[str, Any] = {"code": "fine", "label": label, "home": None, "away": None, "exact": exact, "alerts": []}
     if first_phase:
         base["first_phase"] = True
+    if named:
+        # la stagione continua dopo questa fase: niente stato delle squadre sulle zone finali e niente pietre (P27)
+        base["phase_name"] = named
+        return {**base, "text": f"fine della {named}: la stagione continua, stato delle squadre e P27 non si calcolano"}
     if not left:
         return {**base, "text": "motivazione n.d.: gare che restano non note per tutte le squadre del campionato (calendario incompleto)"}
     brazil = (country or "").strip().lower() == "brazil"

@@ -188,7 +188,7 @@ def export_months(pid: int, principal: Principal = Depends(journal_principal), d
             num(m["next_bank"]), num(m["to_recover"]), m["status_label"], m["approved_by"], (m["approved_at"] or "")[:16],
         ])
     rows = wb.create_sheet("Giocate")
-    rows.append(["Mese", "Data", "Gara", "Campionato", "Segno", "Quota", "Cassa del mattino", "Puntata", "Esito", "Utile", "Cassa dopo", "Eccezione"])
+    rows.append(["Mese", "Data", "Gara", "Campionato", "Segno", "Quota", "Cassa del mattino", "Puntata", "Esito", "Utile", "Cassa dopo", "Eccezione", "Live"])
     for c in rows[1]:
         c.font = Font(bold=True)
     for m in data["months"]:
@@ -196,6 +196,7 @@ def export_months(pid: int, principal: Principal = Depends(journal_principal), d
             rows.append([
                 m["month"][:7], r["day"], f"{r['home_team']} – {r['away_team']}", r["league_name"], r["market_label"], num(r["quota"]),
                 num(r["bank_morning"]), num(r["stake"]), r["state"], num(r["profit"]), num(r["bank_after"]), r["exception_reason"] or "",
+                r.get("live_badge") or "",
             ])
     buf = io.BytesIO()
     wb.save(buf)

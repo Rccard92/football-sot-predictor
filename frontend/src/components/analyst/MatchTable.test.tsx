@@ -58,7 +58,7 @@ const row: MatchTableRow = {
   eligible: true,
   balance: { index: 39.4, class: 'Squilibrio' },
   blocks: {
-    forma_casa: { games: 5, enough: true, points: 7, max_points: 15, scored: 5, conceded: 5, ht_games: 5, ht_scored: 2, ht_conceded: 2, team_rank: 12, results: juve, strength: 0.1, strength_level: 'even' },
+    forma_casa: { games: 5, enough: true, points: 7, max_points: 15, scored: 5, conceded: 5, ht_games: 5, ht_scored: 2, ht_conceded: 2, team_rank: 12, results: juve, strength: 0.1, strength_level: 'even', verdict: { code: 'punti_veri', label: 'PUNTI VERI', up: 4, even: 3, down: 0, dr: 0, nf: 4, points: 7 } },
     forma_fuori: { games: 2, enough: false },
     forma_totale_casa: { games: 2, enough: false },
     forma_totale_fuori: { games: 1, enough: false },
@@ -228,11 +228,26 @@ describe('MatchTable · capitolato del 24/11/2026', () => {
     expect(within(d).getAllByText('90%').length).toBeGreaterThan(0)
   })
 
-  it('prompt del 03/12/2026: forma a 4 righe con DURO/MEDIO/FACILE, promemoria di ingresso, indice della scheda', async () => {
+  it('prompt del 03/12/2026 e correzioni del 06/12: forma a 4 righe con il verdetto, promemoria di ingresso, indice della scheda', async () => {
     render(<MatchTable />)
     await screen.findAllByText('Juve Stabia')
     const list = screen.getAllByRole('button', { pressed: true })[0]
-    expect(within(list).getAllByText(/MEDIO/).length).toBeGreaterThan(0)
+    expect(within(list).queryByText(/MEDIO|DURO|FACILE/)).toBeNull()
+    const badge = within(list).getByTestId('verdetto-forma')
+    expect(badge.textContent).toContain('PUNTI VERI')
+    expect(badge.textContent).toContain('▲ 4 ● 3 ▼ 0')
+    // caselle divise: sopra il finale, sotto il PT, ognuna con il suo colore
+    const cells = within(list).getAllByTestId('forma-cella')
+    expect(cells.length).toBe(5)
+    expect(cells[0].querySelector('[data-half="ft"]')?.getAttribute('data-outcome')).toBe('P')
+    expect(cells[3].querySelector('[data-half="ht"]')?.getAttribute('data-outcome')).toBe('N')
+    // il dettaglio si apre al tocco senza selezionare un'altra partita e si chiude toccando fuori
+    await userEvent.click(badge)
+    const tip = within(list).getByTestId('verdetto-dettaglio')
+    expect(tip.textContent).toContain('Juve Stabia · in casa · PUNTI VERI')
+    expect(tip.textContent).toContain('7 dei 7 punti contro avversarie più forti o alla pari')
+    await userEvent.click(document.body)
+    expect(within(list).queryByTestId('verdetto-dettaglio')).toBeNull()
     const d = screen.getByRole('heading', { level: 2 }).closest('aside')!
     const reminder = within(d).getByTestId('promemoria')
     expect(within(reminder).getByText(/^(ENTRA|VALUTA|NO)$/)).toBeTruthy()

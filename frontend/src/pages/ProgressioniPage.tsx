@@ -32,8 +32,8 @@ import {
   type ProgRules,
   type ProgSummary,
 } from '../lib/progressionApi'
-import { simulate, type SimRow } from '../lib/progressionSim'
-import { T, type RiskNumbers } from '../components/progression/progressionTexts'
+import { RISK_NO_EDGE, RISK_WITH_EDGE, T, comma, type RiskNumbers, type RiskRow } from '../components/progression/progressionTexts'
+import { LiveBadgeText } from '../components/analyst/LiveSave'
 import { Bar, btnDanger, btnGhost, btnOutline, btnPrimary, Card, cardTitle, OutcomeBadge, Sheet, Stat, StatusBadge } from '../components/progression/ui'
 
 const n = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? 0 : Number(v))
@@ -120,29 +120,17 @@ export function ProgressioniHome({ onGoGiocate }: { embedded?: boolean; onGoGioc
 /* P1 — la mia cassa                                                                                    */
 /* --------------------------------------------------------------------------------------------------- */
 
-/** La simulazione d'esempio gira dopo il primo disegno della pagina (circa 0,2 s), con le quote dell'analista. */
-function useSimulation(odds: string[] | undefined): SimRow[] | null {
-  const [rows, setRows] = useState<SimRow[] | null>(null)
-  const key = (odds ?? []).join(',')
-  useEffect(() => {
-    setRows(null)
-    const t = window.setTimeout(() => setRows(simulate(key ? key.split(',').map(Number) : [])), 30)
-    return () => window.clearTimeout(t)
-  }, [key])
-  return rows
-}
-
-function riskNumbers(sim: SimRow[] | null, pct: number): RiskNumbers | null {
-  if (!sim) return null
-  const row = sim.find((r) => r.pct === pct)
-  const first = sim[0]
-  const prev = sim.find((r) => r.pct === pct - 1)
+/** Numeri del riquadro del rischio sotto il menù, dalla tabella dei rischi del CF (06/12/2026, punto 6). */
+function riskNumbers(pct: number): RiskNumbers | null {
+  const row = RISK_WITH_EDGE.find((r) => r.pct === pct)
+  const first = RISK_WITH_EDGE[0]
+  const prev = RISK_WITH_EDGE.find((r) => r.pct === pct - 1)
   if (!row || !first) return null
   return {
-    dd: pct1(row.ddTypical),
-    dd1: pct1(first.ddTypical),
-    stop: String(Math.round(row.stopShare * 100)),
-    gainVsPrev: prev ? signedPct((row.bankTypical / prev.bankTypical - 1) * 100) : '',
+    dd: pct1(row.dd / 100),
+    dd1: pct1(first.dd / 100),
+    stop: String(row.stop),
+    gainVsPrev: prev ? signedPct((row.bank / prev.bank - 1) * 100) : '',
   }
 }
 
@@ -159,7 +147,6 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
     )
   }, [id])
   useEffect(() => load(), [load])
-  const sim = useSimulation(d?.odds_sample)
   const [choice, setChoice] = useState<number | null>(null)
 
   if (error) return <ErrorBox text={error} />
@@ -210,8 +197,8 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
-        <PctMenu d={d} sim={sim} choice={shown} onChoice={setChoice} onChanged={() => { setChoice(null); load() }} />
-        <SimCard sim={sim} name={name} selected={shown} />
+        <PctMenu d={d} choice={shown} onChoice={setChoice} onChanged={() => { setChoice(null); load() }} />
+        <RiskCard inUse={Number(p.pct)} />
       </div>
 
       <BankChart d={d} />
@@ -242,13 +229,11 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
 
 function PctMenu({
   d,
-  sim,
   choice,
   onChoice,
   onChanged,
 }: {
   d: ProgDetail
-  sim: SimRow[] | null
   choice: number
   onChoice: (pct: number) => void
   onChanged: () => void
@@ -275,7 +260,7 @@ function PctMenu({
     }
   }
 
-  const risk = T.risk(choice, p.user_name ?? 'analista', clvLong(d.clv), riskNumbers(sim, choice))
+  const risk = T.risk(choice, p.user_name ?? 'analista', clvLong(d.clv), riskNumbers(choice))
   const riskTone = choice <= 1 ? 'bg-win-bg text-win' : choice === 2 ? 'bg-surface-2 text-ink' : 'bg-warn-bg text-warn'
   return (
     <Card className="p-4 sm:p-5">
@@ -292,13 +277,14 @@ function PctMenu({
       >
         {d.menu.map((o) => (
           <option key={o.pct} value={o.pct} disabled={!o.enabled}>
-            {o.enabled ? o.label.replace(' — ', ' · ') : `${o.label.replace(' — ', ' · ')} — bloccato`}
+            {/* 06/12/2026 (punto 5): 1% e 2% selezionabili; 3-5% grigi con il motivo */}
+            {o.enabled ? o.label.replace(' — ', ' · ') : `${o.label.replace(' — ', ' · ')} — bloccato finché il CLV non è positivo su almeno ${d.rules.clv_min_plays} giocate`}
           </option>
         ))}
       </select>
       {locked.length ? (
         <p className="mt-2 text-[13px] text-muted">
-          {locked.map((o) => `${o.pct}%`).join(', ')} bloccati: {locked[0].reason}.
+          {locked.map((o) => `${o.pct}%`).join(', ')}: {locked[0].reason}.
         </p>
       ) : null}
       {risk ? <p className={`mt-3 rounded-2xl px-3 py-2.5 text-[14px] ${riskTone}`}>{risk}</p> : null}
@@ -331,24 +317,24 @@ function PctMenu({
   )
 }
 
-/** «Cosa può succedere in 4 mesi»: simulazione d'esempio (prompt del 05/12, punto 5), marcata come tale. */
-function SimCard({ sim, name, selected }: { sim: SimRow[] | null; name: string; selected: number }) {
+/** Tabella dei rischi (correzioni del 06/12/2026, punto 6): cifre della simulazione del CF, niente «esempio»;
+ *  la riga della percentuale in uso in grassetto. Sostituisce «Cosa può succedere in 4 mesi» (risposta 4 del CF). */
+function RiskCard({ inUse }: { inUse: number }) {
+  const blocks: [string, RiskRow[], boolean][] = [
+    [T.riskEdge, RISK_WITH_EDGE, false],
+    [T.riskNoEdge, RISK_NO_EDGE, true],
+  ]
   return (
     <Card className="p-4 sm:p-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-[16px] font-semibold text-ink">{T.simTitle}</h2>
-        <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-[13px] font-semibold uppercase tracking-wide text-warn">{T.simBadge}</span>
-      </div>
-      <p className="mt-1 text-[13px] text-muted">{T.simSub(name)}</p>
-      {!sim ? (
-        <Loading text={T.simLoading} />
-      ) : (
-        <>
-          <div className="mt-3 hidden overflow-x-auto sm:block">
+      <h2 className="text-[16px] font-semibold text-ink">{T.riskTitle}</h2>
+      {blocks.map(([title, rows, noEdge]) => (
+        <div key={title} className="mt-3">
+          <h3 className={`text-[14px] font-semibold ${noEdge ? 'text-loss' : 'text-ink'}`}>{title}</h3>
+          <div className="mt-1 hidden overflow-x-auto sm:block">
             <table className="w-full text-left text-[14px] [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap tabular-nums">
               <thead>
                 <tr className="border-b border-line text-[13px] text-muted">
-                  {T.simCols.map((c) => (
+                  {T.riskCols.map((c) => (
                     <th key={c} scope="col" className="px-2 py-2 font-medium first:pl-0">
                       {c}
                     </th>
@@ -356,39 +342,33 @@ function SimCard({ sim, name, selected }: { sim: SimRow[] | null; name: string; 
                 </tr>
               </thead>
               <tbody>
-                {sim.map((r) => (
-                  <tr key={r.pct} className={`border-b border-line last:border-0 ${r.pct === selected ? 'bg-brand-tint font-semibold' : ''}`}>
+                {rows.map((r) => (
+                  <tr key={r.pct} className={`border-b border-line last:border-0 ${r.pct === inUse ? 'bg-brand-tint font-semibold' : ''}`}>
                     <td className="px-2 py-2 first:pl-2">{r.pct}%</td>
-                    <td className="px-2 py-2">{euro0(r.bankTypical)}</td>
-                    <td className="px-2 py-2">{pct1(r.ddTypical)}</td>
-                    <td className="px-2 py-2">{pct1(r.dd95)}</td>
-                    <td className="px-2 py-2">{pct1(r.stopShare)}</td>
-                    <td className="px-2 py-2 text-loss">
-                      {euro0(r.noEdgeBank)} · stop {pct1(r.noEdgeStopShare)}
-                    </td>
+                    <td className="px-2 py-2">{euro0(r.bank)}</td>
+                    <td className="px-2 py-2">{pct1(r.dd / 100)}</td>
+                    <td className="px-2 py-2">{pct1(r.dd95 / 100)}</td>
+                    <td className="px-2 py-2">{pct1(r.stop / 100)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <ul className="mt-3 divide-y divide-line sm:hidden">
-            {sim.map((r) => (
-              <li key={r.pct} className={`py-2.5 text-[13px] ${r.pct === selected ? 'rounded-xl bg-brand-tint px-2' : ''}`}>
-                <p className="text-[14px] font-semibold text-ink">
-                  {r.pct}% · cassa tipica {euro0(r.bankTypical)}
+          <ul className="mt-1 divide-y divide-line sm:hidden">
+            {rows.map((r) => (
+              <li key={r.pct} className={`py-2 text-[13px] ${r.pct === inUse ? 'rounded-xl bg-brand-tint px-2 font-semibold' : ''}`}>
+                <p className="text-[14px] text-ink">
+                  {r.pct}% · cassa tipica {euro0(r.bank)}
                 </p>
                 <p className="text-muted">
-                  Calo tipico {pct1(r.ddTypical)} · 1 volta su 20 {pct1(r.dd95)} · stop {pct1(r.stopShare)}
-                </p>
-                <p className="text-loss">
-                  Senza vantaggio {euro0(r.noEdgeBank)} · stop {pct1(r.noEdgeStopShare)}
+                  Calo tipico {pct1(r.dd / 100)} · 1 volta su 20 {pct1(r.dd95 / 100)} · stop {pct1(r.stop / 100)}
                 </p>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-[13px] text-muted">{T.simFoot}</p>
-        </>
-      )}
+        </div>
+      ))}
+      <p className="mt-2 text-[13px] text-muted">{T.riskFoot(inUse)}</p>
     </Card>
   )
 }
@@ -463,7 +443,14 @@ function RowsTable({ rows }: { rows: ProgRow[] }) {
                   {r.home_team} – {r.away_team}
                   {r.is_exception ? <ExceptionTag reason={r.exception_reason} /> : null}
                 </td>
-                <td className="px-3 py-2">{r.market_label}</td>
+                <td className="px-3 py-2">
+                  {comma(r.market_label)}
+                  {r.live_badge ? (
+                    <span className="mt-1 block">
+                      <LiveBadgeText text={r.live_badge} />
+                    </span>
+                  ) : null}
+                </td>
                 <td className="px-3 py-2 tabular-nums">{quotaText(r.quota)}</td>
                 <td className="px-3 py-2 tabular-nums">{eur(r.bank_morning)}</td>
                 <td className="px-3 py-2 font-semibold tabular-nums">{eur(r.stake)}</td>
@@ -487,8 +474,9 @@ function RowsTable({ rows }: { rows: ProgRow[] }) {
                   {r.home_team} – {r.away_team}
                 </p>
                 <p className="text-[13px] text-muted">
-                  {dayShort(r.day)} · {r.market_label} a {quotaText(r.quota)}
+                  {dayShort(r.day)} · {comma(r.market_label)} a {quotaText(r.quota)}
                 </p>
+                {r.live_badge ? <LiveBadgeText text={r.live_badge} /> : null}
                 {r.is_exception ? <ExceptionTag reason={r.exception_reason} /> : null}
                 {r.live_note ? <p className="text-[12px] text-muted">{r.live_note}</p> : null}
               </div>
@@ -1049,7 +1037,7 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
                 </div>
               </dl>
               <p className="text-[13px] text-muted">
-                {p.pct}%{p.pct_next ? ` → ${p.pct_next}% ${p.pct_next_approved ? 'approvato' : 'da approvare'}` : ''} · calo max {pctText(p.max_drawdown_pct)} · {p.plays_closed} ({p.plays_won})
+                {pctText(p.pct)}{p.pct_next ? ` → ${pctText(p.pct_next)} ${p.pct_next_approved ? 'approvato' : 'da approvare'}` : ''} · calo max {pctText(p.max_drawdown_pct)} · {p.plays_closed} ({p.plays_won})
                 {p.plays_open ? ` · ${p.plays_open} in corso` : ''} · {clvLong(p.clv)}
               </p>
               <AdminActions p={p} busy={busy === p.id} act={act} onClose={() => setSheet({ kind: 'close', prog: p })} />

@@ -83,7 +83,7 @@ export type TechSheet = {
   quota?: number
   q?: number | null
   q_at?: string | null
-  q_source?: 't75' | 'morning' | null
+  q_source?: QuoteSource | null
   quota_cecchino?: number | null
   value?: number | null
   state?: SignState | null
@@ -172,6 +172,8 @@ export type JournalEntry = {
   result_ht: string | null
   result_ft: string | null
   live_note?: string | null
+  /** giocata LIVE (06/12/2026, punto 10): null per le giocate pre-gara */
+  live?: EntryLive | null
   profit: number | null
   profit_units: number | null
   locked: boolean
@@ -280,7 +282,9 @@ export type JournalReport = {
   checklist: (ReportRow & { key: string; label: string; value: ChecklistValue })[]
   groups: string[]
   errors?: (ReportRow & { code: string; label: string })[]
-  rules?: (ReportRow & { key: 'dentro' | 'fuori' | 'perimetro'; label: string })[]
+  rules?: (ReportRow & { key: 'dentro' | 'fuori' | 'perimetro' | 'live_dentro' | 'live_eccezioni'; label: string })[]
+  /** giocate LIVE (punto 10): filtro usato e quante restano fuori (da verificare, annullate) */
+  live?: { kind: ReportKind; entries: number; to_verify: number; annulled: number }
   /** quanto vale ogni regola (modifica 11) */
   rule_value?: RuleValue
   /** resa reale per fascia della probabilita' del tool (prompt 18) */
@@ -295,6 +299,8 @@ export type RuleGroup = {
   won: number
   lost: number
   units: number
+  /** 06/12/2026 (punto 3): giocate ancora senza esito, a parte dalle chiuse */
+  open?: number
   /** CLV medio delle giocate vere (correttivi del 04/12/2026, prompt 11) */
   clv_n?: number
   clv_avg_pct?: number | null
@@ -305,7 +311,7 @@ export type RuleValue = {
   exception_rows?: RuleGroup[]
   hypothesis: RuleGroup
   /** ipotesi 2: gare sulla carta dal 26/11/2026, verdetto a 100 */
-  hypothesis_verdict?: { from: string; target: number; entries: number; settled: number; won: number; lost: number; units: number }
+  hypothesis_verdict?: { from: string; target: number; entries: number; settled: number; won: number; lost: number; units: number; open?: number }
   /** P27 · posizione decisa e P27 · senza obiettivi su due righe */
   alert_rows?: RuleGroup[]
   /** riga informativa: giocate oltre la soglia consigliata (prompt 21) */
@@ -336,9 +342,67 @@ export type EntryInput = {
   risk_note?: string
   exception?: boolean
   exception_reason?: string
+  /** giocata LIVE (punto 10): minuto e risultato li mette il server */
+  live?: boolean
 }
 
 export type Filters = { date_from?: string; date_to?: string; user_id?: number | null }
+
+/** Giocata LIVE (correzioni del 06/12/2026, punto 10): minuto, risultato e ora li mette il tool */
+export type EntryLive = {
+  is_live: true
+  minute: number | null
+  minute_label?: string | null
+  score_home: number | null
+  score_away: number | null
+  saved_at: string | null
+  check: 'ok' | 'da_verificare'
+  check_reason?: string | null
+  rechecked_at?: string | null
+  confirmed_by?: number | null
+  confirmed_at?: string | null
+  annulled?: boolean
+  annul_reason?: string | null
+  annulled_at?: string | null
+}
+export type ReportKind = 'tutte' | 'pre' | 'live'
+export type LiveSign = {
+  key: string
+  label: string | null
+  q: number | null
+  q_source: 'live'
+  quota_cecchino: number | null
+  value: null
+  /** valore pre-gara: solo riferimento grigio */
+  pre_value: number | null
+  state: SignState
+  reasons: SignReason[]
+  notes: SignReason[]
+  nd: string
+  why_not: string | null
+}
+export type LiveState = {
+  today_fixture_id: number
+  max_minute: number
+  can_save: boolean
+  reason: string | null
+  status: string | null
+  elapsed?: number
+  minute?: number
+  minute_label?: string
+  score_home?: number
+  score_away?: number
+  fetched_at?: string
+  signs?: { key: string; label: string; group: string | null; savable: boolean; why_not: string | null; pre_value: number | null }[]
+  sign?: LiveSign | null
+}
+
+/** «LIVE 63' · 0-0» */
+export function liveBadgeText(live: EntryLive | null | undefined): string | null {
+  if (!live) return null
+  const minute = live.minute_label || (live.minute != null ? `${live.minute}'` : '')
+  return `LIVE ${minute} · ${live.score_home ?? '?'}-${live.score_away ?? '?'}`
+}
 
 export const getJournalMeta = () => request<JournalMeta>('/meta')
 export const listAnalysts = () => request<{ analysts: { id: number; name: string }[] }>('/analysts')
@@ -394,11 +458,25 @@ export type TableGame = {
   diff_points?: number | null
   /** strong da +0,3 (cornice), weak da -0,3, even in mezzo */
   level?: DiffLevel | null
+  /** 06/12/2026 (punto 9c): posizione dell'avversaria alla data della gara, per punti */
+  opponent_rank_at?: number | null
+}
+/** Verdetto della forma (06/12/2026, punto 9): up/even/down = punti contro avversarie più forti, alla pari, più deboli */
+export type FormVerdictCode = 'calendario_tosto' | 'cruda_verita' | 'punti_veri' | 'specchio_allodole' | 'punti_misti' | 'nd'
+export type FormVerdict = {
+  code: FormVerdictCode
+  label: string
+  up: number | null
+  even: number | null
+  down: number | null
+  dr: number | null
+  nf: number | null
+  points?: number | null
 }
 export type DiffLevel = 'strong' | 'even' | 'weak'
 export type TableSigns = { ht_games: number; x_pt: number; u15_pt: number; ft_games: number; x: number; u25: number; u35: number }
 export type TableBlock =
-  | { games: number; enough: false; missing_results?: string[] }
+  | { games: number; enough: false; missing_results?: string[]; verdict?: FormVerdict }
   | {
       games: number
       enough: true
@@ -419,6 +497,7 @@ export type TableBlock =
       signs?: TableSigns
       /** gare gia' passate senza risultato nel nostro archivio (date) */
       missing_results?: string[]
+      verdict?: FormVerdict
     }
 export type TableCards =
   | { games: number; available: false }
@@ -499,11 +578,13 @@ export type MatchTableRow = {
   /** penalita' in classifica (punti tolti, negativi), dal 03/12/2026 */
   penalties?: { home: number | null; away: number | null } | null
   /** 03/12/2026: le mie giocate sulla gara (CLV in testata), quante ne hanno fatte gli altri, gol attesi del modello */
-  my_entries?: { id: number; market_label: string; quota: number; clv: number | null; clv_ratio: number | null; closing_status: string | null }[]
+  my_entries?: { id: number; market_label: string; quota: number; clv: number | null; clv_ratio: number | null; closing_status: string | null; live?: string | null }[]
   others_played?: number
   /** prompt J: source "probabilita" = stimati dalle probabilita' Under/Over del Cecchino; note = etichetta o motivo del n.d. */
   expected_goals?: { total: number | null; home: number | null; away: number | null; source?: string | null; note?: string | null } | null
 }
+/** origine della quota: seconda lettura, mattino, secondo tentativo a T-30, mancante (06/12/2026, punto 1) */
+export type QuoteSource = 't75' | 'morning' | 't30' | 'mancante' | 'live'
 export type SignState = 'playable' | 'check' | 'blocked' | 'out'
 export type SignReason = { code: string; rule?: string; text: string; short?: string }
 export type EvaluatedSign = {
@@ -513,7 +594,7 @@ export type EvaluatedSign = {
   /** Q: la quota usata dalle regole (seconda lettura se c'e', altrimenti mattino) */
   q: number | null
   q_at: string | null
-  q_source: 't75' | 'morning' | null
+  q_source: QuoteSource | null
   morning: number | null
   change: number | null
   prob_book: number | null
@@ -530,7 +611,7 @@ export type RowEvaluation = {
   signs: EvaluatedSign[]
   counts: Record<SignState, number>
   odds_at: string | null
-  second_read: { done: boolean; at: string | null; due: string | null }
+  second_read: { done: boolean; at: string | null; due: string | null; retry_due?: string | null; retry_at?: string | null; missing?: number }
   /** Cecchino e book in disaccordo oltre il 30% su 1 o 2 (correttivi del 04/12/2026, prompt 9): solo avviso */
   disagreement?: { key: string; label: string; prob_cecchino: number | null; prob_book: number | null; value: number | null }[]
 }
@@ -617,6 +698,11 @@ export type Remaining = {
   /** 05/12/2026 sera (prompt B): cosa segue la prima fase («poi 5 nei gruppi») e prima fase dei campionati a gruppi */
   after?: string
   first_phase?: boolean
+  /** 06/12/2026 (punto 2): nome della prima fase (Malta «fase di apertura»); calendario che contraddice il conteggio */
+  phase_name?: string
+  check?: 'da verificare'
+  check_text?: string
+  nd?: string
   /** prompt I: fase finale con andata, ritorno o gara secca */
   text?: string
   leg?: string | null
@@ -760,7 +846,13 @@ export const saveBuyRules = (rules: BuyRules) => send<{ rules: BuyRules }>('POST
 export const saveMatchNote = (todayFixtureId: number, note: string) =>
   send<{ today_fixture_id: number; note: string }>('POST', `/table/notes/${todayFixtureId}`, { note })
 
-export const getJournalReport = (f: Filters & { rule?: string | null; alert?: string | null } = {}) => request<JournalReport>(`/reports${qs(f)}`)
+export const getJournalReport = (f: Filters & { rule?: string | null; alert?: string | null; kind?: ReportKind | null } = {}) =>
+  request<JournalReport>(`/reports${qs({ ...f, kind: f.kind && f.kind !== 'tutte' ? f.kind : null })}`)
+/** giocate LIVE (punto 10) */
+export const getLiveState = (todayFixtureId: number, marketKey?: string | null, quota?: number | null) =>
+  request<LiveState>(`/live/${todayFixtureId}${qs({ market_key: marketKey ?? null, quota: quota ?? null })}`)
+export const reviewLive = (entryId: number, action: 'conferma' | 'annulla', reason: string) =>
+  send<{ entry: JournalEntry }>('POST', `/entries/${entryId}/live-review`, { action, reason })
 export const journalExportUrl = (f: Filters = {}) => `${getApiBase()}${BASE}/export.xlsx${qs(f)}`
 
 export const OUTCOME_LABELS: Record<Outcome, string> = { pending: 'In corso', won: 'Vinta', lost: 'Persa', void: 'Nulla' }

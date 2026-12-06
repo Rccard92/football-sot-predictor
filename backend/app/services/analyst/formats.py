@@ -18,7 +18,9 @@ gruppi della seconda fase come «Relegation Play-offs»). Qui si scrive A MANO, 
 - tabella_annuale: Apertura/Clausura con retrocessione o coppe sulla tabella annuale (si scrive il motivo, non si
   calcola);
 - playoff: formato della fase finale («semifinali andata e ritorno, finale secca»);
-- verificato: False finche' il CF non controlla la riga (Salute dei dati conta le righe da verificare).
+- verificato: False finche' il CF non controlla la riga (Salute dei dati conta le righe da verificare);
+- fase: nome della prima fase quando la stagione continua dopo (06/12/2026, Malta «fase di apertura»): il badge conta
+  fino alla fine di quella fase («ultime 2 giornate della fase di apertura»), senza stato delle squadre e senza P27.
 
 Quando un campionato non e' qui: si usano calendario e descrizioni del fornitore (con le parole corrette per le
 massime serie) e, se mancano, la motivazione dice il motivo preciso.
@@ -62,6 +64,7 @@ class LeagueFormat:
     playoff: str | None = None
     note: str | None = None
     verificato: bool = False
+    fase: str | None = None
 
     @property
     def europe(self) -> bool:
@@ -157,6 +160,11 @@ FORMATS: tuple[LeagueFormat, ...] = (
     _f("Slovenia", "1. SNL", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (9, 9, "playout"), (10, 10, "retrocessione"))),
     _f("Bosnia", "Premijer Liga", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (9, 10, "retrocessione"))),
     _f("Montenegro", "First League", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (8, 9, "playout"), (10, 10, "retrocessione"))),
+    # 06/12/2026 (Giovanni, correzioni punto 2): Kosovo e Macedonia ogni squadra affronta le altre 4 volte; Malta 16
+    # giornate nella fase di apertura (il CF ricontrolla il numero: righe da verificare)
+    _f("Kosovo", "Superliga", 1, squadre=10, giornate=36, note="Giovanni 06/12: 36 giornate (4 volte contro ognuna)", verificato=True),
+    _f("Macedonia", "First League", 1, squadre=10, giornate=36, note="Giovanni 06/12: 36 giornate", verificato=True),
+    _f("Malta", "Premier League", 1, squadre=12, giornate=16, fase="fase di apertura", note="Giovanni 06/12: 16 giornate nella fase di apertura, senza P27"),
     _f("Albania", "Superliga", 1, squadre=10, giornate=36, dopo="poi final four (prime 4)", tagli=(4,),
        zone=((1, 4, "finale", "la final four"), (8, 8, "playout"), (9, 10, "retrocessione"))),
     _f("Serbia", "Super Liga", 1, note="squadre e giornate 2026/27 da compilare dal CF (calendario del fornitore: 14 squadre)"),
@@ -298,6 +306,7 @@ def all_formats() -> list[dict[str, Any]]:
             "playoff": f.playoff,
             "note": f.note,
             "verificato": f.verificato,
+            "fase": f.fase,
         }
         for f in FORMATS
     ]

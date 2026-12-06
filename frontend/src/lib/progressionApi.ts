@@ -99,6 +99,8 @@ export type ProgRow = {
   is_exception: boolean
   exception_reason: string | null
   live_note?: string | null
+  /** giocata LIVE (06/12/2026, punto 10): «LIVE 63' · 0-0», null per il pre-gara */
+  live_badge?: string | null
 }
 
 export type PctOption = { pct: number; label: string; enabled: boolean; reason: string | null }

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ChecklistEditor } from '../components/analyst/ChecklistEditor'
 import { MatchTable } from '../components/analyst/MatchTable'
+import { LiveBadge, LiveReview } from '../components/analyst/LiveSave'
 import {
   ConfirmAddSheet,
   EntryProgressionCell,
@@ -52,6 +53,7 @@ import {
   type JournalEntry,
   type JournalMeta,
   type JournalReport,
+  type ReportKind,
   type MarketInfo,
   type MarketRule,
   type MethodKey,
@@ -250,8 +252,10 @@ function quota2(v: number | null | undefined): string {
   return v == null ? '—' : v.toFixed(2).replace('.', ',')
 }
 
-function commaLabel(label: string): string {
-  return label.replace(/(d).(d)/g, '$1,$2')
+/** decimali con la virgola nei testi (06/12/2026, punto 7): «Under PT 1.5» -> «Under PT 1,5». La regola di prima
+ *  aveva perso le barre (/(d).(d)/) e non cambiava nulla. Date e ore non hanno il punto tra due cifre. */
+function commaLabel(label: string | null | undefined): string {
+  return String(label ?? '').replace(/(\d)\.(\d)/g, '$1,$2')
 }
 
 function unitsText(u: number): string {
@@ -488,14 +492,19 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                   </span>
                   <EntryNotesLine entry={e} />
                 </button>
-                {e.progression && e.progression.state !== 'none' ? (
-                  <div className="px-4 pb-2.5 lg:pl-[138px]">
-                    <EntryProgressionCell
-                      value={e.progression}
-                      mine={meta.user_id === e.user_id}
-                      onAdd={() => setSheet({ kind: 'add', target: { progressionId: e.progression!.progression_id!, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: e.market_label } })}
-                      onRemove={() => setSheet({ kind: 'remove', target: { progressionId: e.progression!.progression_id!, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: e.market_label } })}
-                    />
+                {(e.progression && e.progression.state !== 'none') || e.live ? (
+                  <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5 lg:pl-[138px]">
+                    {e.progression && e.progression.state !== 'none' ? (
+                      <EntryProgressionCell
+                        value={e.progression}
+                        mine={meta.user_id === e.user_id}
+                        onAdd={() => setSheet({ kind: 'add', target: { progressionId: e.progression!.progression_id!, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: commaLabel(e.market_label) } })}
+                        onRemove={() => setSheet({ kind: 'remove', target: { progressionId: e.progression!.progression_id!, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: commaLabel(e.market_label) } })}
+                      />
+                    ) : null}
+                    {/* 06/12/2026 (correzioni, punto 10): giocata LIVE, con conferma o annullamento dell'amministratore */}
+                    <LiveBadge live={e.live} />
+                    {meta.is_admin ? <LiveReview entry={e} onChanged={() => void fetchEntries()} /> : null}
                   </div>
                 ) : null}
                 </div>
@@ -540,7 +549,7 @@ function ClvBadge({ entry }: { entry: JournalEntry }) {
   if (entry.closing_status === 'nd') {
     return (
       <span className="mt-0.5 block w-fit rounded px-1 text-[11px] text-slate-400 ring-1 ring-inset ring-slate-200" title={closingTitle(entry)}>
-        CLV n.d.
+        {entry.live ? 'CLV n.d. live' : 'CLV n.d.'}
       </span>
     )
   }
@@ -610,7 +619,7 @@ function TechSheetBox({ entry, changes }: { entry: JournalEntry; changes: EntryC
   const rowsData: [string, string][] = [
     ['Salvata il', `${dateTime(t.saved_at)}${before ? ' (prima del via)' : ''}`],
     ['Quota presa · quota del tool', `${String(t.quota ?? entry.quota).replace('.', ',')} · ${t.q != null ? t.q.toFixed(2).replace('.', ',') : 'n.d.'}`],
-    ['Ora della quota usata dalle regole', `${hourOf(t.q_at)}${t.q_source === 't75' ? ' (seconda lettura)' : t.q_source === 'morning' ? ' (mattino)' : ''}`],
+    ['Ora della quota usata dalle regole', `${hourOf(t.q_at)}${t.q_source === 't75' ? ' (seconda lettura)' : t.q_source === 'morning' ? ' (mattino)' : t.q_source === 't30' ? ' (secondo tentativo a 30 minuti)' : t.q_source === 'mancante' ? ' (quota 2ª lettura mancante)' : t.q_source === 'live' ? ' (quota live Bet365, ora del salvataggio)' : ''}`],
     ['Versione Cecchino', t.cecchino_version ?? 'n.d.'],
     ['Versione regole', t.rules_version ?? 'n.d.'],
     ['Regole rispettate · violate', `${(t.violated ?? []).length ? 'tutte le altre' : 'tutte'} · ${(t.violated_text ?? []).join(', ') || 'nessuna'}`],
@@ -851,6 +860,14 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
             {entry.live_note ? ` · ${entry.live_note}` : ''}
             {entry.profit !== null ? ` · ${money(entry.profit)}` : ''}
           </p>
+          {entry.live ? (
+            <div className="mt-1.5 space-y-1 text-[13px]">
+              <LiveBadge live={entry.live} />
+              {entry.live.check_reason ? <p className="text-amber-800">{entry.live.check_reason}</p> : null}
+              {entry.live.annulled ? <p className="text-slate-600">Annullata da un amministratore: {entry.live.annul_reason}</p> : null}
+              {entry.live.confirmed_at ? <p className="text-emerald-700">Confermata da un amministratore</p> : null}
+            </div>
+          ) : null}
           {toolBits.length ? <p className="mt-1 text-[13px] text-slate-500">Il tool, quando l&apos;hai scelta: {toolBits.join(' · ')}</p> : null}
           <ClosingLine entry={entry} />
           {entry.locked ? <p className="mt-1 text-[13px] text-slate-500">Partita iniziata: si possono cambiare solo note e minuti.</p> : null}
@@ -1161,7 +1178,7 @@ function CycleCard({ cycle, canWrite, onChanged }: { cycle: Cycle; canWrite: boo
   } else if (cycle.method === 'ceccxino') {
     details.push(`puntata base ${formatEuro(Number(info.base_stake))}`, `stop loss a ${formatEuro(Number(info.stop_loss_at))}`, `stop win a ${formatEuro(Number(info.stop_win_at))}`)
   } else {
-    details.push(`puntata ${(Number(info.stake_pct) * 100).toFixed(1)}% della cassa + recupero delle perse`)
+    details.push(`puntata ${(Number(info.stake_pct) * 100).toFixed(1).replace('.', ',')}% della cassa + recupero delle perse`)
   }
 
   return (
@@ -1223,7 +1240,7 @@ function CycleCard({ cycle, canWrite, onChanged }: { cycle: Cycle; canWrite: boo
           {entries.map((e, i) => (
             <li key={e.id} className="flex flex-wrap justify-between gap-2 py-1.5">
               <span>
-                {i + 1}. {e.home_team} – {e.away_team} · {e.market_label} @ {e.quota}
+                {i + 1}. {e.home_team} – {e.away_team} · {commaLabel(e.market_label)} @ {quota2(e.quota)}
               </span>
               <span className="tabular-nums">
                 {e.stake ? formatEuro(e.stake) : '—'} · {OUTCOME_LABELS[e.outcome]} {e.profit !== null ? `· ${money(e.profit)}` : ''}
@@ -1493,10 +1510,11 @@ function RuleValuePanel({ value, rule, alert, onRule, onAlert }: { value: RuleVa
       <table className="mt-2 w-full max-w-2xl text-[13px] tabular-nums">
         <thead>
           <tr className="border-b border-slate-200 text-[12px] text-slate-500">
-            <th className="py-1 text-left font-medium">Gruppo</th>
+            <th className="py-1 text-left font-medium">Gruppo · nel periodo scelto</th>
             <th className="py-1 text-right font-medium">Giocate</th>
             <th className="py-1 text-right font-medium">Vinte</th>
             <th className="py-1 text-right font-medium">Perse</th>
+            <th className="py-1 text-right font-medium">In corso</th>
             <th className="py-1 text-right font-medium">Unità</th>
             <th className="py-1 text-right font-medium">ROI</th>
           </tr>
@@ -1510,6 +1528,7 @@ function RuleValuePanel({ value, rule, alert, onRule, onAlert }: { value: RuleVa
               <td className="py-1.5 text-right">{g.entries}</td>
               <td className="py-1.5 text-right">{g.won}</td>
               <td className="py-1.5 text-right">{g.lost}</td>
+              <td className="py-1.5 text-right text-slate-500">{g.open ?? g.entries - g.settled}</td>
               <td className={`py-1.5 text-right font-semibold ${g.units > 0 ? 'text-emerald-700' : g.units < 0 ? 'text-rose-700' : ''}`}>{signedNum(g.settled ? g.units : null, ' u')}</td>
               <td className="py-1.5 text-right">{signedNum(roiOf(g), '%')}</td>
             </tr>
@@ -1576,12 +1595,17 @@ function RuleValuePanel({ value, rule, alert, onRule, onAlert }: { value: RuleVa
       ) : null}
       {value.hypothesis_verdict ? (
         <p className="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-[12px] text-amber-900">
-          Ipotesi 2 · per il verdetto contano solo le gare sulla carta dal 26/11/2026:{' '}
+          {/* 06/12/2026 (correzioni, punto 3): la nota dice il suo periodo (dal 26/11 a oggi, tutte le date), la tabella sopra
+              quello scelto; chiuse = solo giocate con esito, le in corso a parte */}
+          Ipotesi 2 · verdetto <b>dal 26/11/2026 a oggi, tutte le date</b> (la tabella sopra segue il periodo scelto):{' '}
           <b>
             {value.hypothesis_verdict.settled} su {value.hypothesis_verdict.target}
           </b>{' '}
           chiuse
-          {value.hypothesis_verdict.settled ? ` (${value.hypothesis_verdict.won} vinte, ${signedNum(value.hypothesis_verdict.units, ' u')})` : ''}. Lo storico non conta.
+          {value.hypothesis_verdict.settled
+            ? ` (${value.hypothesis_verdict.won} vinte, ${value.hypothesis_verdict.lost} perse, ${signedNum(value.hypothesis_verdict.units, ' u')})`
+            : ''}
+          {value.hypothesis_verdict.open ? `, ${value.hypothesis_verdict.open} in corso` : ''}. Lo storico non conta.
         </p>
       ) : null}
       <p className="mt-1.5 text-[12px] text-slate-500">
@@ -1598,29 +1622,66 @@ function RuleValuePanel({ value, rule, alert, onRule, onAlert }: { value: RuleVa
   )
 }
 
+const REPORT_KINDS: { key: ReportKind; label: string }[] = [
+  { key: 'pre', label: 'Solo pre-gara' },
+  { key: 'live', label: 'Solo live' },
+  { key: 'tutte', label: 'Tutte' },
+]
+
+function ReportKindBar({ kind, onKind, live }: { kind: ReportKind; onKind: (k: ReportKind) => void; live?: JournalReport['live'] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="report-filtro-live">
+      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Giocate pre-gara o live">
+        {REPORT_KINDS.map((k) => (
+          <button
+            key={k.key}
+            type="button"
+            aria-pressed={kind === k.key}
+            onClick={() => onKind(k.key)}
+            className={`min-h-9 rounded-md px-3 text-[13px] font-medium ${kind === k.key ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+          >
+            {k.label}
+          </button>
+        ))}
+      </div>
+      {live && (live.to_verify || live.annulled) ? (
+        <span className="text-[13px] text-slate-500">
+          Fuori dal Report: {live.to_verify ? `${live.to_verify} live da verificare` : ''}
+          {live.to_verify && live.annulled ? ' · ' : ''}
+          {live.annulled ? `${live.annulled} live annullate` : ''}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 function ReportTab({ filters }: { filters: Filters }) {
   const [report, setReport] = useState<JournalReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [rule, setRule] = useState('')
   const [alert, setAlert] = useState('')
+  // 06/12/2026 (correzioni, punto 10): solo pre-gara / solo live / tutte
+  const [kind, setKind] = useState<ReportKind>('tutte')
   useEffect(() => {
     let alive = true
-    getJournalReport({ ...filters, rule: rule || null, alert: alert || null }).then(
+    getJournalReport({ ...filters, rule: rule || null, alert: alert || null, kind }).then(
       (r) => alive && setReport(r),
       (e: unknown) => alive && setError(errorText(e)),
     )
     return () => {
       alive = false
     }
-  }, [filters, rule, alert])
+  }, [filters, rule, alert, kind])
 
   if (error) return <p className="text-sm text-rose-700">{error}</p>
   if (!report) return <p className="text-sm text-slate-500">Calcolo i report…</p>
   const t = report.total
+  const kindBar = <ReportKindBar kind={kind} onKind={setKind} live={report.live} />
   if (!t.entries)
     return (
       <div className="space-y-5">
         <DataHealthBox />
+        {kindBar}
         <div className={`${todayCard} ${todayCardPadding} text-sm text-slate-600`}>Nessuna giocata nel periodo.</div>
       </div>
     )
@@ -1631,6 +1692,7 @@ function ReportTab({ filters }: { filters: Filters }) {
   return (
     <div className="space-y-5">
       <DataHealthBox />
+      {kindBar}
       <AnalystThermometer t={t} />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         <Tile label="Giocate" value={String(t.entries)} sub={`${t.settled} chiuse`} />
@@ -1694,7 +1756,7 @@ function ReportTab({ filters }: { filters: Filters }) {
       />
       <ReportTable
         title="Dentro e fuori dalle regole"
-        subtitle="Stesso conto del riquadro «Quanto vale ogni regola»: «dentro» senza eccezioni né campionati fuori perimetro (le eccezioni qui comprendono la copertura e le giocate «fuori regola» di prima del 26/11)."
+        subtitle="Stesso conto del riquadro «Quanto vale ogni regola»: «dentro» senza eccezioni né campionati fuori perimetro (le eccezioni qui comprendono la copertura e le giocate «fuori regola» di prima del 26/11). Le giocate LIVE stanno in righe a parte, mai mescolate al pre-gara (CLV n.d. live)."
         rows={(report.rules ?? []).map((r) => ({ key: r.key, first: r.key === 'fuori' ? 'Eccezioni (fuori regola)' : r.label, row: r }))}
         firstLabel="Giocate"
         showMoney={euro}
@@ -1702,7 +1764,7 @@ function ReportTab({ filters }: { filters: Filters }) {
       <ReportTable
         title="Errori ricorrenti"
         subtitle="Motivi visti dal tool (quota, squilibrio, checklist) e scelti nelle revisioni: quante giocate, quante perse e quanto sono costate."
-        rows={(report.errors ?? []).map((r) => ({ key: r.code, first: r.label, row: r }))}
+        rows={(report.errors ?? []).map((r) => ({ key: r.code, first: commaLabel(r.label), row: r }))}
         firstLabel="Motivo"
         showMoney={euro}
       />
@@ -2055,11 +2117,12 @@ function RulesTab() {
           <tbody className="divide-y divide-slate-100">
             {markets.map((m) => {
               const d = draft[m.key] ?? {}
-              const set = (field: string, value: string) => setDraft((x) => ({ ...x, [m.key]: { ...(x[m.key] ?? {}), [field]: value } }))
+              // 06/12/2026 (punto 7): si scrive con il punto o con la virgola, si mostra sempre la virgola
+              const set = (field: string, value: string) => setDraft((x) => ({ ...x, [m.key]: { ...(x[m.key] ?? {}), [field]: value.replace(/\./g, ',') } }))
               return (
                 <tr key={m.key} className={avoid[m.key] ? 'text-slate-400' : 'text-slate-800'}>
                   <td className="px-4 py-1.5">
-                    {m.label} <span className="text-[12px] text-slate-400">{m.group}</span>
+                    {commaLabel(m.label)} <span className="text-[12px] text-slate-400">{m.group}</span>
                   </td>
                   {(['min', 'max', 'cecchino_mult'] as const).map((field) => (
                     <td key={field} className="px-3 py-1.5 text-right">

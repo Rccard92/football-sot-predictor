@@ -17,10 +17,12 @@ from __future__ import annotations
 import math
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.services.analyst.novig import novig_prob
 from app.services.analyst.rules import quota_warnings
 
+_ROME = ZoneInfo("Europe/Rome")
 STATE_OUT = "out"
 STATE_BLOCKED = "blocked"
 STATE_CHECK = "check"
@@ -63,7 +65,11 @@ def half_up(value: float) -> int:
 def used_quotes(quotes: list[dict[str, Any]], odds_move: dict[str, Any] | None, odds_at: str | None) -> dict[str, dict[str, Any]]:
     """Q per ogni segno (modifica 1): {chiave: {q, at, source, morning, change}}.
 
-    source "t75" = seconda lettura (con la quota del mattino e la variazione), "morning" = quota delle 6."""
+    source "t75" = seconda lettura (con la quota del mattino e la variazione), "morning" = quota delle 6,
+    "t30" = secondo tentativo a 30 minuti dal via (06/12/2026, punto 1: solo i segni senza quota alla seconda lettura),
+    "mancante" = nessuna quota ne' alla seconda lettura ne' al secondo tentativo: q resta la quota del mattino solo come
+    riferimento, il segno e' n.d. (si compra solo come eccezione, vedi evaluate_row)."""
+    move = odds_move or {}
     later: dict[str, dict[str, Any]] = {}
     if (odds_move or {}).get("status") == "ok":
         later = {str(m.get("key")): m for m in (odds_move or {}).get("markets") or [] if m.get("later_quota")}
@@ -86,9 +92,39 @@ def used_quotes(quotes: list[dict[str, Any]], odds_move: dict[str, Any] | None, 
                 "morning": morning,
                 "change": round(value / float(morning) - 1, 4) if morning else None,
             }
+        elif morning and move.get("missing_rule") and move.get("status") in ("ok", "nd"):
+            retry = move.get("retry") or {}
+            rq = (retry.get("quotes") or {}).get(key)
+            if rq:
+                value = float(rq)
+                out[key] = {"q": value, "at": retry.get("read_at"), "source": "t30", "morning": morning, "change": round(value / float(morning) - 1, 4)}
+            else:
+                out[key] = {
+                    "q": morning,
+                    "at": odds_at,
+                    "source": "mancante",
+                    "morning": morning,
+                    "change": None,
+                    # secondo tentativo gia' fatto (True) o ancora da fare alle retry_due
+                    "retry_done": bool(retry),
+                    "retry_due": move.get("retry_due"),
+                }
         else:
             out[key] = {"q": morning, "at": odds_at, "source": "morning", "morning": morning, "change": None}
     return out
+
+
+def missing_reason(u: dict[str, Any]) -> dict[str, str]:
+    """Motivo del segno senza quota alla seconda lettura (06/12/2026, punto 1)."""
+    if u.get("retry_done") or not u.get("retry_due"):
+        text = "quota 2ª lettura mancante: si compra solo come eccezione"
+    else:
+        try:
+            due = datetime.fromisoformat(str(u["retry_due"])).astimezone(_ROME).strftime("%H:%M")
+        except ValueError:
+            due = "30 minuti dal via"
+        text = f"quota 2ª lettura mancante: nuovo tentativo alle {due}"
+    return {"code": "quota_mancante", "rule": "quota", "text": text, "short": "mancante"}
 
 
 def second_read_due(kickoff: str | None) -> str | None:
@@ -181,16 +217,21 @@ def disagreement(rules: dict[str, Any], signs: list[dict[str, Any]]) -> list[dic
 def evaluate_row(rules: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
     """Tutti i segni della gara con Q, probabilita', valore e stato; conteggi per la testata e la lista."""
     used = used_quotes(row.get("quotes") or [], row.get("odds_move"), row.get("odds_checked_at"))
-    book = {k: v["q"] for k, v in used.items() if v.get("q")}
+    book = {k: v["q"] for k, v in used.items() if v.get("q") and v.get("source") != "mancante"}
     home_block = (row.get("blocks") or {}).get("forma_casa")
     signs = []
     counts = {STATE_PLAYABLE: 0, STATE_CHECK: 0, STATE_BLOCKED: 0, STATE_OUT: 0}
     for q in row.get("quotes") or []:
         u = used.get(q["key"]) or {}
         qv, qc = u.get("q"), q.get("quota_cecchino")
+        missing = u.get("source") == "mancante"
         st = sign_state(rules, q["key"], qv, qc, row.get("match_type"), home_block)
+        if missing:
+            # 06/12/2026 (punto 1): senza quota della seconda lettura il segno e' n.d.: niente valore, niente regole sulla
+            # quota del mattino; si compra solo come eccezione con il motivo
+            st = {"value": None, "notes": st["notes"], "state": STATE_BLOCKED, "reasons": [missing_reason(u)]}
         counts[st["state"]] += 1
-        p_book = novig_prob(book, q["key"]) if qv else None
+        p_book = novig_prob(book, q["key"]) if qv and not missing else None
         signs.append(
             {
                 "key": q["key"],
@@ -218,7 +259,15 @@ def evaluate_row(rules: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
         "counts": counts,
         "disagreement": disagreement(rules, signs),
         "odds_at": row.get("odds_checked_at"),
-        "second_read": {"done": t75, "at": second.get("read_at") if t75 else None, "due": second_read_due(row.get("kickoff"))},
+        "second_read": {
+            "done": t75,
+            "at": second.get("read_at") if t75 else None,
+            "due": second_read_due(row.get("kickoff")),
+            # 06/12/2026 (punto 1): secondo tentativo a T-30 e segni rimasti senza quota (campi aggiunti)
+            "retry_due": second.get("retry_due"),
+            "retry_at": (second.get("retry") or {}).get("read_at"),
+            "missing": sum(1 for s in signs if s.get("q_source") == "mancante"),
+        },
     }
 
 

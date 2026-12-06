@@ -12,6 +12,25 @@ export type ChangelogEntry = {
 
 export const MODEL_CHANGELOG: ChangelogEntry[] = [
   {
+    version: 'diario-correzioni-2026-12-06',
+    date: '2026-12-06',
+    title: 'Diario analisi — correzioni del 6 dicembre (punti 1-10)',
+    type: 'minor',
+    summary:
+      'Correzioni di Giovanni del 6/12 e risposte del CF: seconda lettura su tutti i segni con quota «mancante», fine campionato di Kosovo, Macedonia e Malta, euro delle progressioni nel Report, verdetto della forma al posto di DURO/MEDIO/FACILE e giocate LIVE con le stesse regole di acquisto. Solo campi API aggiunti.',
+    highlights: [
+      '1 · Seconda lettura: dal 7/12 un segno senza quota a 75 minuti si rilegge a 30 minuti; se manca ancora è «mancante», n.d., e si compra solo come eccezione.',
+      '2 · Kosovo e Macedonia 36 giornate; Malta 16 nella «fase di apertura» senza P27; calendario non noto = nessun badge; giornate che non tornano = «da verificare».',
+      '3 · Ipotesi 2: colonna «In corso» a parte e verdetto su tutte le date dal 26/11.',
+      '4 · Report: per le giocate in progressione conta la puntata della progressione, mai la somma.',
+      '5-6 · Progressioni: il 2% resta sceglibile; 3-5% bloccati finché il CLV non è positivo su 100 giocate; tolta la simulazione «4 mesi», tabella del rischio fissa su 200 giocate.',
+      '7-8 · Decimali con la virgola ovunque; caselle della forma divise: sopra il finale, sotto il PT, ognuna col suo colore.',
+      '9 · Verdetto della forma (CALENDARIO TOSTO, CRUDA VERITÀ, PUNTI VERI, SPECCHIO ALLODOLE, PUNTI MISTI) con ▲●▼ e dettaglio a comparsa.',
+      '10 · «+ Salva giocata live» fino all’80′: minuto e risultato dal tool, regole sul prezzo e sui dati del mattino, R1/anomalia/valore n.d. in live, antitrucco (gol o espulsione nei 3 minuti prima) con ricontrollo dopo 5 minuti, conferma o annullamento solo admin, badge «LIVE 63′ · 0-0», righe LIVE a parte nel Report, CLV n.d. live.',
+    ],
+    visible_to_user: true,
+  },
+  {
     version: 'cecchino-home-wins-monitoring-v1',
     date: '2026-07-20',
     title: 'Monitoraggio Segno 1 — archivio esito reale 1',

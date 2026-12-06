@@ -24,7 +24,7 @@ import {
   type PlayCheck,
   type ToolSnapshot,
 } from '../../lib/analystJournalApi'
-import { C, hhmm, q2, signLabel } from './diarioFormat'
+import { C, hhmm, q2, quoteSourceText, signLabel } from './diarioFormat'
 import { OddsAge } from './OddsAge'
 
 const JOURNAL_TAB = 'diario-analisi'
@@ -359,7 +359,7 @@ export function JournalDialog({
             <div className="col-span-2">
               {sign?.q ? (
                 <span className="block text-[13px] text-slate-500">
-                  Quota del tool <b className="tabular-nums text-slate-700">{q2(sign.q)}</b> ({sign.q_source === 't75' ? 'seconda lettura' : 'mattino'} delle {hhmm(sign.q_at)}, salvata a parte)
+                  Quota del tool <b className="tabular-nums text-slate-700">{q2(sign.q)}</b> ({quoteSourceText(sign.q_source)} delle {hhmm(sign.q_at)}, salvata a parte)
                 </span>
               ) : marketRow?.quota_book || quota ? (
                 <span className="block text-[13px] text-slate-500">

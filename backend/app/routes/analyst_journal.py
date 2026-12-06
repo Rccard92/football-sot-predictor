@@ -85,6 +85,16 @@ from app.services.analyst.leagues import NOT_ADMITTED_REASON, league_admitted
 from app.services.analyst.table import _quotes as _table_quotes
 from app.services.analyst.table import day_rows, filter_rows, league_tables, row_for
 from app.services.analyst.signs import STATE_BLOCKED, STATE_LABELS, evaluate_row, sign_of
+from app.services.analyst.live_entries import CHECK_OK as LIVE_CHECK_OK
+from app.services.analyst.live_entries import CHECK_TO_VERIFY as LIVE_CHECK_TO_VERIFY
+from app.services.analyst.live_entries import LIVE_RULES_CHECKED, LIVE_WINDOW, LiveDataError, build_live_json, live_sign_state
+from app.services.analyst.live_entries import MAX_MINUTE as LIVE_MAX_MINUTE
+from app.services.analyst.live_entries import in_report as live_in_report
+from app.services.analyst.live_entries import badge_text as live_badge_text
+from app.services.analyst.live_entries import live_payload as live_entry_payload
+from app.services.analyst.live_entries import fetch_state as fetch_live_state
+from app.services.analyst.live_entries import save_block as live_save_block
+from app.services.analyst.live_entries import sign_block as live_sign_block
 
 router = APIRouter(prefix="/analyst-journal", tags=["analyst-journal"])
 
@@ -321,7 +331,8 @@ def match_table(
     for r in chunk:
         plays = plays_by_fx.get(r["today_fixture_id"], [])
         r["my_entries"] = [
-            {"id": e.id, "market_label": e.market_label, "quota": e.quota, "clv": e.clv, "clv_ratio": e.clv_ratio, "closing_status": e.closing_status}
+            {"id": e.id, "market_label": e.market_label, "quota": e.quota, "clv": e.clv, "clv_ratio": e.clv_ratio, "closing_status": e.closing_status,
+             "live": live_badge_text(e)}
             for e in plays
             if me is not None and e.user_id == me
         ]
@@ -1038,8 +1049,15 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
     if fx is None:
         raise HTTPException(status_code=404, detail="Partita non trovata")
     kickoff = fx.kickoff if fx.kickoff is None or fx.kickoff.tzinfo else fx.kickoff.replace(tzinfo=timezone.utc)
-    if kickoff is not None and kickoff <= _now():
+    # 06/12/2026 (correzioni, punto 10): a gara iniziata si salva solo come giocata LIVE, fino all'80'
+    live = bool(body.get("live"))
+    now = _now()
+    started = kickoff is not None and kickoff <= now
+    if started and not live:
         raise HTTPException(status_code=400, detail="La partita è già iniziata: non si può più aggiungere al diario")
+    if live and not started:
+        raise HTTPException(status_code=400, detail="La partita non è ancora iniziata: si salva come giocata pre-gara")
+    live_state = _live_state_for_save(db, fx, kickoff, now) if live else None
     # 18/11/2026 (Giovanni): i campionati non ammessi restano nel tool ma si tolgono dal Diario e dai pronostici
     if not league_admitted(fx.country_name, fx.league_name):
         raise HTTPException(status_code=400, detail=f"{NOT_ADMITTED_REASON}: {fx.country_name} · {fx.league_name}")
@@ -1050,11 +1068,15 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
     source = str(body.get("source") or "today")
     if source not in SOURCES:
         raise HTTPException(status_code=400, detail="Origine non valida")
+    if live_state is not None:
+        why = live_sign_block(market_key, live_state)
+        if why:
+            raise HTTPException(status_code=400, detail=why)
     quota = _float(body.get("quota"), "Quota", minimum=1.01)
     if quota is None:
-        raise HTTPException(status_code=400, detail="Inserisci la quota presa")
-    # quota presa e CLV (09/11/2026): il bookmaker della quota presa e' obbligatorio
-    bookmaker = _bookmaker(body.get("bookmaker"))
+        raise HTTPException(status_code=400, detail="Scrivi la quota live presa su Bet365" if live else "Inserisci la quota presa")
+    # quota presa e CLV (09/11/2026): il bookmaker della quota presa e' obbligatorio; in live e' sempre Bet365
+    bookmaker = "Bet365" if live else _bookmaker(body.get("bookmaker"))
     if bookmaker is None:
         raise HTTPException(status_code=400, detail="Scrivi il bookmaker della quota presa")
     duplicate = db.execute(
@@ -1074,13 +1096,17 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
     # capitolato del 24/11/2026: tre domande e "cosa potrebbe smentire" (modifica 8), eccezione (modifica 4),
     # scheda tecnica salvata e non modificabile (modifica 12)
     answers = clean_answers(body.get("answers"))
-    if len(answers) < len(ANSWER_KEYS):
-        raise HTTPException(status_code=400, detail="Rispondi alle tre domande di «Prima di salvare» (sì, no o non verificato)")
     risk_note = " ".join(str(body.get("risk_note") or "").split())
-    if len(risk_note) < RISK_NOTE_MIN:
-        raise HTTPException(status_code=400, detail=f"Scrivi cosa potrebbe smentire questa giocata (almeno {RISK_NOTE_MIN} caratteri)")
+    if not live:
+        # in live le tre domande e «cosa potrebbe smentire» si possono lasciare vuote: conta la velocita'
+        if len(answers) < len(ANSWER_KEYS):
+            raise HTTPException(status_code=400, detail="Rispondi alle tre domande di «Prima di salvare» (sì, no o non verificato)")
+        if len(risk_note) < RISK_NOTE_MIN:
+            raise HTTPException(status_code=400, detail=f"Scrivi cosa potrebbe smentire questa giocata (almeno {RISK_NOTE_MIN} caratteri)")
     rules = load_rules(db)
     _row, sign, alerts = _sign_context(db, fx, market_key, rules)
+    if live_state is not None:
+        sign = _live_sign(rules, _row or {}, sign, market_key, quota, live_state, now)
     state = (sign or {}).get("state")
     exception = bool(body.get("exception"))
     exception_reason = " ".join(str(body.get("exception_reason") or "").split()) or None
@@ -1092,12 +1118,34 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
             raise HTTPException(status_code=400, detail=f"Scrivi il motivo dell'eccezione: senza motivo non si salva (almeno {EXCEPTION_MIN} caratteri)")
     else:
         exception, exception_reason = False, None
-    check = _entry_check(db, fx, market_key, quota)
+    if live_state is not None:
+        # in live le regole sono quelle sul prezzo e sui dati del mattino (niente R1, anomalia, valore)
+        check = {
+            "live": True,
+            "match_type": (_row or {}).get("match_type"),
+            "quota": quota,
+            "warnings": [{"code": r["code"], "text": r["text"]} for r in (sign or {}).get("reasons") or []],
+        }
+    else:
+        check = _entry_check(db, fx, market_key, quota)
     have = {w.get("code") for w in check.get("warnings") or []}
     for reason in (sign or {}).get("reasons") or []:
         if state in (STATE_BLOCKED, "out") and reason["code"] not in have:
             check.setdefault("warnings", []).append({"code": reason["code"], "text": reason["text"]})
     tech = tech_sheet(fx, rules, sign, quota=quota, exception=exception, exception_reason=exception_reason, alerts=alerts)
+    live_fields: dict[str, Any] = {}
+    if live_state is not None:
+        live_info = build_live_json(live_state, now)
+        tech["rules_checked"] = list(LIVE_RULES_CHECKED)
+        tech["live"] = {
+            "minute": live_info["minute"],
+            "minute_label": live_info["minute_label"],
+            "score": f"{live_info['score_home']}-{live_info['score_away']}",
+            "nd": (sign or {}).get("nd"),
+            "pre_value": (sign or {}).get("pre_value"),
+        }
+        # CLV n.d. live: non esiste una quota di chiusura, la chiusura non la legge
+        live_fields = {"is_live": True, "live_json": live_info, "closing_status": "nd", "closing_note": "n.d. live"}
     entry = AnalystEntry(
         user_id=user.id,
         cycle_id=int(cycle_id) if cycle_id else None,
@@ -1123,8 +1171,9 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         is_exception=exception,
         exception_reason=exception_reason,
         answers_json=answers,
-        risk_note=risk_note,
+        risk_note=risk_note or None,
         tech_json=tech,
+        **live_fields,
     )
     db.add(entry)
     db.flush()
@@ -1132,6 +1181,140 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         link_exception(db, user_id=user.id, today_fixture_id=fixture_id, market_key=market_key, entry_id=entry.id)
     db.commit()
     db.refresh(entry)
+    return {"entry": entry_payload(entry)}
+
+
+def _live_state_for_save(db: Session, fx: CecchinoTodayFixture, kickoff: datetime | None, now: datetime) -> dict[str, Any]:
+    """Stato live riletto al momento del salvataggio (mai dalla memoria): minuto e risultato li mette il tool."""
+    if kickoff is None or now - kickoff > LIVE_WINDOW:
+        raise HTTPException(status_code=400, detail="Gara finita: le giocate live si salvano fino all'80'")
+    if not fx.provider_fixture_id:
+        raise HTTPException(status_code=400, detail="Per questa gara non ci sono dati live")
+    try:
+        st = fetch_live_state(db, int(fx.provider_fixture_id), now, fresh=True)
+    except LiveDataError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    why = live_save_block(st)
+    if why:
+        raise HTTPException(status_code=400, detail=why)
+    return st
+
+
+def _live_sign(
+    rules: dict[str, Any], row: dict[str, Any], pre: dict[str, Any] | None, market_key: str, quota: float | None, st: dict[str, Any], now: datetime
+) -> dict[str, Any]:
+    """Segno valutato in live: la quota e' quella live; il valore pre-gara resta solo come riferimento."""
+    ls = live_sign_state(rules, market_key, quota, row.get("match_type"), (row.get("blocks") or {}).get("forma_casa"), int(st.get("elapsed") or 0))
+    p = pre or {}
+    return {
+        "key": market_key,
+        "label": p.get("label") or (MARKET_BY_KEY.get(market_key) or {}).get("label"),
+        "q": quota,
+        "q_at": now.isoformat(),
+        "q_source": "live",
+        "quota_cecchino": p.get("quota_cecchino"),
+        "value": None,
+        "pre_value": p.get("value"),
+        **ls,
+    }
+
+
+@router.get("/live/{today_fixture_id}")
+def live_state_route(
+    today_fixture_id: int,
+    market_key: str | None = None,
+    quota: float | None = None,
+    principal: Principal = Depends(journal_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Stato live della gara per «+ Salva giocata live» (06/12/2026, punto 10): minuto, risultato, se si puo' salvare,
+    quali segni no (primo tempo dopo il 45', gia' decisi) e, con market_key e quota, lo stato del segno in live.
+    La gara si rilegge al massimo una volta al minuto (memoria condivisa)."""
+    fx = db.get(CecchinoTodayFixture, today_fixture_id)
+    if fx is None:
+        raise HTTPException(status_code=404, detail="Partita non trovata")
+    now = _now()
+    kickoff = fx.kickoff if fx.kickoff is None or fx.kickoff.tzinfo else fx.kickoff.replace(tzinfo=timezone.utc)
+    base = {"today_fixture_id": today_fixture_id, "max_minute": LIVE_MAX_MINUTE}
+    if kickoff is None or kickoff > now:
+        return {**base, "can_save": False, "reason": "La gara non è ancora iniziata", "status": "NS"}
+    if now - kickoff > LIVE_WINDOW:
+        return {**base, "can_save": False, "reason": "Gara finita", "status": "FT"}
+    if not fx.provider_fixture_id:
+        return {**base, "can_save": False, "reason": "Per questa gara non ci sono dati live", "status": None}
+    try:
+        st = fetch_live_state(db, int(fx.provider_fixture_id), now)
+    except LiveDataError as exc:
+        return {**base, "can_save": False, "reason": str(exc), "status": None}
+    why = live_save_block(st)
+    rules = load_rules(db)
+    row, _sign, _alerts = _sign_context(db, fx, market_key or "HOME", rules)
+    pre = {s["key"]: s for s in evaluate_row(rules, row or {}).get("signs") or []}
+    signs = []
+    for q in (row or {}).get("quotes") or []:
+        blocked = live_sign_block(q["key"], st)
+        signs.append(
+            {
+                "key": q["key"],
+                "label": q["label"],
+                "group": (pre.get(q["key"]) or {}).get("group"),
+                "savable": blocked is None,
+                "why_not": blocked,
+                "pre_value": (pre.get(q["key"]) or {}).get("value"),
+            }
+        )
+    out = {
+        **base,
+        "can_save": why is None,
+        "reason": why,
+        "status": st["status"],
+        "elapsed": st["elapsed"],
+        "minute": st["minute"],
+        "minute_label": st["minute_label"],
+        "score_home": st["score_home"],
+        "score_away": st["score_away"],
+        "fetched_at": st["fetched_at"],
+        "signs": signs,
+        "sign": None,
+    }
+    if market_key:
+        out["sign"] = _live_sign(rules, row or {}, pre.get(market_key), market_key, quota, st, now)
+        out["sign"]["why_not"] = live_sign_block(market_key, st)
+    return out
+
+
+@router.post("/entries/{entry_id}/live-review")
+def live_review(entry_id: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Solo un amministratore: conferma una giocata live «da verificare» (entra nel Report) o la annulla con il motivo
+    (resta nel Diario segnata, fuori dal Report; mai cancellata)."""
+    if not principal.is_admin:
+        raise HTTPException(status_code=403, detail="Solo un amministratore conferma o annulla una giocata live")
+    entry = db.get(AnalystEntry, entry_id)
+    if entry is None or not entry.is_live:
+        raise HTTPException(status_code=404, detail="Giocata live non trovata")
+    body = body or {}
+    action = str(body.get("action") or "")
+    reason = " ".join(str(body.get("reason") or "").split())
+    info = dict(entry.live_json or {})
+    who = principal.user.id if principal.user else None
+    now = _now()
+    if info.get("annulled"):
+        raise HTTPException(status_code=400, detail="La giocata live è già annullata")
+    if action == "conferma":
+        if info.get("check") != LIVE_CHECK_TO_VERIFY:
+            raise HTTPException(status_code=400, detail="La giocata live non è da verificare")
+        info.update({"check": LIVE_CHECK_OK, "confirmed_by": who, "confirmed_at": now.isoformat(), "confirm_note": reason or None})
+        old, new = LIVE_CHECK_TO_VERIFY, "confermata"
+    elif action == "annulla":
+        if len(reason) < EXCEPTION_MIN:
+            raise HTTPException(status_code=400, detail=f"Scrivi il motivo dell'annullamento (almeno {EXCEPTION_MIN} caratteri)")
+        info.update({"annulled": True, "annulled_by": who, "annulled_at": now.isoformat(), "annul_reason": reason})
+        old, new = info.get("check") or LIVE_CHECK_OK, f"annullata: {reason}"
+    else:
+        raise HTTPException(status_code=400, detail="Azione non valida")
+    entry.live_json = info
+    db.add(AnalystEntryChange(entry_id=entry.id, user_id=who, field="live", old_value=old, new_value=new, after_kickoff=True))
+    db.commit()
     return {"entry": entry_payload(entry)}
 
 
@@ -1377,6 +1560,7 @@ def reports(
     user_id: int | None = None,
     rule: str | None = None,
     alert: str | None = None,
+    kind: str | None = None,
     principal: Principal = Depends(journal_principal),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -1386,6 +1570,13 @@ def reports(
             _entries_query(principal, user_id=user_id, date_from=date_from, date_to=date_to, cycle_id=None, outcome=None)
         ).scalars().all()
     )
+    # 06/12/2026 (punto 10): le giocate live «da verificare» o annullate restano fuori; filtro pre-gara / live / tutte
+    all_live = [e for e in rows if e.is_live]
+    rows = [e for e in rows if live_in_report(e)]
+    if kind == "pre":
+        rows = [e for e in rows if not e.is_live]
+    elif kind == "live":
+        rows = [e for e in rows if e.is_live]
     rules = load_rules(db)
     _fill_rule_checks(db, rows, rules)
     tags: dict[int, set[str]] = {}
@@ -1396,15 +1587,44 @@ def reports(
     perimeter_ids = {e.id for e in rows if not league_admitted(e.country_name, e.league_name)}
     inside_ids = {e.id for e in rows if e.id not in perimeter_ids and not _is_exception(e, codes.get(e.id, set()))}
     out = build_report(
-        rows, codes=codes, code_labels={**CODE_LABELS, **MANUAL_TAGS}, quota_codes=set(QUOTA_CODES), inside_ids=inside_ids, perimeter_ids=perimeter_ids
+        rows,
+        codes=codes,
+        code_labels={**CODE_LABELS, **MANUAL_TAGS},
+        quota_codes=set(QUOTA_CODES),
+        inside_ids=inside_ids,
+        perimeter_ids=perimeter_ids,
+        money=_progression_money(db, rows),
     )
     try:
         settle_paper(db)
     except Exception:  # noqa: BLE001 - il resoconto si mostra anche se la chiusura sulla carta non riesce
         db.rollback()
+    # il valore delle regole e le ipotesi restano sul pre-gara: le giocate live non si mescolano
     out["rule_value"] = rule_value(
-        db, rows, codes, scope=_scope(principal, user_id), date_from=date_from, date_to=date_to, rule=rule, alert=alert
+        db, [e for e in rows if not e.is_live], codes, scope=_scope(principal, user_id), date_from=date_from, date_to=date_to, rule=rule, alert=alert
     )
+    out["live"] = {
+        "kind": kind if kind in ("pre", "live") else "tutte",
+        "entries": len(all_live),
+        "to_verify": sum(1 for e in all_live if (e.live_json or {}).get("check") == LIVE_CHECK_TO_VERIFY and not (e.live_json or {}).get("annulled")),
+        "annulled": sum(1 for e in all_live if (e.live_json or {}).get("annulled")),
+    }
+    return out
+
+
+def _progression_money(db: Session, rows: list[AnalystEntry]) -> dict[int, tuple[float, float]]:
+    """06/12/2026 (correzioni, punto 4): le giocate in progressione portano nel Report la loro puntata in euro."""
+    from app.models.analyst_progression import AnalystProgressionEntry
+    from app.services.analyst.journal import progression_money
+
+    if not rows:
+        return {}
+    by_id = {e.id: e for e in rows}
+    out: dict[int, tuple[float, float]] = {}
+    for pe in db.execute(select(AnalystProgressionEntry).where(AnalystProgressionEntry.active_key.in_(list(by_id)))).scalars():
+        e = by_id.get(int(pe.entry_id))
+        if e is not None and pe.stake:
+            out[e.id] = progression_money(e, pe.stake, pe.profit, pe.quota)
     return out
 
 
@@ -1552,6 +1772,16 @@ def _capitolato_cells(e: AnalystEntry) -> list[Any]:
     ]
 
 
+def _live_cells(e: AnalystEntry) -> list[Any]:
+    """Colonne LIVE, MINUTO, RISULTATO, CONTROLLO LIVE dell'Excel delle Giocate (06/12/2026, punto 10)."""
+    p = live_entry_payload(e)
+    if p is None:
+        return ["NO", None, None, None]
+    check = "annullata" if p["annulled"] else ("da verificare" if p["check"] == LIVE_CHECK_TO_VERIFY else "ok")
+    minute = p.get("minute_label") or (f"{p['minute']}'" if p.get("minute") is not None else None)
+    return ["SÌ", minute, f"{p.get('score_home')}-{p.get('score_away')}", check]
+
+
 @router.get("/export.xlsx")
 def export_xlsx(
     date_from: date | None = None,
@@ -1585,6 +1815,8 @@ def export_xlsx(
         # capitolato del 24/11/2026
         "ECCEZIONE", "MOTIVO ECCEZIONE", "QUOTA USATA DALLE REGOLE", "ORA QUOTA USATA", "VERSIONE CECCHINO", "VERSIONE REGOLE",
         "REGOLE VIOLATE", "AVVISI", *[a["label"].upper() for a in ANSWER_KEYS], "COSA POTREBBE SMENTIRLA",
+        # 06/12/2026 (punto 10)
+        "LIVE", "MINUTO LIVE", "RISULTATO LIVE", "CONTROLLO LIVE",
     ] + [c["label"] for c in CHECKLIST]
     ws.append(headers)
     for cell in ws[1]:
@@ -1626,6 +1858,7 @@ def export_xlsx(
                 e.analysis_note,
                 e.notes,
                 *_capitolato_cells(e),
+                *_live_cells(e),
             ]
             + [
                 " · ".join(x for x in ((checklist.get(c["key"]) or {}).get("value"), (checklist.get(c["key"]) or {}).get("note")) if x) or None

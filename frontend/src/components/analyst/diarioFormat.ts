@@ -109,13 +109,29 @@ export function readTime(ev: RowEvaluation | undefined): string {
   if (!ev) return 'n.d.'
   if (!ev.second_read.done) return hhmm(ev.odds_at)
   // 05/12/2026 sera (prompt F): se qualche segno non e' stato letto alla seconda lettura, lo si dice
-  const stale = ev.signs.filter((s) => s.q_source !== 't75').length
-  return stale ? `${hhmm(ev.second_read.at)} (${stale} segni sulla quota delle ${hhmm(ev.odds_at)})` : hhmm(ev.second_read.at)
+  // 06/12/2026 (punto 1): dal 7/12 i segni senza quota sono «mancante» o presi dal secondo tentativo a T-30
+  const parts: string[] = []
+  const stale = ev.signs.filter((s) => s.q_source === 'morning').length
+  const retry = ev.signs.filter((s) => s.q_source === 't30').length
+  const missing = ev.signs.filter((s) => s.q_source === 'mancante').length
+  if (stale) parts.push(`${stale} segni sulla quota delle ${hhmm(ev.odds_at)}`)
+  if (retry) parts.push(`${retry} segni dal secondo tentativo delle ${hhmm(ev.second_read.retry_at ?? null)}`)
+  if (missing) parts.push(`${missing} segni con quota 2ª lettura mancante`)
+  return parts.length ? `${hhmm(ev.second_read.at)} (${parts.join(', ')})` : hhmm(ev.second_read.at)
 }
 
 /** vero quando la seconda lettura c'e' ma questo segno e' rimasto sulla quota del mattino (prompt F, 05/12/2026 sera) */
 export function staleSign(ev: RowEvaluation | undefined, s: { q_source?: string | null }): boolean {
-  return Boolean(ev?.second_read.done) && s.q_source !== 't75'
+  return Boolean(ev?.second_read.done) && s.q_source === 'morning'
+}
+
+/** origine della quota usata dalle regole, in parole (06/12/2026, punto 1) */
+export function quoteSourceText(source: string | null | undefined): string {
+  if (source === 't75') return 'seconda lettura'
+  if (source === 't30') return 'secondo tentativo a 30 minuti'
+  if (source === 'mancante') return 'quota 2ª lettura mancante, riferimento del mattino'
+  if (source === 'live') return 'quota live Bet365'
+  return 'mattino'
 }
 
 /** titolari fuori: «n.d.» se il fornitore non ha dato gli indisponibili (mai 0) */

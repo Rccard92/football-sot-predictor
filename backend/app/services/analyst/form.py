@@ -152,6 +152,16 @@ class LeagueSeason:
         n = bisect_left(line.keys, _key(game))
         return (line.points[n - 1] if n else 0), n
 
+    def rank_at(self, team: int, game: dict[str, Any]) -> int | None:
+        """Posizione della squadra alla data della gara, per punti nel torneo di quella gara (06/12/2026, punto 9c):
+        1 + squadre con piu' punti prima della gara. None se la squadra non e' nella classifica."""
+        table = self.table_of.get(int(game["id"]), "")
+        teams = {t for (tb, t) in self._lines if tb == table}
+        if int(team) not in teams:
+            return None
+        mine = self.record_before(team, game)[0]
+        return 1 + sum(1 for t in teams if t != int(team) and self.record_before(t, game)[0] > mine)
+
     def diff(self, team: int, game: dict[str, Any]) -> int:
         opponent = game["away"] if game["home"] == team else game["home"]
         ps, gs = self.record_before(team, game)
@@ -257,13 +267,55 @@ class LeagueSeason:
         if self.calendar and api is not None:
             view = self.calendar.team_view(int(api), before.get("kickoff"), self._round_of.get(int(before["id"])))
             if view:
-                return self._with_format(view)
+                return self._checked(team, before, self._with_format(view))
         tour = self.tournament_at(before)
         total = self.expected_games(tour)
         played = sum(1 for g in self.table_games_before(before) if int(team) in (int(g["home"]), int(g["away"])))
         if not total or played + 1 > total:
             return self._with_format({"games": None, "exact": False, "season_games": None, "round": played + 1, "source": "stima"})
-        return self._with_format({"games": total - played, "exact": False, "season_games": total, "round": played + 1, "source": "stima"})
+        return self._checked(team, before, self._with_format({"games": total - played, "exact": False, "season_games": total, "round": played + 1, "source": "stima"}))
+
+    def _checked(self, team: int, before: dict[str, Any], view: dict[str, Any]) -> dict[str, Any]:
+        """Correzioni del 06/12/2026, punto 2 (Kosovo, Macedonia, Malta con «ultime 2-3 giornate» a dicembre).
+
+        - season_games non si ricava dalle squadre: senza calendario ufficiale e senza riga nella tabella dei formati
+          le giornate restano n.d. (games None) e non c'e' nessun badge di fine campionato. Con la riga del formato la
+          stima resta, con l'etichetta «circa»;
+        - controllo automatico: se il calendario del fornitore ha per la squadra piu' gare ancora da giocare di quelle
+          che il conteggio dice, il conteggio e' sbagliato: «da verificare» e nessun badge. Non vale per le fasi con
+          un nome nella tabella (Malta, fase di apertura): li' il calendario ha anche le gare della fase dopo."""
+        games = view.get("games")
+        if view.get("phase") or games is None:
+            return view
+        fmt = self.format
+        if view.get("source") == "stima" and (fmt is None or not fmt.giornate):
+            return {**view, "games": None, "season_games": None, "exact": False, "nd": "calendario della stagione non noto"}
+        if fmt is not None and getattr(fmt, "fase", None):
+            return view
+        tour = self.tournament_at(before)
+        ko = before.get("kickoff")
+        future = sum(
+            1
+            for g in self.games
+            if int(team) in (int(g["home"]), int(g["away"]))
+            and g["gh"] is None
+            and not g.get("void")
+            and g["kickoff"]
+            and ko
+            and g["kickoff"] > ko
+            and not is_knockout(g.get("round"))
+            and phase_group_of(g.get("round")) is None
+            and tournament_of(g.get("round")) == tour
+        )
+        if future + 1 > int(games):
+            return {
+                **view,
+                "games": None,
+                "exact": False,
+                "check": "da verificare",
+                "check_text": f"il calendario ha ancora {future} gare dopo questa, il conteggio ne prevedeva {int(games) - 1}",
+            }
+        return view
 
     def knockout_view(self, before: dict[str, Any]) -> dict[str, Any]:
         """Prompt I (05/12/2026 sera): fase finale con andata, ritorno o gara secca (gare tra le stesse due squadre
@@ -295,11 +347,14 @@ class LeagueSeason:
         if fmt is None or not fmt.giornate or view.get("phase") or not rnd or int(rnd) > int(fmt.giornate):
             return view
         cal_total = int(view.get("season_games") or 0)
-        split = bool(fmt.dopo or fmt.tagli)
-        if cal_total > int(fmt.giornate):
+        named = getattr(fmt, "fase", None)  # 06/12/2026 (punto 2): fase con un nome (Malta, «fase di apertura»)
+        split = bool(fmt.dopo or fmt.tagli or named)
+        if cal_total > int(fmt.giornate) and not named:
             return view  # calendario con la seconda fase: resta il calendario
         out = dict(view)
-        if cal_total < int(fmt.giornate):
+        if named:
+            out["phase_name"] = named
+        if cal_total != int(fmt.giornate) and (cal_total < int(fmt.giornate) or named):
             out.update(
                 {
                     "games": int(fmt.giornate) - (int(rnd) - 1),

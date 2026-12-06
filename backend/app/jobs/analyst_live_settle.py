@@ -34,6 +34,16 @@ def main(argv: list[str] | None = None) -> int:
         client = ApiFootballClient(usage_context=ApiUsageContext(job_id=JOB_ID))
         result = run_live_settle(db, client, daily_cap=int(settings.analyst_live_settle_daily_cap))
         logger.info("analyst_live_settle %s", json.dumps(result, default=str, ensure_ascii=False))
+        # giocate LIVE del Diario (06/12/2026, punto 10): ricontrollo antitrucco 5 minuti dopo il salvataggio
+        try:
+            from app.services.analyst.live_entries import JOB_ID as LIVE_JOB_ID
+            from app.services.analyst.live_entries import run_recheck
+
+            recheck = run_recheck(db, ApiFootballClient(usage_context=ApiUsageContext(job_id=LIVE_JOB_ID)))
+            logger.info("analyst_live_entry recheck %s", json.dumps(recheck, default=str, ensure_ascii=False))
+        except Exception:  # noqa: BLE001 - il ricontrollo non ferma la chiusura in diretta
+            logger.exception("analyst_live_entry recheck fallito")
+            db.rollback()
         return 0
     except Exception:  # noqa: BLE001
         logger.exception("analyst_live_settle fallito")

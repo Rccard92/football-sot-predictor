@@ -21,6 +21,8 @@ import { todayCard, todayCardPadding } from '../cecchino/cecchinoTodayStyles'
 import { JournalDialog } from './AddToJournalButton'
 import { ClassPill, ContextSection, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, PhaseLine, SaveButton, SignsTable } from './DiarioScheda'
 import { C, OUTCOME_FILL, matchTypeTitle } from './diarioFormat'
+import { FormVerdictBadge } from './FormVerdictBadge'
+import { LiveBadgeText, LiveSaveButton } from './LiveSave'
 
 /** Tabella analisi (bozza di Giovanni, 05/11/2026; grafica rifatta il 05/11): lista compatta delle partite con
  *  la forma a quadratini, e scheda della partita scelta con il dettaglio, il pannello KPI, il diario e le note.
@@ -136,6 +138,8 @@ function remainingText(team: string, r: Remaining | null | undefined, short = fa
   if (r.phase === 'knockout') return null
   if (r.phase === 'end') return `${team}: stagione regolare finita`
   // 05/12/2026 (correttivi, prompt 2 e 10): senza calendario e con la giornata oltre la stima, niente numero
+  // 06/12/2026 (punto 2): il calendario ha piu' gare del conteggio: nessun badge, «da verificare»
+  if (r.check) return `${team}: giornate da verificare`
   if (r.games == null) return `${team}: giornate n.d.`
   if (r.break_until) return `${team}: pausa invernale fino al ${ddmmIso(r.break_until)}`
   // 05/12/2026 sera (prompt C): fuori dalle ultime 8 solo il numero («Giornate rimaste · Villarreal: 24»)
@@ -152,8 +156,9 @@ function roundText(row: MatchTableRow): string | null {
   if (r?.phase === 'knockout') return r.text ?? 'fase finale (playoff): andata/ritorno o gara secca'
   if (!r || r.phase || !r.round) return null
   if (!r.season_games) return `giornata ${r.round} · giornate n.d.`
-  // prompt B: «giornata 16 di 33 · poi 5 nei gruppi»
-  return `giornata ${r.round} di ${r.season_games}${r.exact ? '' : ' (stima)'}${r.after ? ` · ${r.after}` : ''}`
+  // prompt B: «giornata 16 di 33 · poi 5 nei gruppi»; 06/12/2026: «· da verificare» se il calendario lo contraddice
+  const phase = r.phase_name ? ` della ${r.phase_name}` : ''
+  return `giornata ${r.round} di ${r.season_games}${phase}${r.exact ? '' : ' (stima)'}${r.check ? ' · da verificare' : ''}${r.after ? ` · ${r.after}` : ''}`
 }
 
 /** «2026-12-13» -> «13/12» */
@@ -220,7 +225,19 @@ function RemainingInfo({
   // 05/12/2026 sera (prompt C): «Fine campionato» solo nelle ultime 8 giornate, prima «Giornate rimaste»;
   // nei campionati a gruppi «Fine prima fase» (prompt B)
   const firstPhase = [home, away].some((x) => x?.first_phase)
-  const title = last ? (firstPhase ? 'Fine prima fase' : 'Fine campionato') : firstPhase ? 'Giornate rimaste nella prima fase' : 'Giornate rimaste'
+  // 06/12/2026 (punto 2): fase con un nome (Malta «fase di apertura»)
+  const phaseName = home?.phase_name ?? away?.phase_name
+  const title = phaseName
+    ? last
+      ? `Fine ${phaseName}`
+      : `Giornate rimaste nella ${phaseName}`
+    : last
+      ? firstPhase
+        ? 'Fine prima fase'
+        : 'Fine campionato'
+      : firstPhase
+        ? 'Giornate rimaste nella prima fase'
+        : 'Giornate rimaste'
   const after = home?.after ?? away?.after
   return (
     <p className={className} title={estimated ? ESTIMATE_NOTE : 'Dal calendario ufficiale del campionato'}>
@@ -243,21 +260,15 @@ function RemainingLine({ row }: { row: MatchTableRow }) {
   )
 }
 
-const FORCE_WORD = { strong: 'DURO', even: 'MEDIO', weak: 'FACILE' } as const
-const FORCE_STYLE = {
-  strong: { color: 'var(--color-white)', background: 'var(--color-emerald-700)' },
-  even: { color: 'var(--color-slate-600)', background: 'var(--color-slate-100)' },
-  weak: { color: 'var(--color-white)', background: 'var(--color-red-700)' },
-} as const
-
 /** Una riga di forma nell'elenco (03/12/2026, prompt 9): 5 caselle con il finale grande e il PT piccolo sotto,
  *  colore dall'esito finale, bordo scuro se l'avversaria era più forte alla data; poi punti, gol del finale e del PT
  *  e la forza delle avversarie (DURO/MEDIO/FACILE dalla forza di oggi: verde da +0,3, rosso da −0,3).
  *  05/12/2026: etichetta, caselle e numeri su tre colonne fisse; i numeri vanno a capo dentro la loro colonna,
- *  mai sotto le caselle, cosi' le quattro righe restano allineate anche sul telefono. */
-function ListFormRow({ label, short, block }: { label: string; short: string; block: TableBlock }) {
+ *  mai sotto le caselle, cosi' le quattro righe restano allineate anche sul telefono.
+ *  06/12/2026 (correzioni, punto 9): al posto di DURO/MEDIO/FACILE il verdetto della forma con il dettaglio a comparsa. */
+function ListFormRow({ label, short, block, team }: { label: string; short: string; block: TableBlock; team: string }) {
   return (
-    <span className="grid grid-cols-[34px_auto_minmax(0,1fr)] items-center gap-x-1.5 @lg:grid-cols-[46px_auto_minmax(0,1fr)] @lg:gap-x-2">
+    <span className="relative grid grid-cols-[34px_auto_minmax(0,1fr)] items-center gap-x-1.5 @lg:grid-cols-[46px_auto_minmax(0,1fr)] @lg:gap-x-2">
       <span className="text-[10px] font-semibold uppercase leading-3 tracking-wide text-slate-400" title={label}>
         <span className="@lg:hidden">{short}</span>
         <span className="hidden @lg:inline">{label}</span>
@@ -269,18 +280,35 @@ function ListFormRow({ label, short, block }: { label: string; short: string; bl
       ) : (
         <>
           <span className="inline-flex gap-0.5">
+            {/* 06/12/2026 (correzioni, punto 8): cella divisa, sopra il finale col colore del suo esito, sotto il PT col
+                colore del suo esito (dal punto di vista della squadra). Stessa misura; il bordo scuro dell'avversaria più
+                forte resta, sopra le due metà */}
             {block.results.map((g, i) => (
               <span
                 key={i}
-                title={gameTitle(g, 'FT')}
-                className="inline-flex w-[28px] flex-col items-center rounded-[4px] py-px leading-none text-white @lg:w-[30px]"
-                style={{
-                  background: g.ft_outcome ? OUTCOME_FILL[g.ft_outcome] : 'var(--color-slate-200)',
-                  boxShadow: g.level === 'strong' ? 'inset 0 0 0 2px var(--color-slate-800)' : undefined,
-                }}
+                title={`${gameTitle(g, 'FT')} · ${g.ht ?? '—'} PT${g.ht_outcome ? `, ${OUTCOME_WORD[g.ht_outcome]}` : ''}`}
+                className="relative inline-flex w-[28px] flex-col items-stretch overflow-hidden rounded-[4px] leading-none text-white @lg:w-[30px]"
+                data-testid="forma-cella"
               >
-                <span className="text-[11px] font-semibold tabular-nums">{g.ft ?? '·'}</span>
-                <span className="text-[9px] tabular-nums opacity-90">{g.ht ?? '·'}</span>
+                <span
+                  className="pt-px text-center text-[11px] font-semibold tabular-nums"
+                  style={{ background: g.ft_outcome ? OUTCOME_FILL[g.ft_outcome] : 'var(--color-slate-200)' }}
+                  data-half="ft"
+                  data-outcome={g.ft_outcome ?? ''}
+                >
+                  {g.ft ?? '·'}
+                </span>
+                <span
+                  className="pb-px text-center text-[9px] tabular-nums"
+                  style={{ background: g.ht_outcome ? OUTCOME_FILL[g.ht_outcome] : 'var(--color-slate-200)' }}
+                  data-half="ht"
+                  data-outcome={g.ht_outcome ?? ''}
+                >
+                  {g.ht ?? '·'}
+                </span>
+                {g.level === 'strong' ? (
+                  <span className="pointer-events-none absolute inset-0 rounded-[4px]" style={{ boxShadow: 'inset 0 0 0 2px var(--color-slate-800)' }} aria-hidden />
+                ) : null}
               </span>
             ))}
           </span>
@@ -294,14 +322,8 @@ function ListFormRow({ label, short, block }: { label: string; short: string; bl
             <span className="whitespace-nowrap text-slate-400" title="gol fatti-subiti del primo tempo">
               PT {block.ht_scored}-{block.ht_conceded}
             </span>
-            {block.strength_level ? (
-              <span
-                className="whitespace-nowrap rounded px-1 text-[10px] font-semibold"
-                style={FORCE_STYLE[block.strength_level]}
-                title="Forza delle avversarie: media dei punti a partita in più o in meno alla data delle gare"
-              >
-                {FORCE_WORD[block.strength_level]} {block.strength != null ? ppgText(block.strength) : ''}
-              </span>
+            {block.verdict ? (
+              <FormVerdictBadge verdict={block.verdict} results={block.results} team={team} where={label} strength={block.strength} />
             ) : null}
           </span>
         </>
@@ -315,11 +337,11 @@ function ListForm({ row }: { row: MatchTableRow }) {
   return (
     // correttivi del 04/12/2026 (prompt 8): il nome delle squadre e' gia' nella colonna PARTITA, qui non si ripete
     <span className="flex flex-col gap-1" data-testid="forma-elenco">
-      <ListFormRow label="in casa" short="casa" block={row.blocks.forma_casa} />
-      <ListFormRow label="totale" short="tot" block={row.blocks.forma_totale_casa} />
+      <ListFormRow label="in casa" short="casa" block={row.blocks.forma_casa} team={row.home_team} />
+      <ListFormRow label="totale" short="tot" block={row.blocks.forma_totale_casa} team={row.home_team} />
       <span className="my-0.5 border-t border-dashed border-slate-200" aria-hidden />
-      <ListFormRow label="fuori" short="fuori" block={row.blocks.forma_fuori} />
-      <ListFormRow label="totale" short="tot" block={row.blocks.forma_totale_fuori} />
+      <ListFormRow label="fuori" short="fuori" block={row.blocks.forma_fuori} team={row.away_team} />
+      <ListFormRow label="totale" short="tot" block={row.blocks.forma_totale_fuori} team={row.away_team} />
     </span>
   )
 }
@@ -431,7 +453,8 @@ function FormNotes() {
         sotto 4 punti su 15 in casa (per ora solo avviso: sullo storico i segni tolti rendevano meglio).
       </li>
       <li>
-        <b>Forma</b>: colore pieno = esito (verde vinta, grigio pari, rosso persa); cornice tratteggiata = il risultato cambia dal PT al finale; ▲ ● ▼ =
+        <b>Forma</b>: colore pieno = esito (verde vinta, grigio pari, rosso persa); nell&apos;elenco a sinistra ogni casella è divisa, sopra il finale e
+        sotto il primo tempo, ognuno col colore del suo esito; nella scheda cornice tratteggiata = il risultato cambia dal PT al finale; ▲ ● ▼ =
         avversaria più forte, alla pari o più debole di almeno 0,3 punti a partita alla data (il numero è al passaggio del mouse).
       </li>
       <li>
@@ -898,7 +921,12 @@ function MatchDetail({
           <button type="button" className={btn} onClick={onKpi}>
             Pannello KPI
           </button>
-          <SaveButton sign={sign} disabledReason={disabled} onClick={() => setSaving(true)} />
+          {/* 06/12/2026 (correzioni, punto 10): a gara iniziata, fino all'80', la giocata live */}
+          {row.started && canWrite && row.editable !== false ? (
+            <LiveSaveButton row={row} />
+          ) : (
+            <SaveButton sign={sign} disabledReason={disabled} onClick={() => setSaving(true)} />
+          )}
           {onClose ? (
             <button type="button" className={btn} onClick={onClose}>
               Chiudi
@@ -930,9 +958,17 @@ function MatchDetail({
         <RemainingLine row={row} />
         {(row.my_entries ?? []).map((e) => (
           <p key={e.id} className="mt-1 text-[13px] text-slate-700">
-            Tua giocata: <b>{e.market_label.replace(/(d).(d)/g, '$1,$2')}</b> a <b>{quoteText(e.quota)}</b>
+            Tua giocata: <b>{e.market_label.replace(/(\d)\.(\d)/g, '$1,$2')}</b> a <b>{quoteText(e.quota)}</b>
+            {e.live ? (
+              <>
+                {' '}
+                <LiveBadgeText text={e.live} />
+              </>
+            ) : null}
             {' · '}
-            {e.clv != null ? (
+            {e.live ? (
+              'CLV n.d. live'
+            ) : e.clv != null ? (
               <span className={e.clv > 0 ? 'font-semibold text-emerald-700' : e.clv < 0 ? 'font-semibold text-rose-700' : ''}>CLV {signedPctValue(e.clv)}</span>
             ) : e.closing_status === 'nd' ? (
               'CLV n.d.'
