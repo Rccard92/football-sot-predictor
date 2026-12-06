@@ -47,7 +47,7 @@ def _token(resp) -> str:
 
 
 def _body(resp) -> dict:
-    return json.loads(resp.body)
+    return resp if isinstance(resp, dict) else json.loads(resp.body)  # /auth/me restituisce un dict
 
 
 @pytest.fixture(autouse=True)
