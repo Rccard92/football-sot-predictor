@@ -536,6 +536,11 @@ _PLAYER_MARKETS = (  # ordine: il primo che compare nel nome del bet
 _P_OU_RE = re.compile(r"^(?P<name>.*?)\s*[-:]?\s*\b(?P<dir>over|under)\b\s*(?P<line>\d+(?:\.\d+)?)\s*$", re.IGNORECASE)
 _P_PLUS_RE = re.compile(r"^(?P<name>.*?)\s*[-:]?\s*(?P<n>\d+)\s*\+\s*$")
 _P_NUM_RE = re.compile(r"^(?P<name>.*?)\s+[-:]\s+(?P<n>\d+)\s*$")
+# Bet con il solo nome del giocatore e la linea sottintesa. "Player Shots On Target Total" di Bet365, decifrato il
+# 06/12/2026 sulle 10 partite del 05/12: somma di 1/quota ~2,4 a partita contro 1,8 giocatori con 2+ tiri in porta
+# (1+ sono 5-8 a partita, 3+ sono 0,2); sui 146 giocatori collegati 4,4% implicito contro 4,8% con 2+, 21% con 1+.
+# Quindi "almeno 2 tiri in porta" (linea 1,5). La lista "Away ..." contiene i giocatori di tutte e due le squadre.
+_IMPLIED_LINE_BETS: dict[str, float] = {"player shots on target total": 1.5}
 
 
 def is_player_bet(name: str) -> bool:
@@ -588,6 +593,10 @@ def parse_player_value(bet_name: str, val: dict[str, Any]) -> dict[str, Any] | N
                 if word in ("over", "under"):
                     name = ""  # il giocatore non e' nel valore: resta solo nella voce grezza
                 line = hc if abs(hc - round(hc)) > 1e-9 else (hc - 0.5 if direction == "over" else hc + 0.5)
+            else:
+                implied = _IMPLIED_LINE_BETS.get(re.sub(r"^(home|away) ", "", n))
+                if implied is not None:
+                    direction, line, side = "over", implied, None
     name = name.strip(" -:")
     return {"market": _player_market(bet_name), "bet": bet_name, "side": side, "player_name": name or None,
             "direction": direction, "line": line, "odd": odd}
