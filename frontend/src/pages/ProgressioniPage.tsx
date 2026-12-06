@@ -33,7 +33,7 @@ import {
   type ProgSummary,
 } from '../lib/progressionApi'
 import { RISK_NO_EDGE, RISK_WITH_EDGE, T, comma, type RiskNumbers, type RiskRow } from '../components/progression/progressionTexts'
-import { LiveBadgeText } from '../components/analyst/LiveSave'
+import { LiveAnnulledText, LiveBadgeText } from '../components/analyst/LiveSave'
 import { Bar, btnDanger, btnGhost, btnOutline, btnPrimary, Card, cardTitle, OutcomeBadge, Sheet, Stat, StatusBadge } from '../components/progression/ui'
 
 const n = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? 0 : Number(v))
@@ -450,6 +450,8 @@ function RowsTable({ rows }: { rows: ProgRow[] }) {
                       <LiveBadgeText text={r.live_badge} />
                     </span>
                   ) : null}
+                  <LiveAnnulledText text={r.live_annulled} />
+                  <LiveAnnulledText text={r.late_note} />
                 </td>
                 <td className="px-3 py-2 tabular-nums">{quotaText(r.quota)}</td>
                 <td className="px-3 py-2 tabular-nums">{eur(r.bank_morning)}</td>
@@ -477,6 +479,8 @@ function RowsTable({ rows }: { rows: ProgRow[] }) {
                   {dayShort(r.day)} · {comma(r.market_label)} a {quotaText(r.quota)}
                 </p>
                 {r.live_badge ? <LiveBadgeText text={r.live_badge} /> : null}
+                <LiveAnnulledText text={r.live_annulled} />
+                <LiveAnnulledText text={r.late_note} />
                 {r.is_exception ? <ExceptionTag reason={r.exception_reason} /> : null}
                 {r.live_note ? <p className="text-[12px] text-muted">{r.live_note}</p> : null}
               </div>

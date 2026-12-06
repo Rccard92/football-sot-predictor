@@ -15,7 +15,9 @@
   minuti il giro della chiusura in diretta rilegge la gara e rifa' il controllo (eventi arrivati in ritardo).
 - Una giocata live e' bloccata come ogni giocata a gara iniziata; solo un amministratore puo' annullarla, con il
   motivo (resta nel Diario, segnata, mai cancellata).
-- «Metti in progressione» solo subito dopo il salvataggio (entro ADD_WINDOW); poi non si toglie mai.
+- «Metti in progressione» si sceglie al salvataggio o al massimo entro 2 minuti (ADD_WINDOW, CF 06/12/2026): dopo
+  si deciderebbe vedendo i primi minuti. Una volta dentro non si toglie mai; se un amministratore la annulla resta
+  nella progressione, segnata «annullata dal Report» con il motivo.
 - CLV «n.d. live»: non esiste una quota di chiusura (la chiusura non la legge: closing_status "nd").
 """
 
@@ -42,7 +44,7 @@ CHEAT_BEFORE = 3  # minuti prima del salvataggio
 CHEAT_AFTER = 1  # minuti dopo: i dati live arrivano con un po' di ritardo
 RECHECK_AFTER = timedelta(minutes=5)
 RECHECK_LOOKBACK = timedelta(hours=6)
-ADD_WINDOW = timedelta(minutes=10)  # «Metti in progressione» solo subito dopo il salvataggio
+ADD_WINDOW = timedelta(minutes=2)  # «Metti in progressione»: al salvataggio o al massimo entro 2 minuti (CF 06/12)
 STATE_TTL = timedelta(seconds=60)  # la stessa gara si rilegge al massimo una volta al minuto (tranne al salvataggio)
 LIVE_WINDOW = timedelta(hours=3)
 CHECK_OK = "ok"
@@ -323,8 +325,23 @@ def badge_text(entry: Any) -> str | None:
     return f"LIVE {minute} · {p.get('score_home')}-{p.get('score_away')}"
 
 
+def annulled_text(entry: Any) -> str | None:
+    """«annullata dal Report: <motivo>» per le righe delle progressioni (CF 06/12/2026): la giocata resta nella
+    progressione (i soldi sono stati puntati) ma fuori dal Report."""
+    p = live_payload(entry)
+    if p is None or not p["annulled"]:
+        return None
+    reason = (p.get("annul_reason") or "").strip()
+    return f"annullata dal Report: {reason}" if reason else "annullata dal Report"
+
+
 def in_report(entry: Any) -> bool:
-    """Una giocata live «da verificare» o annullata resta fuori dal Report."""
+    """Una giocata live «da verificare» o annullata resta fuori dal Report; anche una giocata registrata a posteriori
+    da un amministratore (06/12/2026: conta solo nella progressione)."""
+    from app.services.analyst.late_entries import is_late
+
+    if is_late(entry):
+        return False
     p = live_payload(entry)
     if p is None:
         return True
@@ -407,6 +424,7 @@ def run_recheck(db: Session, client: Any, now: datetime | None = None, *, daily_
 
 __all__ = [
     "ADD_WINDOW",
+    "annulled_text",
     "CHECK_OK",
     "CHECK_TO_VERIFY",
     "LIVE_RULES_CHECKED",

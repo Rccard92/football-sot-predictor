@@ -85,6 +85,7 @@ from app.services.analyst.leagues import NOT_ADMITTED_REASON, league_admitted
 from app.services.analyst.table import _quotes as _table_quotes
 from app.services.analyst.table import day_rows, filter_rows, league_tables, row_for
 from app.services.analyst.signs import STATE_BLOCKED, STATE_LABELS, evaluate_row, sign_of
+from app.services.analyst.late_entries import LATE_NOTE
 from app.services.analyst.live_entries import CHECK_OK as LIVE_CHECK_OK
 from app.services.analyst.live_entries import CHECK_TO_VERIFY as LIVE_CHECK_TO_VERIFY
 from app.services.analyst.live_entries import LIVE_RULES_CHECKED, LIVE_WINDOW, LiveDataError, build_live_json, live_sign_state
@@ -1182,6 +1183,156 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
     db.commit()
     db.refresh(entry)
     return {"entry": entry_payload(entry)}
+
+
+def _late_placed_at(text_value: str, kickoff: datetime) -> str | None:
+    """«HH:MM» (ora italiana) del giorno della gara -> ISO; vuoto = non indicata."""
+    raw = (text_value or "").strip()
+    if not raw:
+        return None
+    try:
+        hh, mm = (int(x) for x in raw.replace(".", ":").split(":")[:2])
+        from zoneinfo import ZoneInfo
+
+        rome = ZoneInfo("Europe/Rome")
+        day = kickoff.astimezone(rome).date()
+        return datetime(day.year, day.month, day.day, hh, mm, tzinfo=rome).isoformat()
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Ora della giocata non valida (es. 11:31)") from None
+
+
+@router.post("/entries/late")
+async def create_late_entry(
+    user_id: int = Form(...),
+    today_fixture_id: int = Form(...),
+    market_key: str = Form(...),
+    quota: str = Form(...),
+    bookmaker: str = Form(...),
+    reason: str = Form(...),
+    placed_at: str = Form(""),
+    progression: str = Form("1"),
+    file: UploadFile = File(...),
+    principal: Principal = Depends(journal_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Solo un amministratore (06/12/2026): registra a posteriori una giocata presa davvero ma salvata a gara iniziata.
+    Motivo e foto della ricevuta obbligatori; entra nella progressione dell'analista (soldi puntati) ma resta fuori
+    dal Report e dalle statistiche; CLV n.d."""
+    if not principal.is_admin:
+        raise HTTPException(status_code=403, detail="Solo un amministratore registra una giocata a posteriori")
+    analyst = db.get(AppUser, int(user_id))
+    if analyst is None or not analyst.is_active:
+        raise HTTPException(status_code=404, detail="Analista non trovato")
+    fx = db.get(CecchinoTodayFixture, int(today_fixture_id))
+    if fx is None:
+        raise HTTPException(status_code=404, detail="Partita non trovata")
+    kickoff = fx.kickoff if fx.kickoff is None or fx.kickoff.tzinfo else fx.kickoff.replace(tzinfo=timezone.utc)
+    now = _now()
+    if kickoff is None or kickoff > now:
+        raise HTTPException(status_code=400, detail="La partita non è ancora iniziata: si salva normalmente dal Diario")
+    if not league_admitted(fx.country_name, fx.league_name):
+        raise HTTPException(status_code=400, detail=f"{NOT_ADMITTED_REASON}: {fx.country_name} · {fx.league_name}")
+    market = MARKET_BY_KEY.get(str(market_key or ""))
+    if market is None:
+        raise HTTPException(status_code=400, detail="Pronostico non valido")
+    q = _float(str(quota or "").replace(",", ".").strip(), "Quota", minimum=1.01)
+    if q is None:
+        raise HTTPException(status_code=400, detail="Inserisci la quota presa")
+    book = _bookmaker(bookmaker)
+    if book is None:
+        raise HTTPException(status_code=400, detail="Scrivi il bookmaker della quota presa")
+    why = " ".join(str(reason or "").split())
+    if len(why) < EXCEPTION_MIN:
+        raise HTTPException(status_code=400, detail=f"Scrivi il motivo (almeno {EXCEPTION_MIN} caratteri)")
+    duplicate = db.execute(
+        select(AnalystEntry.id).where(
+            AnalystEntry.user_id == analyst.id,
+            AnalystEntry.today_fixture_id == fx.id,
+            AnalystEntry.market_key == market_key,
+        )
+    ).first()
+    if duplicate:
+        raise HTTPException(status_code=409, detail="Questo pronostico su questa partita è già nel diario dell'analista")
+    if (file.content_type or "").lower() not in ALLOWED_MIME:
+        raise HTTPException(status_code=400, detail="Foto della ricevuta: solo JPG, PNG o WEBP")
+    raw = await file.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise HTTPException(status_code=400, detail=TOO_BIG)
+    try:
+        data, width, height = process_photo(raw)
+    except PhotoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    who = principal.user.id if principal.user else None
+    who_name = (f"{principal.user.first_name} {principal.user.last_name}".strip() if principal.user else "Amministratore")
+    late = {
+        "reason": why,
+        "placed_at": _late_placed_at(placed_at, kickoff),
+        "registered_at": now.isoformat(),
+        "registered_by": who,
+        "registered_by_name": who_name,
+    }
+    entry = AnalystEntry(
+        user_id=analyst.id,
+        **fixture_fields(fx),
+        source="today",
+        market_key=market_key,
+        market_label=market["label"],
+        quota=q,
+        bookmaker=book,
+        quota_tool=_float((kpi_row(fx, market_key) or {}).get("quota_book"), "Quota del tool"),
+        quota_tool_at=odds_read_at(fx),
+        tool_json=tool_snapshot(fx, market_key, None),
+        outcome=ENTRY_PENDING,
+        rule_check_json={"late": True, "warnings": []},
+        is_exception=False,
+        exception_reason=None,
+        answers_json={},
+        risk_note=None,
+        tech_json={"late": late, "rules_checked": []},
+        closing_status="nd",
+        closing_note=LATE_NOTE,
+    )
+    db.add(entry)
+    db.flush()
+    db.add(
+        AnalystEntryPhoto(
+            entry_id=entry.id,
+            user_id=who or analyst.id,
+            caption=f"Ricevuta · {why}"[:200],
+            mime="image/jpeg",
+            width=width,
+            height=height,
+            size=len(data),
+            data=data,
+            after_kickoff=True,
+        )
+    )
+    db.add(AnalystEntryChange(entry_id=entry.id, user_id=who, field="late", old_value=None, new_value=f"registrata a posteriori: {why}", after_kickoff=True))
+    added = False
+    if str(progression or "").strip() not in ("", "0", "false", "no"):
+        from app.models.analyst_progression import PROG_CLOSED, AnalystProgression
+        from app.services.analyst import progression_db as pdb
+
+        prog = db.execute(
+            select(AnalystProgression).where(AnalystProgression.user_id == analyst.id, AnalystProgression.status != PROG_CLOSED)
+        ).scalars().first()
+        if prog is None:
+            db.rollback()
+            raise HTTPException(status_code=400, detail="L'analista non ha una progressione aperta: togli «Metti in progressione»")
+        chk = pdb.check_entry(db, prog, entry, now)
+        if not chk["ok"]:
+            failed = chk.get("blocked") or "; ".join(c["reason"] or c["label"] for c in chk["checks"] if not c["ok"])
+            db.rollback()
+            raise HTTPException(status_code=409, detail=f"Non entra in progressione: {failed}")
+        try:
+            pdb.add_entry(db, prog, entry, who, now)  # salva anche la giocata (commit)
+        except pdb.ProgressionError as exc:
+            db.rollback()
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+        added = True
+    db.commit()
+    db.refresh(entry)
+    return {"entry": entry_payload(entry), "progression": added}
 
 
 def _live_state_for_save(db: Session, fx: CecchinoTodayFixture, kickoff: datetime | None, now: datetime) -> dict[str, Any]:
