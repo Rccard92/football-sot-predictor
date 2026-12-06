@@ -126,6 +126,10 @@ class SportApiClient:
         """date: YYYY-MM-DD."""
         return self.get(sportapi_paths.scheduled_events_path(date))
 
+    def get_unique_tournament_events(self, unique_tournament_id: int, date: str) -> Any:
+        """Partite di un campionato (id SportAPI) in una data YYYY-MM-DD, orari UTC."""
+        return self.get(sportapi_paths.unique_tournament_scheduled_events_path(unique_tournament_id, date, 0))
+
     def get_event(self, event_id: int) -> Any:
         return self.get(sportapi_paths.event_path(event_id))
 

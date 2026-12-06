@@ -34,6 +34,11 @@ PAUSE_S = 0.25
 FINAL = ("FT", "AET", "PEN", "PST", "CANC", "ABD", "AWD", "WO")
 SOURCE_OFFICIAL = "ufficiale"
 SOURCE_PROBABLE = "probabile"
+# id SportAPI (uniqueTournament) dei 16 campionati: dal 06/12/2026 il calendario si chiede per campionato
+UNIQUE_TOURNAMENTS = {
+    "E0": 17, "E1": 18, "E2": 24, "E3": 25, "SP1": 8, "SP2": 54, "I1": 23, "I2": 53,
+    "D1": 35, "D2": 44, "F1": 34, "F2": 182, "N1": 37, "P1": 238, "T1": 52, "B1": 38,
+}
 
 
 def refresh_every(minutes_to_kickoff: float) -> timedelta:
@@ -175,7 +180,7 @@ def run(db: Session, *, now: datetime, client: Any | None = None, max_calls: int
     if not fixtures:
         return {**out, "calls": 0}
     maps = {m.fixture_id: m for m in db.scalars(select(CecchinoV4SportApiEvent).where(CecchinoV4SportApiEvent.fixture_id.in_([f.id for f in fixtures]))).all()}
-    events_by_day: dict[str, list[dict[str, Any]]] = {}
+    events_by_day: dict[str, list[dict[str, Any]] | None] = {}
 
     def spend() -> None:
         if client.calls >= max_calls:
@@ -191,24 +196,37 @@ def run(db: Session, *, now: datetime, client: Any | None = None, max_calls: int
             if heartbeat:
                 heartbeat(f"probabili {fx.home_team} - {fx.away_team}", (i + 1) / len(fixtures) * 100.0)
             m = maps.get(fx.id)
-            if m is None or (m.event_id is None and now - _aware(m.matched_at) >= REMATCH_AFTER):
+            # evento non trovato: si riprova dopo 3 ore; subito se il calendario era vuoto o in errore
+            retry = m is not None and m.event_id is None and (
+                now - _aware(m.matched_at) >= REMATCH_AFTER or not (m.match_json or {}).get("events")
+            )
+            if m is None or retry:
                 day = _aware(fx.kickoff_at).astimezone(timezone.utc).date().isoformat()
-                if day not in events_by_day:
+                ut = UNIQUE_TOURNAMENTS.get(fx.league_code)
+                if ut is None:
+                    continue
+                key = f"{ut}/{day}"
+                if key not in events_by_day:
                     spend()
                     try:
-                        events_by_day[day] = [e for e in extract_events_list(client.get_scheduled_events(day)) if is_football_event(e)]
+                        events_by_day[key] = [e for e in extract_events_list(client.get_unique_tournament_events(ut, day)) if is_football_event(e)]
                     except SportApiError as exc:
-                        logger.warning("calendario SportAPI %s: %s", day, exc)
-                        events_by_day[day] = []
-                        out["errors"] += 1
-                hit = match_event(fx, events_by_day[day])
+                        if "404" in str(exc):  # SportAPI risponde 404 quando il campionato quel giorno non ha partite
+                            events_by_day[key] = []
+                        else:
+                            logger.warning("calendario SportAPI %s: %s", key, exc)
+                            events_by_day[key] = None
+                            out["errors"] += 1
+                if events_by_day[key] is None:  # chiamata fallita: non si segna nulla, si riprova al prossimo giro
+                    continue
+                hit = match_event(fx, events_by_day[key])
                 if m is None:
                     m = CecchinoV4SportApiEvent(fixture_id=fx.id, matched_at=now)
                     db.add(m)
                     maps[fx.id] = m
                 m.matched_at = now
                 m.event_id = hit[0] if hit else None
-                m.match_json = hit[1] if hit else {"searched_day": day, "events": len(events_by_day[day])}
+                m.match_json = hit[1] if hit else {"searched": key, "events": len(events_by_day[key])}
                 out["matched_new" if hit else "not_found"] += 1
                 db.commit()
             if m.event_id is None:

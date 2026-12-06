@@ -32,3 +32,11 @@ def odds_providers_path(country: str = "IT", channel: str = "app") -> str:
 def odds_provider_slug_path(slug: str) -> str:
     """Dettaglio singolo provider odds per slug."""
     return f"api/v1/odds/{slug.strip().lower()}"
+
+
+def unique_tournament_scheduled_events_path(unique_tournament_id: int, date_yyyy_mm_dd: str, timezone_offset: int = 0) -> str:
+    """Partite di un campionato in una data (06/12/2026: il calendario di tutto il calcio per data non esiste piu').
+
+    RapidAPI: GET /api/v1/unique-tournament/{id}/scheduled-events/{date}/{timezoneOffset}
+    """
+    return f"api/v1/unique-tournament/{int(unique_tournament_id)}/scheduled-events/{date_yyyy_mm_dd}/{int(timezone_offset)}"
