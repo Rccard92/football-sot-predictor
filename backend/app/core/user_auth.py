@@ -184,6 +184,32 @@ def resolve_user_session(db: Session, token: str) -> tuple[AppUser, AppUserSessi
     return user, session
 
 
+def ended_session_reason(db: Session, token: str) -> str | None:
+    """Perche' la sessione di questo cookie non vale piu' (per spiegarlo nella pagina di login), oppure None.
+
+    Motivi: limite_dispositivi, password, revoca, scaduta, disattivato. Il logout volontario cancella il cookie,
+    quindi qui non arriva; se arriva comunque si tace.
+    """
+    if not token:
+        return None
+    row = db.execute(
+        select(AppUserSession, AppUser)
+        .join(AppUser, AppUser.id == AppUserSession.user_id)
+        .where(AppUserSession.token_hash == _token_hash(token))
+    ).first()
+    if row is None:
+        return None
+    session, user = row
+    if not user.is_active:
+        return "disattivato"
+    if session.revoked_at is not None:
+        reason = session.revoke_reason or "revoca"
+        return None if reason == "logout" else reason
+    if _aware(session.expires_at) <= _now():
+        return "scaduta"
+    return None
+
+
 def _cross_site(settings: Settings) -> bool:
     return settings.app_env != "development"
 
@@ -357,9 +383,18 @@ def login_lockout_remaining(*keys: str) -> int:
 def register_failed_login(*keys: str) -> None:
     import time
 
+    now = time.time()
     for k in keys:
-        attempts, _ = _failed.get(k, (0, 0.0))
-        _failed[k] = (attempts + 1, time.time() + LOGIN_LOCKOUT_SECONDS)
+        attempts, until = _failed.get(k, (0, 0.0))
+        if until <= now:
+            attempts = 0  # finestra scaduta: si riparte da zero (prima un solo errore dopo il blocco ribloccava)
+        _failed[k] = (attempts + 1, now + LOGIN_LOCKOUT_SECONDS)
+
+
+def failed_logins_left(key: str) -> int:
+    """Tentativi sbagliati ancora possibili prima del blocco, per questa chiave (es. l'email)."""
+    attempts, _ = _failed.get(key, (0, 0.0))
+    return max(0, MAX_FAILED_LOGINS - attempts)
 
 
 def reset_failed_logins(*keys: str) -> None:

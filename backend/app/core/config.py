@@ -75,7 +75,8 @@ class Settings(BaseSettings):
     # email dell'accesso di emergenza (con ADMIN_PASSWORD); vuota = si usa la parola "admin"
     emergency_admin_email: str = ""
     user_session_days: int = 30
-    user_max_devices: int = 2
+    # 06/12/2026: da 2 a 3 (telefono + tablet + PC); con 2 il terzo accesso scollegava in silenzio un altro dispositivo
+    user_max_devices: int = 3
 
     prematch_refresh_minutes_before: int = 30
     prematch_refresh_window_minutes: int = 10

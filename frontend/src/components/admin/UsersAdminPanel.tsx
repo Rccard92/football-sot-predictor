@@ -38,7 +38,8 @@ function fmt(ts: string | null | undefined): string {
 
 function device(ua: string | null): string {
   if (!ua) return 'dispositivo sconosciuto'
-  const os = /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : 'altro'
+  // Safari su iPad si presenta come "Macintosh": senza altri indizi non si distingue da un Mac
+  const os = /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac o iPad' : 'altro'
   const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Firefox\//.test(ua) ? 'Firefox' : 'browser'
   return `${browser} · ${os}`
 }
@@ -50,7 +51,9 @@ const REASONS: Record<string, string> = {
   utente_sconosciuto: 'email sconosciuta',
   disattivato: 'account disattivato',
   logout: 'uscito',
-  limite_dispositivi: 'scollegato: limite di 2 dispositivi',
+  limite_dispositivi: 'scollegato: limite dispositivi raggiunto',
+  bloccato: 'bloccato: troppi tentativi',
+  scaduta: 'sessione scaduta',
   revoca: 'scollegato dall’amministratore',
   password: 'scollegato: password cambiata',
 }
@@ -476,7 +479,7 @@ export function UsersAdminPanel() {
                       {u.phone ? ` · ${u.phone}` : ''}
                     </p>
                     <p className="text-[13px] text-slate-500">
-                      Ultimo accesso {fmt(u.last_login_at)} · dispositivi collegati {u.active_devices ?? 0}/2
+                      Ultimo accesso {fmt(u.last_login_at)} · dispositivi collegati {u.active_devices ?? 0}/{u.max_devices ?? 3}
                     </p>
                     <p className="text-[13px] text-slate-500">{tabsText}</p>
                     {u.has_api_key ? (

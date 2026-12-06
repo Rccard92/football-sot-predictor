@@ -57,6 +57,7 @@ export type AppUser = {
   password_changed_at: string | null
   created_at: string | null
   active_devices?: number
+  max_devices?: number
   last_seen_at?: string | null
   /** Chiave API personale (dal 30/10/2026): solo lettura, per programmi e assistenti (anche via MCP). */
   has_api_key?: boolean
@@ -73,6 +74,9 @@ export type AuthMe = {
   allowed_tabs?: string[]
   must_change_password?: boolean
   user?: AppUser | null
+  /** Perche' la sessione di questo dispositivo non vale piu' (dal 06/12/2026), solo senza accesso. */
+  session_ended?: 'limite_dispositivi' | 'password' | 'revoca' | 'scaduta' | 'disattivato' | string
+  max_devices?: number
 }
 
 export type TabInfo = { key: string; label: string; path: string; group: string }
