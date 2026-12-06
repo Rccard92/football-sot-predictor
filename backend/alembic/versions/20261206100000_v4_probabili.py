@@ -25,7 +25,10 @@ depends_on: Union[str, Sequence[str], None] = None
 EVENTS = "cecchino_v4_sportapi_events"
 LINEUPS = "cecchino_v4_probable_lineups"
 JSON = sa.JSON().with_variant(postgresql.JSONB(), "postgresql")
-FK = sa.ForeignKey("cecchino_v4_fixtures.id", ondelete="CASCADE")
+
+
+def _fk() -> sa.ForeignKey:
+    return sa.ForeignKey("cecchino_v4_fixtures.id", ondelete="CASCADE")
 
 
 def upgrade() -> None:
@@ -34,7 +37,7 @@ def upgrade() -> None:
         op.create_table(
             EVENTS,
             sa.Column("id", sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column("fixture_id", sa.BigInteger(), FK, nullable=False),
+            sa.Column("fixture_id", sa.BigInteger(), _fk(), nullable=False),
             sa.Column("event_id", sa.BigInteger(), nullable=True),
             sa.Column("matched_at", sa.DateTime(timezone=True), nullable=False),
             sa.Column("match_json", JSON, nullable=True),
@@ -44,7 +47,7 @@ def upgrade() -> None:
         op.create_table(
             LINEUPS,
             sa.Column("id", sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column("fixture_id", sa.BigInteger(), FK, nullable=False),
+            sa.Column("fixture_id", sa.BigInteger(), _fk(), nullable=False),
             sa.Column("event_id", sa.BigInteger(), nullable=False),
             sa.Column("confirmed", sa.Boolean(), nullable=False),
             sa.Column("taken_at", sa.DateTime(timezone=True), nullable=False),
