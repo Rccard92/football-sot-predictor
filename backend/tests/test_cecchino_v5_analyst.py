@@ -296,6 +296,7 @@ def test_rotation_needs_enough_games_and_a_known_player():
     assert x.rotation_starts(7, games) == (2, 5)
     assert x.rotation_starts(99, games) is None
     assert x.rotation_starts(7, games[:2]) is None
+    assert x._times(1) == "1 volta" and x._times(0) == "0 volte"
 
 
 def play_ns(pid: int, market: str, key: str, status: str = "consiglio", p: float = 0.72, **legs) -> SimpleNamespace:

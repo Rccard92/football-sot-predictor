@@ -63,6 +63,10 @@ def _names(items: list[str], limit: int = 3) -> str:
     return ", ".join(items[:limit]) + (f" e altri {len(items) - limit}" if len(items) > limit else "")
 
 
+def _times(n: int) -> str:
+    return f"{n} volta" if n == 1 else f"{n} volte"
+
+
 def absence_reason(side: str, missing: list[dict[str, Any]], games: list[Game]) -> str | None:
     """Assenti che pesano sui tiri recenti della squadra o titolari abituali fuori."""
     ids = {int(m["id"]): str(m.get("name") or m["id"]) for m in missing or [] if m.get("id") is not None}
@@ -148,13 +152,13 @@ def fixture_reasons(f: Any, plays: list[Any], ctx: Context) -> list[dict[str, st
         name = legs.get("pick_label") or p.label
         hit = form_hit(p.market_key, home_recent, away_recent)
         if hit is not None and hit[1] >= FORM_MIN_VALUES and hit[0] / hit[1] <= FORM_MAX_HIT:
-            out.append({"key": E_FORM, "text": f"{name}: uscita {hit[0]} volte su {hit[1]} nelle ultime partite, stima {p.probability * 100:.0f}%"})
+            out.append({"key": E_FORM, "text": f"{name}: uscita {_times(hit[0])} su {hit[1]} nelle ultime partite, stima {p.probability * 100:.0f}%"})
         if legs.get("player_api_id") is not None:
             pid = int(legs["player_api_id"])
             for _, _, team_id, _ in sides:
                 starts = rotation_starts(pid, ctx.games.get(int(team_id)) or [])
                 if starts is not None and starts[0] <= ROTATION_MAX_STARTS:
-                    out.append({"key": E_ROTATION, "text": f"{name}: titolare {starts[0]} volte nelle ultime {starts[1]} della squadra"})
+                    out.append({"key": E_ROTATION, "text": f"{name}: titolare {_times(starts[0])} nelle ultime {starts[1]} della squadra"})
     return out
 
 
