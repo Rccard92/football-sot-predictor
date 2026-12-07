@@ -124,3 +124,27 @@ Angoli e cartellini si mostrano solo da promossi.
   Con 50 esiti con bollino e 50 senza, se quelli con bollino vincono più di 5 punti meno, non si mostrano più.
 - La card mostra per ogni mercato lo stato (in prova n/300, promosso, bocciato), gli esiti, la percentuale vinta
   contro la stima, il profitto e la quota media.
+
+## Aggiornamento del 08/12/2026: V5.3 dal vivo su tre mercati di squadra (versione v5_live_v4_20261208)
+
+L'esame V5.3 (docs/v5/esami/V53_RISULTATO.md, eseguito una volta sola il 07/12/2026) lo passano tiri in porta, angoli e
+cartellini. I tiri no. Dopo il sì dell'utente:
+
+- **Cosa cambia**: l'attesa dei **mercati di squadra** di tiri in porta, angoli e cartellini (linee giocabili, linee
+  probabili, scheda per mercato, verdetto e combo delle giocabili) viene dal modello V5.3
+  (`app/services/cecchino_v5/v53_live.py`, `playable.team_breakdown`):
+  - tiri in porta: scalino di serie a peso pieno + forza mescolata a metà con quella dei tiri;
+  - angoli: scalino di serie a metà peso + forza mescolata a metà con quella dei tiri;
+  - cartellini: arbitro storico per paese (anche dalle partite V4, peso 0,75, restringimento 10) + forza mescolata per
+    un quarto con quella dei falli; nessuno scalino.
+  Scalini, dispersioni e fasce di taratura sono quelli dell'esame (`V53_STEPS`, `V53_R`, `V53_CALIBRATION`).
+- **Cosa non cambia**: i tiri di squadra (fase 2), i motori dei giocatori (tiri, tiri in porta, falli, parate: leggono
+  ancora `playable.breakdown`), gli specialisti statistici in osservazione, la combo V1, Valore e le piste dei
+  campionati. Niente fuori dalla V5: Diario analisi e Progressioni non usano questo codice.
+- **Due storici**: quello di oggi (dal 2023) resta com'è; il modello V5.3 gira su un secondo storico, lo stesso
+  dell'esame (dal 2021/22, con arbitri V4 e falli). Se il modello V5.3 non si carica, i tre mercati tornano al modello
+  della fase 2 (attesa e taratura coerenti) e l'errore compare nel rapporto della lista.
+- **Prova della scheda**: per tiri in porta di squadra, angoli e cartellini riparte da zero; contano solo le giocate
+  dal 08/12/2026 (`CONS_RESTART`). Angoli e cartellini restano esclusi finché non sono promossi.
+- Ogni giocabile, linea probabile e consiglio della scheda porta nel sigillo il modello che l'ha prodotta
+  (`model`: `v5.3` oppure `fase2`). La percentuale «vinta nell'esame» della fase 2 non si mostra più per i tre mercati.

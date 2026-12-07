@@ -150,6 +150,9 @@ class History:
     goals_index: StatIndex
     # forza dinamica per statistica (V5 fase 2): se presente sostituisce la media delle ultime 30 partite
     dynamic: dict[str, Any] = field(default_factory=dict)
+    # modello V5.3 dal vivo (v53_live.attach): attese dei mercati di squadra di tiri in porta, angoli, cartellini
+    v53: Any = None
+    v53_error: str | None = None
 
 
 def _f(v: Any) -> float | None:

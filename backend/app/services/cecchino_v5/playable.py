@@ -25,11 +25,15 @@ from app.services.cecchino_v5.constants import (
     PROB_MIN_EDGE,
     PROB_STATS,
     STAT_SPECIALISTS,
+    V53_CALIBRATION,
+    V53_R,
     VALID_LINES,
     StatSpecialist,
 )
 from app.services.cecchino_v5.dynamic import nb_cdf
 from app.services.cecchino_v5.model import History, _referee_factor, expected_counts, season_of
+from app.services.cecchino_v5.v53_live import MODEL_FASE2, MODEL_V53, uses_v53
+from app.services.cecchino_v5.v53_live import parts as v53_parts
 
 SIDES = ("total", "home", "away")
 
@@ -50,9 +54,15 @@ def playable_spec(stat: str) -> StatSpecialist:
     return replace(base, gamma=0.0, r_team=r_team, r_total=r_total)
 
 
-def calibrate(stat: str, side: str, p: float) -> float:
+def _on_v53(stat: str, model: str) -> bool:
+    return model == MODEL_V53 and stat in V53_R
+
+
+def calibrate(stat: str, side: str, p: float, model: str = MODEL_FASE2) -> float:
+    """Probabilita' tarata con le fasce del modello che ha prodotto l'attesa (fase 2 oppure V5.3)."""
     b = min(19, max(0, int(p / 0.05)))
-    n, w = PLAYABLE_CALIBRATION.get(stat, {}).get(side, {}).get(b, (0, 0))
+    table = V53_CALIBRATION if _on_v53(stat, model) else PLAYABLE_CALIBRATION
+    n, w = table.get(stat, {}).get(side, {}).get(b, (0, 0))
     return (w + PLAYABLE_SMOOTH * (0.05 * b + 0.025)) / (n + PLAYABLE_SMOOTH)
 
 
@@ -73,6 +83,7 @@ class Breakdown:
     referee_factor: float | None
     home: float
     away: float
+    model: str = MODEL_FASE2  # quale modello ha prodotto l'attesa: decide dispersione e taratura delle linee
 
     @property
     def total(self) -> float:
@@ -82,6 +93,7 @@ class Breakdown:
         r = lambda x: round(x, 3)  # noqa: E731
         return {
             "stat": self.stat,
+            "model": self.model,
             "league": {"home": r(self.league_home), "away": r(self.league_away), "matches": self.league_matches},
             "home_team": {"attack": r(self.att_home), "defence": r(self.def_home), "matches": self.n_home},
             "away_team": {"attack": r(self.att_away), "defence": r(self.def_away), "matches": self.n_away},
@@ -108,16 +120,36 @@ def breakdown(hist: History, stat: str, *, division: str, day: date, home: str, 
     return Breakdown(stat, mh, ma, n, att_h, def_h, n_h, att_a, def_a, n_a, ref, e.home, e.away)
 
 
-def line_table(stat: str, side: str, mean: float, lines: list[float]) -> dict[tuple[float, str], tuple[float, float]]:
-    """(linea, verso) -> (probabilita' del modello, probabilita' tarata)."""
-    spec = playable_spec(stat)
-    r = spec.r_total if side == "total" else spec.r_team
+def team_breakdown(hist: History, stat: str, *, division: str, day: date, home: str, away: str, referee: str | None) -> Breakdown | None:
+    """Attesa per i mercati di squadra: V5.3 per tiri in porta, angoli e cartellini (docs/v5/esami/V53_RISULTATO.md),
+    fase 2 per i tiri e quando il modello V5.3 non e' agganciato allo storico. I motori dei giocatori usano `breakdown`."""
+    if not uses_v53(hist, stat):
+        return breakdown(hist, stat, division=division, day=day, home=home, away=away, referee=referee)
+    p = v53_parts(hist, stat, division=division, day=day, home=home, away=away, referee=referee)
+    if p is None:
+        return None
+    return Breakdown(
+        stat, p.league_home, p.league_away, p.league_matches, p.att_home, p.def_home, p.n_home, p.att_away, p.def_away,
+        p.n_away, p.referee_factor, p.home, p.away, MODEL_V53,
+    )
+
+
+def line_table(
+    stat: str, side: str, mean: float, lines: list[float], model: str = MODEL_FASE2
+) -> dict[tuple[float, str], tuple[float, float]]:
+    """(linea, verso) -> (probabilita' del modello, probabilita' tarata), con dispersione e fasce del modello dato."""
+    if _on_v53(stat, model):
+        r_team, r_total = V53_R[stat]
+    else:
+        spec = playable_spec(stat)
+        r_team, r_total = spec.r_team, spec.r_total
+    r = r_total if side == "total" else r_team
     cdf = nb_cdf(mean, r, int(max(lines)))
     out: dict[tuple[float, str], tuple[float, float]] = {}
     for line in lines:
         p_over = max(0.0, min(1.0, 1.0 - cdf[int(line)]))
         for direction, p in (("over", p_over), ("under", 1.0 - p_over)):
-            out[(line, direction)] = (p, calibrate(stat, side, p))
+            out[(line, direction)] = (p, calibrate(stat, side, p, model))
     return out
 
 
@@ -134,6 +166,7 @@ class Pick:
     quota: float
     bookmaker_id: int
     taken_at: datetime | None
+    model: str = MODEL_FASE2
 
     @property
     def valore(self) -> bool:
@@ -177,7 +210,7 @@ def picks_for_fixture(hist: History, fixture: Any, books: dict[int, tuple[dict[s
         return []
     out: list[Pick] = []
     for stat in PLAYABLE_STATS:
-        b = breakdown(
+        b = team_breakdown(
             hist, stat, division=fixture.league_code, day=fixture.match_date, home=fixture.home_team_history,
             away=fixture.away_team_history, referee=fixture.referee,
         )
@@ -188,14 +221,14 @@ def picks_for_fixture(hist: History, fixture: Any, books: dict[int, tuple[dict[s
             if not lines:
                 continue
             offers: list[Pick] = []
-            for (line, direction), (p, p_cal) in line_table(stat, side, mean, lines).items():
+            for (line, direction), (p, p_cal) in line_table(stat, side, mean, lines, b.model).items():
                 if p_cal < PLAYABLE_THRESHOLD:
                     continue
                 key = f"STAT:{stat}:{side}:{direction}:{line:.1f}"
                 q = _quote(books, key)
                 if q is None or q[0] < PLAYABLE_MIN_QUOTA:
                     continue
-                offers.append(Pick(stat, side, key, line, direction, round(mean, 3), round(p, 4), round(p_cal, 4), q[0], q[1], q[2]))
+                offers.append(Pick(stat, side, key, line, direction, round(mean, 3), round(p, 4), round(p_cal, 4), q[0], q[1], q[2], b.model))
             if offers:
                 out.append(max(offers, key=lambda o: (o.quota, o.p_cal)))
     return out
@@ -213,19 +246,20 @@ class ProbLine:
     expected: float
     p_model: float
     p_cal: float
+    model: str = MODEL_FASE2
 
     @property
     def min_quota(self) -> float:
         return round(PROB_MIN_EDGE / self.p_cal, 2)
 
 
-def best_line(stat: str, side: str, mean: float) -> tuple[str, float, float, float] | None:
+def best_line(stat: str, side: str, mean: float, model: str = MODEL_FASE2) -> tuple[str, float, float, float] | None:
     """(verso, linea, p modello, p tarata): la linea piu' esigente con probabilita' tarata >= 70%, regola della diagnosi."""
     lo, hi = VALID_LINES[(stat, side)]
     lines = [x + 0.5 for x in range(int(lo), int(hi) + 1) if lo <= x + 0.5 <= hi]
     if not lines:
         return None
-    table = line_table(stat, side, mean, lines)
+    table = line_table(stat, side, mean, lines, model)
     cands = []
     overs = [(ln, p, pc) for (ln, d), (p, pc) in table.items() if d == "over" and pc >= PLAYABLE_THRESHOLD]
     unders = [(ln, p, pc) for (ln, d), (p, pc) in table.items() if d == "under" and pc >= PLAYABLE_THRESHOLD]
@@ -246,20 +280,20 @@ def probable_lines(hist: History, fixture: Any, books: dict[int, tuple[dict[str,
         return []
     out: list[ProbLine] = []
     for stat in PROB_STATS:
-        b = breakdown(
+        b = team_breakdown(
             hist, stat, division=fixture.league_code, day=fixture.match_date, home=fixture.home_team_history,
             away=fixture.away_team_history, referee=fixture.referee,
         )
         if b is None:
             continue
         for side, mean in (("total", b.total), ("home", b.home), ("away", b.away)):
-            best = best_line(stat, side, mean)
+            best = best_line(stat, side, mean, b.model)
             if best is None:
                 continue
             direction, line, p, p_cal = best
             key = f"STAT:{stat}:{side}:{direction}:{line:.1f}"
             if books and _quote(books, key) is not None:
                 continue
-            out.append(ProbLine(stat, side, key, line, direction, round(mean, 3), round(p, 4), round(p_cal, 4)))
+            out.append(ProbLine(stat, side, key, line, direction, round(mean, 3), round(p, 4), round(p_cal, 4), b.model))
     out.sort(key=lambda x: x.p_cal, reverse=True)
     return out

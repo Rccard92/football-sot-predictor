@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from datetime import date
 
-VERSION = "v5_live_v3_20261205"
+VERSION = "v5_live_v4_20261208"
 
 STATUS_ADVISED = "consigliata"
 STATUS_OBSERVATION = "osservazione"
@@ -346,3 +346,66 @@ CONS_PRIOR_OFF = frozenset({"angoli", "cartellini"})
 STATUS_CONS_SHOWN = "consiglio"
 STATUS_CONS_HIDDEN = "nascosta"  # sigillata per misurare il mercato, non mostrata come consiglio
 SPECIALIST_LABELS.update({f"{CONS_PREFIX}{k}": f"Scheda V5: {label.lower()}" for k, label, _, _ in CONS_MARKETS})
+
+
+# --- V5.3 dal vivo (docs/v5/esami/V53_RISULTATO.md, numeri da V53_RISULTATO.json) -------------------------------------
+# Dal 08/12/2026 i mercati di squadra di tiri in porta, angoli e cartellini (giocabili, linee probabili, scheda) usano
+# l'attesa V5.3: arbitro storico anche dalle partite V4, scalino di serie, appoggio a tiri e falli. I tiri non hanno
+# passato l'esame e restano sulla fase 2. Motori dei giocatori, specialisti in osservazione e combo V1 non cambiano.
+V53_FROM = date(2026, 12, 8)
+V53_SINCE = date(2021, 7, 1)  # stesso storico dell'esame
+# statistica -> (scalino, peso dell'appoggio, peso dell'arbitro o None = non usato, restringimento dell'arbitro)
+V53_LIVE: dict[str, tuple[str, float, float | None, float]] = {
+    "sot": ("pieno", 0.5, None, 10.0),
+    "corners": ("meta", 0.5, None, 10.0),
+    "cards": ("nessuno", 0.25, 0.75, 10.0),
+}
+# scalini stimati sulle entrate 2022/23-2024/25: statistica -> tipo -> (attacco, difesa)
+V53_STEPS: dict[str, dict[str, tuple[float, float]]] = {
+    "shots": {"promossa": (0.8164, 1.2403), "retrocessa": (1.1526, 0.8581), "nuova": (0.9264, 1.0916)},
+    "sot": {"promossa": (0.7524, 1.3224), "retrocessa": (1.2066, 0.8404), "nuova": (0.9218, 1.1136)},
+    "corners": {"promossa": (0.8467, 1.2115), "retrocessa": (1.1721, 0.902), "nuova": (0.9324, 1.0544)},
+}
+V53_R: dict[str, tuple[float, float]] = {  # dispersione (squadra, totale) della variante scelta
+    "sot": (36.4, 99.0),
+    "corners": (12.41, 73.33),
+    "cards": (26.18, 17.49),
+}
+# Taratura V5.3 (fasce di 5 punti, stagioni 2023/24-2024/25): fascia -> (linee, vinte).
+V53_CALIBRATION: dict[str, dict[str, dict[int, tuple[int, int]]]] = {
+    "sot": {
+        "total": _bins(
+            ((16036, 527), (19077, 1436), (15520, 1945), (12579, 2204), (10992, 2452), (9687, 2646), (9096, 2992), (8673, 3237), (8393, 3520), (8164, 3903), (8164, 4261), (8393, 4873), (8673, 5436), (9096, 6104), (9687, 7041), (10992, 8540), (12579, 10375), (15520, 13575), (19077, 17641), (16036, 15509)),
+        ),
+        "home": _bins(
+            ((10889, 293), (14023, 980), (10971, 1297), (9125, 1594), (7960, 1707), (7425, 1996), (6744, 2159), (6412, 2404), (6249, 2609), (6178, 2908), (6178, 3270), (6249, 3640), (6412, 4008), (6744, 4585), (7425, 5429), (7960, 6253), (9125, 7531), (10971, 9674), (14023, 13043), (10889, 10596)),
+        ),
+        "away": _bins(
+            ((17255, 429), (12840, 949), (10472, 1339), (8608, 1495), (7198, 1594), (6570, 1802), (6146, 2011), (5754, 2159), (5570, 2345), (5563, 2617), (5563, 2946), (5570, 3225), (5754, 3595), (6146, 4135), (6570, 4768), (7198, 5604), (8608, 7113), (10472, 9133), (12840, 11891), (17255, 16826)),
+        ),
+    },
+    "corners": {
+        "total": _bins(
+            ((134, 2), (3863, 366), (9906, 1345), (12044, 2173), (11727, 2682), (10639, 2959), (10029, 3264), (9470, 3589), (9163, 3843), (9001, 4403), (9001, 4598), (9163, 5320), (9470, 5881), (10029, 6765), (10639, 7680), (11727, 9045), (12044, 9871), (9906, 8561), (3863, 3497), (134, 132)),
+        ),
+        "home": _bins(
+            ((8021, 314), (15116, 1148), (12913, 1678), (11245, 1945), (9670, 2235), (8832, 2405), (8184, 2716), (7890, 2962), (7333, 3121), (7519, 3591), (7519, 3928), (7333, 4212), (7890, 4928), (8184, 5468), (8832, 6427), (9670, 7435), (11245, 9300), (12913, 11235), (15116, 13968), (8021, 7707)),
+        ),
+        "away": _bins(
+            ((13578, 370), (16831, 1208), (12671, 1572), (9982, 1749), (8647, 1957), (7827, 2143), (7312, 2326), (6685, 2503), (6735, 2881), (6455, 3019), (6455, 3436), (6735, 3854), (6685, 4182), (7312, 4986), (7827, 5684), (8647, 6690), (9982, 8233), (12671, 11099), (16831, 15623), (13578, 13208)),
+        ),
+    },
+    "cards": {
+        "total": _bins(
+            ((8056, 324), (13945, 1013), (12015, 1499), (9495, 1592), (8338, 1808), (7707, 2052), (6952, 2172), (6668, 2458), (6433, 2723), (6367, 3037), (6367, 3330), (6433, 3710), (6668, 4210), (6952, 4780), (7707, 5655), (8338, 6530), (9495, 7903), (12015, 10516), (13945, 12932), (8056, 7732)),
+        ),
+        "home": _bins(
+            ((3781, 151), (8383, 663), (9038, 1068), (6600, 1119), (4728, 1010), (4298, 1146), (4358, 1440), (4366, 1618), (4204, 1775), (3979, 1908), (3979, 2071), (4204, 2429), (4366, 2748), (4358, 2918), (4298, 3152), (4728, 3718), (6600, 5481), (9038, 7970), (8383, 7720), (3781, 3630)),
+        ),
+        "away": _bins(
+            ((1757, 69), (8966, 655), (8566, 967), (5981, 983), (5007, 1092), (5067, 1315), (5111, 1532), (4831, 1809), (4392, 1819), (4057, 1905), (4057, 2152), (4392, 2573), (4831, 3022), (5111, 3579), (5067, 3752), (5007, 3915), (5981, 4998), (8566, 7599), (8966, 8311), (1757, 1688)),
+        ),
+    },
+}
+# La prova della scheda di questi mercati riparte da zero dal giorno della V5.3 (preregistrazione, "Cosa succede dopo").
+CONS_RESTART: dict[str, date] = {"porta_squadra": V53_FROM, "angoli": V53_FROM, "cartellini": V53_FROM}

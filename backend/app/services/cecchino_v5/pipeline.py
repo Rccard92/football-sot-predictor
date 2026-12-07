@@ -33,8 +33,6 @@ from app.services.cecchino_v5.constants import (
     COMBO_KEY,
     COMBO_KEYS,
     CONS_MARKETS,
-    HISTORY_DYNAMIC,
-    HISTORY_WITH_V4,
     LEAGUE_LEADS,
     LEAGUE_LEADS_FROM,
     MIN_EDGE,
@@ -61,7 +59,8 @@ from app.services.cecchino_v5.constants import (
     VERSION,
     StatSpecialist,
 )
-from app.services.cecchino_v5.model import History, expected_counts, load_history, nb_prob_over
+from app.services.cecchino_v5.model import History, expected_counts, nb_prob_over
+from app.services.cecchino_v5.v53_live import load_live_history
 from app.services.cecchino_v5.players_live import parse_player_key, settle_player
 
 logger = logging.getLogger(__name__)
@@ -351,7 +350,9 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
         report.created[specialist] = n
 
     try:
-        hist = history or load_history(db, with_v4=HISTORY_WITH_V4, dynamic=HISTORY_DYNAMIC)
+        hist = history or load_live_history(db)
+        if getattr(hist, "v53_error", None):
+            report.errors.append(f"V5.3 non caricata, tiri in porta, angoli e cartellini sul modello di prima: {hist.v53_error}"[:300])
     except Exception as exc:  # noqa: BLE001 - senza storico restano solo le giocate Valore
         logger.exception("storico V5 non caricato")
         report.errors.append(f"storico: {exc.__class__.__name__}: {exc}"[:300])
@@ -427,7 +428,7 @@ def _place_playable(db: Session, fixtures, odds, hist: History, taken, report: V
             if (key, f.id) in taken:
                 continue
             c = Candidate(f, p.market_key, p.expected, p.p_cal, p.p_cal, p.quota, p.bookmaker_id, p.taken_at)
-            legs = {"kind": "giocabile", "p_model": p.p_model, "valore": p.valore, "side": p.side, "line": p.line, "direction": p.direction}
+            legs = {"kind": "giocabile", "p_model": p.p_model, "valore": p.valore, "side": p.side, "line": p.line, "direction": p.direction, "model": p.model}
             _insert(db, key, STATUS_PLAYABLE, c, now, legs)
             taken.add((key, f.id))
             report.created[key] = report.created.get(key, 0) + 1
@@ -454,7 +455,7 @@ def _place_probable(db: Session, fixtures, odds, hist: History, taken, report: V
         for x in lines:
             key = prob_key(x.stat, x.side)
             c = Candidate(f, x.market_key, x.expected, x.p_cal, x.p_cal, x.min_quota, -1, None)
-            legs = {"kind": "linea_probabile", "p_model": x.p_model, "side": x.side, "line": x.line, "direction": x.direction, "min_quota": x.min_quota}
+            legs = {"kind": "linea_probabile", "p_model": x.p_model, "side": x.side, "line": x.line, "direction": x.direction, "min_quota": x.min_quota, "model": x.model}
             _insert(db, key, STATUS_OBSERVATION, c, now, legs)
             taken.add((key, f.id))
             report.created[key] = report.created.get(key, 0) + 1
