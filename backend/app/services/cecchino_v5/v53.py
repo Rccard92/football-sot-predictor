@@ -274,11 +274,37 @@ class Config:
         return {"step": self.step, "theta": self.theta, "ref_delta": self.ref_delta, "ref_shrink": self.ref_shrink}
 
 
-class V53Model:
-    """Attese V5.3 su uno storico gia' caricato (con gli arbitri V4 e i falli)."""
+@dataclass(frozen=True)
+class Parts:
+    """Da dove viene un'attesa V5.3: medie del campionato, forze usate (gia' mescolate con l'appoggio), arbitro."""
 
-    def __init__(self, hist: History, live_cards_index: StatIndex | None = None, step_seasons: tuple[int, ...] | None = None) -> None:
+    league_home: float
+    league_away: float
+    league_matches: int
+    att_home: float
+    def_home: float
+    n_home: int
+    att_away: float
+    def_away: float
+    n_away: int
+    referee_factor: float | None
+    home: float
+    away: float
+
+
+class V53Model:
+    """Attese V5.3 su uno storico gia' caricato (con gli arbitri V4 e i falli).
+
+    Con fixed_steps (dal vivo) gli scalini sono quelli dell'esame invece di essere ristimati sullo storico.
+    """
+
+    def __init__(
+        self, hist: History, live_cards_index: StatIndex | None = None, step_seasons: tuple[int, ...] | None = None,
+        fixed_steps: dict[str, dict[str, Step]] | None = None,
+    ) -> None:
         self.hist = hist
+        self.fixed_steps = fixed_steps
+        self.frozen = False
         if FOULS not in hist.indexes:
             hist.indexes[FOULS] = _build_index(hist.matches, FOULS)
         self.entries = classify_entries(hist.matches)
@@ -294,6 +320,8 @@ class V53Model:
         return DynParams(*DYNAMIC_PARAMS["cards" if stat == FOULS else stat])
 
     def steps(self, stat: str) -> dict[str, Step]:
+        if self.fixed_steps is not None:
+            return self.fixed_steps.get(stat, {})
         if stat not in self._steps:
             self._steps[stat] = estimate_steps(
                 self.hist.matches, self.hist.indexes[stat], self.dyn(stat, STEP_NONE), stat, self.entries, self.step_seasons
@@ -303,12 +331,23 @@ class V53Model:
     def dyn(self, stat: str, step: str) -> Any:
         key = (stat, step)
         if key not in self._dyn:
+            if self.frozen:
+                raise KeyError(f"forza V5.3 non preparata: {key}")
             base, params = self.hist.indexes[stat], self.params(stat)
             if step == STEP_NONE:
                 self._dyn[key] = build_dynamic(self.hist.matches, base, stat, params)
             else:
                 self._dyn[key] = build_step_index(self.hist.matches, base, stat, params, self.entries, self.steps(stat), RETAIN[step])
         return self._dyn[key]
+
+    def freeze(self, configs: dict[str, Config]) -> None:
+        """Dal vivo: prepara le forze che servono alle configurazioni e lascia andare l'elenco delle partite."""
+        for stat, cfg in configs.items():
+            self.dyn(stat, cfg.step)
+            if cfg.theta > 0 and stat in AUX:
+                self.dyn(AUX[stat], cfg.step)
+        self.frozen = True
+        self.hist.matches = []
 
     def prune(self, keep: set[tuple[str, str]]) -> None:
         """Libera gli indici di forza che non servono piu' (ognuno pesa qualche megabyte)."""
@@ -320,6 +359,14 @@ class V53Model:
         referee: str | None = None, referee_live: str | None = None,
     ) -> tuple[float, float] | None:
         """(attesa casa, attesa ospite), None se il campionato ha troppe poche partite."""
+        p = self.parts(cfg, stat, division=division, day=day, home=home, away=away, referee=referee, referee_live=referee_live)
+        return None if p is None else (p.home, p.away)
+
+    def parts(
+        self, cfg: Config, stat: str, *, division: str, day: date, home: str, away: str,
+        referee: str | None = None, referee_live: str | None = None,
+    ) -> Parts | None:
+        """L'attesa con i suoi pezzi, None se il campionato ha troppe poche partite."""
         means = self.hist.indexes[stat].league_means(division, season_of(day), day)
         if means is None:
             return None
@@ -327,8 +374,8 @@ class V53Model:
         if n < LEAGUE_MIN_MATCHES or mh <= 0 or ma <= 0:
             return None
         own = self.dyn(stat, cfg.step)
-        att_h, def_h, _ = own.strength(home, day)
-        att_a, def_a, _ = own.strength(away, day)
+        att_h, def_h, n_h = own.strength(home, day)
+        att_a, def_a, n_a = own.strength(away, day)
         aux = AUX.get(stat)
         if cfg.theta > 0 and aux:
             other = self.dyn(aux, cfg.step)
@@ -338,10 +385,11 @@ class V53Model:
             att_h, def_h = att_h ** (1 - t) * x_att_h**t, def_h ** (1 - t) * x_def_h**t
             att_a, def_a = att_a ** (1 - t) * x_att_a**t, def_a ** (1 - t) * x_def_a**t
         lh, la = mh * att_h * def_a, ma * att_a * def_h
+        factor = None
         if stat == "cards":
             if cfg.ref_delta is None:
                 factor = _referee_factor(self.live_cards, referee_live, day) ** LIVE_REF_DELTA
             else:
                 factor = self.refs.factor(division, referee, day, cfg.ref_shrink) ** cfg.ref_delta
             lh, la = lh * factor, la * factor
-        return lh, la
+        return Parts(mh, ma, n, att_h, def_h, n_h, att_a, def_a, n_a, factor, lh, la)

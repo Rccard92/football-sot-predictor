@@ -45,6 +45,7 @@ from app.services.cecchino_v5.constants import (
     CONS_MIN_QUOTA,
     CONS_PREFIX,
     CONS_PRIOR_OFF,
+    CONS_RESTART,
     CONS_QUALITY_GAP,
     CONS_QUALITY_MIN,
     CONS_SHORT_HISTORY,
@@ -122,11 +123,11 @@ def team_candidates(hist: Any, f: Any, books: dict, stat: str) -> list[Cand] | N
     """Tutte le linee di squadra (totale, casa, ospite; over e under) con probabilita' tarata e quota se il book la da'.
     None se la V5 non puo' stimare la partita."""
     from app.services.cecchino_v4.selection.labels import market_label
-    from app.services.cecchino_v5.playable import _quote, breakdown, line_table
+    from app.services.cecchino_v5.playable import _quote, line_table, team_breakdown
 
     if not f.home_team_history or not f.away_team_history:
         return None
-    b = breakdown(
+    b = team_breakdown(
         hist, stat, division=f.league_code, day=f.match_date, home=f.home_team_history, away=f.away_team_history, referee=f.referee
     )
     if b is None:
@@ -138,7 +139,7 @@ def team_candidates(hist: Any, f: Any, books: dict, stat: str) -> list[Cand] | N
         lines = [x + 0.5 for x in range(int(lo), int(hi) + 1) if lo <= x + 0.5 <= hi]
         if not lines:
             continue
-        for (line, direction), (p_model, p_cal) in line_table(stat, side, mean, lines).items():
+        for (line, direction), (p_model, p_cal) in line_table(stat, side, mean, lines, b.model).items():
             key = f"STAT:{stat}:{side}:{direction}:{line:.1f}"
             q = _quote(books, key) if books else None
             out.append(
@@ -146,7 +147,7 @@ def team_candidates(hist: Any, f: Any, books: dict, stat: str) -> list[Cand] | N
                     key, market_label(key, f.home_team, f.away_team), round(p_cal, 4),
                     q[0] if q else None, q[1] if q else -1, q[2] if q else None, round(mean, 3),
                     {"side": side, "line": line, "direction": direction, "p_model": round(p_model, 4), "quality": quality,
-                     "history": [b.n_home, b.n_away]},
+                     "history": [b.n_home, b.n_away], "model": b.model},
                 )
             )
     return out
@@ -201,6 +202,13 @@ class Outcome:
     won: bool
     real: bool
     flagged: bool | None  # None = senza informazione (giocate della famiglia)
+
+
+def counts_for_trial(market_key: str, day: Any) -> bool:
+    """La giocata conta per la prova del suo mercato? Dopo un cambio di modello (CONS_RESTART) il mercato riparte da zero:
+    contano solo le giocate dal giorno della ripartenza."""
+    start = CONS_RESTART.get(market_of(market_key) or "")
+    return start is None or day is None or day >= start
 
 
 def outcomes_from_rows(rows: list[dict[str, Any]]) -> dict[str, list[Outcome]]:
@@ -316,7 +324,7 @@ def load_rows(db: Session) -> list[dict[str, Any]]:
         select(
             CecchinoV5Play.id, CecchinoV5Play.fixture_id, CecchinoV5Play.specialist, CecchinoV5Play.market_key,
             CecchinoV5Play.probability, CecchinoV5Play.quota, CecchinoV5Play.bookmaker_id, CecchinoV5Play.result,
-            CecchinoV5Play.legs_json,
+            CecchinoV5Play.legs_json, CecchinoV5Play.day,
         ).where(
             CecchinoV5Play.day >= CONS_GATE_FROM,
             CecchinoV5Play.result.in_(("vinta", "persa")),
@@ -325,7 +333,9 @@ def load_rows(db: Session) -> list[dict[str, Any]]:
     ).all()
     out = []
     cons_ids = []
-    for pid, fid, spec, key, p, q, bk, res, legs in rows:
+    for pid, fid, spec, key, p, q, bk, res, legs, day in rows:
+        if not counts_for_trial(key, day):
+            continue
         is_cons = spec.startswith(CONS_PREFIX)
         if is_cons:
             cons_ids.append(pid)
@@ -467,6 +477,7 @@ def scheda_block(
         "rules": {
             "min_p": CONS_MIN_P, "min_quota": CONS_MIN_QUOTA, "edge": CONS_EDGE, "gate_n": CONS_GATE_N, "early_n": CONS_EARLY_N,
             "gate_tol": CONS_GATE_TOL, "gate_from": CONS_GATE_FROM.isoformat(),
+            "restart": {m: d.isoformat() for m, d in CONS_RESTART.items()},
         },
     }
 

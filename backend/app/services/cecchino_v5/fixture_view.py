@@ -24,8 +24,6 @@ from app.services.cecchino_v4.selection.labels import market_label
 from app.services.cecchino_v5.constants import (
     COMBO_KEYS,
     CONS_PREFIX,
-    HISTORY_DYNAMIC,
-    HISTORY_WITH_V4,
     MIN_EDGE,
     PLAYABLE_EXAM_HIT,
     PLAYABLE_MIN_QUOTA,
@@ -46,7 +44,8 @@ from app.services.cecchino_v5.constants import (
     VERSION,
     StatSpecialist,
 )
-from app.services.cecchino_v5.model import History, expected_counts, load_history, nb_prob_over
+from app.services.cecchino_v5.model import History, expected_counts, nb_prob_over
+from app.services.cecchino_v5.v53_live import load_live_history, uses_v53
 from app.services.cecchino_v5.pipeline import (
     BOOKMAKER_NAMES,
     Candidate,
@@ -72,7 +71,7 @@ def cached_history(db: Session) -> History:
     with _history_lock:
         if _history is not None and time.time() - _history[0] < HISTORY_TTL_SECONDS:
             return _history[1]
-        hist = load_history(db, with_v4=HISTORY_WITH_V4, dynamic=HISTORY_DYNAMIC)
+        hist = load_live_history(db)
         _history = (time.time(), hist)
         return hist
 
@@ -310,20 +309,23 @@ def _dynamic_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str
     Per ogni mercato: le linee vicine all'attesa con probabilita' del modello, probabilita' tarata e quota del book,
     e la giocabile (linea piu' alta in quota con probabilita' tarata >= 70%), con il bollino valore se c'e'.
     """
-    from app.services.cecchino_v5.playable import _quote, breakdown, line_table, market_lines, picks_for_fixture
+    from app.services.cecchino_v5.playable import _quote, line_table, market_lines, picks_for_fixture, team_breakdown
 
-    base = {"threshold": PLAYABLE_THRESHOLD, "min_quota": PLAYABLE_MIN_QUOTA, "dynamic": bool(hist.dynamic)}
+    base = {"threshold": PLAYABLE_THRESHOLD, "min_quota": PLAYABLE_MIN_QUOTA, "dynamic": bool(hist.dynamic),
+            "v53": [s for s in PLAYABLE_STATS if uses_v53(hist, s)]}
     if not f.home_team_history or not f.away_team_history:
         return {**base, "reason": "Squadre non collegate allo storico.", "stats": []}
     picks = {(p.stat, p.side): p for p in picks_for_fixture(hist, f, books)}
     stats = []
     for stat, (_, label) in PLAYABLE_STATS.items():
-        b = breakdown(
+        # la percentuale vinta nell'esame della fase 2 vale solo per il modello della fase 2
+        exam_hit = None if uses_v53(hist, stat) else _exam_hit(stat)
+        b = team_breakdown(
             hist, stat, division=f.league_code, day=f.match_date, home=f.home_team_history, away=f.away_team_history,
             referee=f.referee,
         )
         if b is None:
-            stats.append({"stat": stat, "label": label, "breakdown": None, "markets": [], "exam_hit": _exam_hit(stat)})
+            stats.append({"stat": stat, "label": label, "breakdown": None, "markets": [], "exam_hit": exam_hit})
             continue
         markets = []
         for side, mean in (("total", b.total), ("home", b.home), ("away", b.away)):
@@ -333,7 +335,7 @@ def _dynamic_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str
             pick = picks.get((stat, side))
             if pick is not None:
                 shown.add(pick.line)
-            table = line_table(stat, side, mean, sorted(shown))
+            table = line_table(stat, side, mean, sorted(shown), b.model)
             rows = []
             for line in sorted(shown):
                 row: dict[str, Any] = {"line": line}
@@ -367,7 +369,7 @@ def _dynamic_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str
                     },
                 }
             )
-        stats.append({"stat": stat, "label": label, "breakdown": b.as_dict(), "markets": markets, "exam_hit": _exam_hit(stat)})
+        stats.append({"stat": stat, "label": label, "breakdown": b.as_dict(), "markets": markets, "exam_hit": exam_hit})
     return {**base, "reason": None, "stats": stats}
 
 

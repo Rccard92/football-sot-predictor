@@ -252,3 +252,124 @@ def test_exam_runs_end_to_end_on_synthetic_history(monkeypatch):
         assert [s["component"][0] for s in res["stages"]] == (["A", "B", "C"] if stat == "cards" else ["B"] if stat == "shots" else ["B", "C"])
         assert res["passed"] == all(res["checks"].values())
     assert results["cards"]["chosen"]["ref_delta"] is not None  # l'arbitro severo si vede: la componente A entra
+
+
+# --- V5.3 dal vivo (docs/v5/esami/V53_RISULTATO.md) --------------------------------------------------------------------
+def live_pair() -> tuple[History, v53.V53Model]:
+    """Lo storico di oggi e, a parte, il modello V5.3 pronto per il vivo (come fa v53_live.attach)."""
+    from app.services.cecchino_v5 import v53_live
+
+    hist = history(two_tiers())
+    hist.v53 = v53_live.build_v53(history(two_tiers()))
+    return hist, hist.v53
+
+
+def test_live_constants_come_from_the_exam():
+    from app.services.cecchino_v5 import constants as c
+    from app.services.cecchino_v5 import v53_live
+
+    assert set(c.V53_LIVE) == set(c.V53_R) == set(c.V53_CALIBRATION) == {"sot", "corners", "cards"}
+    assert "shots" not in v53_live.CONFIGS  # i tiri non hanno passato l'esame
+    assert v53_live.CONFIGS["cards"] == v53.Config(step=v53.STEP_NONE, theta=0.25, ref_delta=0.75, ref_shrink=10.0)
+    assert v53_live.CONFIGS["sot"] == v53.Config(step=v53.STEP_FULL, theta=0.5)
+    assert v53_live.CONFIGS["corners"] == v53.Config(step=v53.STEP_HALF, theta=0.5)
+    for stat, cfg in v53_live.CONFIGS.items():
+        if cfg.step != v53.STEP_NONE:  # servono gli scalini della statistica e del suo appoggio
+            assert set(c.V53_STEPS[stat]) == set(c.V53_STEPS[v53.AUX[stat]]) == set(v53.KINDS)
+        for side in ("total", "home", "away"):
+            bins = c.V53_CALIBRATION[stat][side]
+            assert sorted(bins) == list(range(20))
+            assert all(0 <= w <= n for n, w in bins.values())
+    assert set(c.CONS_RESTART) == {"porta_squadra", "angoli", "cartellini"}
+    assert c.VERSION != "v5_live_v3_20261205"
+
+
+def test_frozen_model_keeps_only_what_live_needs():
+    hist, model = live_pair()
+    assert model.frozen and model.hist.matches == []
+    assert hist.matches  # lo storico di oggi resta intero
+    for key in (("sot", v53.STEP_FULL), ("shots", v53.STEP_FULL), ("corners", v53.STEP_HALF), ("shots", v53.STEP_HALF),
+                ("cards", v53.STEP_NONE), ("fouls", v53.STEP_NONE)):
+        assert model.dyn(*key) is not None
+    with pytest.raises(KeyError):
+        model.dyn("shots", v53.STEP_NONE)
+    from app.services.cecchino_v5.constants import V53_STEPS
+
+    assert model.steps("sot") == V53_STEPS["sot"] and model.steps("cards") == {}
+
+
+def test_team_breakdown_switches_only_the_three_stats():
+    from app.services.cecchino_v5 import playable, v53_live
+
+    hist, model = live_pair()
+    day = date(2025, 9, 27)
+    kw = {"division": "I1", "day": day, "home": "P", "away": "T", "referee": None}
+
+    shots_team = playable.team_breakdown(hist, "shots", **kw)
+    shots_old = playable.breakdown(hist, "shots", **kw)
+    assert shots_team.model == v53_live.MODEL_FASE2
+    assert (shots_team.home, shots_team.away) == (shots_old.home, shots_old.away)
+
+    for stat in ("sot", "corners", "cards"):
+        b = playable.team_breakdown(hist, stat, **kw)
+        p = model.parts(v53_live.CONFIGS[stat], stat, **kw)
+        assert b.model == v53_live.MODEL_V53
+        assert (b.home, b.away) == (p.home, p.away) == model.expect(v53_live.CONFIGS[stat], stat, **kw)
+        assert (b.n_home, b.n_away) == (p.n_home, p.n_away)
+        assert b.as_dict()["model"] == "v5.3"
+        # i motori dei giocatori leggono `breakdown`: resta il modello di prima
+        assert playable.breakdown(hist, stat, **kw).model == v53_live.MODEL_FASE2
+    assert playable.team_breakdown(hist, "cards", **kw).referee_factor == pytest.approx(1.0)
+
+    # con la neopromossa P in campo (scalino pieno e appoggio ai tiri) l'attesa non e' piu' quella del modello di prima
+    assert playable.team_breakdown(hist, "sot", **kw).home != playable.breakdown(hist, "sot", **kw).home
+
+    hist.v53 = None  # senza V5.3 agganciata: attesa e taratura della fase 2
+    back = playable.team_breakdown(hist, "sot", **kw)
+    assert back.model == v53_live.MODEL_FASE2 and back.home == playable.breakdown(hist, "sot", **kw).home
+
+
+def test_line_table_uses_the_dispersion_and_bins_of_the_model():
+    from app.services.cecchino_v5 import playable, v53_live
+    from app.services.cecchino_v5.constants import PLAYABLE_CALIBRATION, PLAYABLE_SMOOTH, V53_CALIBRATION
+
+    old = playable.line_table("sot", "total", 9.0, [8.5])
+    new = playable.line_table("sot", "total", 9.0, [8.5], v53_live.MODEL_V53)
+    assert old[(8.5, "over")] != new[(8.5, "over")]
+    assert sum(new[(8.5, d)][0] for d in ("over", "under")) == pytest.approx(1.0)
+    # i tiri non sono sulla V5.3: anche chiedendola restano dispersione e fasce della fase 2
+    assert playable.line_table("shots", "total", 26.0, [25.5], v53_live.MODEL_V53) == playable.line_table("shots", "total", 26.0, [25.5])
+
+    def expected(table, p):
+        b = int(p / 0.05)
+        n, w = table["cards"]["home"][b]
+        return (w + PLAYABLE_SMOOTH * (0.05 * b + 0.025)) / (n + PLAYABLE_SMOOTH)
+
+    assert playable.calibrate("cards", "home", 0.72) == pytest.approx(expected(PLAYABLE_CALIBRATION, 0.72))
+    assert playable.calibrate("cards", "home", 0.72, v53_live.MODEL_V53) == pytest.approx(expected(V53_CALIBRATION, 0.72))
+
+
+def test_picks_carry_the_model_that_made_them():
+    from types import SimpleNamespace
+
+    from app.services.cecchino_v5 import playable, v53_live
+
+    hist, _ = live_pair()
+    f = SimpleNamespace(league_code="I1", match_date=date(2025, 9, 27), home_team_history="P", away_team_history="T", referee=None)
+    lines = {x.stat: x.model for x in playable.probable_lines(hist, f, {})}
+    assert lines  # almeno una linea probabile
+    for stat, model in lines.items():
+        assert model == (v53_live.MODEL_V53 if stat in v53_live.CONFIGS else v53_live.MODEL_FASE2)
+
+
+def test_scheda_trial_restarts_only_for_the_switched_markets():
+    from app.services.cecchino_v5 import scheda as s
+    from app.services.cecchino_v5.constants import V53_FROM
+
+    before, after = V53_FROM - timedelta(days=1), V53_FROM
+    for key in ("STAT:sot:total:over:8.5", "STAT:corners:home:under:6.5", "STAT:cards:away:over:1.5"):
+        assert not s.counts_for_trial(key, before)
+        assert s.counts_for_trial(key, after)
+    # tiri di squadra e tutti i giocatori (anche i tiri in porta del giocatore) non ripartono
+    for key in ("STAT:shots:total:over:25.5", "PLAYER:sot:1:182", "PLAYER:fouls:1:182", "PLAYER:saves:3:9", "COMBO:giocabili"):
+        assert s.counts_for_trial(key, before)
