@@ -311,7 +311,11 @@ export type V5Verdict = {
 /** Scheda per mercato (07/12/2026): una giocata per mercato o nessun consiglio con il motivo. */
 export type V5SchedaState = 'affidabile' | 'in_prova' | 'non_affidabile' | 'esclusa'
 
+export type V5FoundQuote = { quota: number; by: string | null; at: string | null }
+
 export type V5SchedaPick = {
+  /** id della giocata sigillata (null finché il consiglio non è sigillato) */
+  play_id: number | null
   market_key: string
   label: string
   team: string | null
@@ -321,7 +325,32 @@ export type V5SchedaPick = {
   bookmaker: string | null
   min_quota: number | null
   lineup_source: string | null
+  /** bollino dati scarsi: storico corto, arbitro non noto, formazione probabile */
+  quality: string[]
+  found: V5FoundQuote | null
   result: string | null
+}
+
+/** Prova del mercato (docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md) */
+export type V5SchedaTrack = {
+  state: V5SchedaState
+  reason: string | null
+  n: number
+  won: number
+  hit: number | null
+  p_avg: number | null
+  hit_low: number | null
+  hit_high: number | null
+  roi: number | null
+  roi_low: number | null
+  roi_high: number | null
+  real_share: number | null
+  quota_avg: number | null
+  needed: number
+  early: number
+  flagged: { n: number; won: number }
+  clean: { n: number; won: number }
+  quality_filter: boolean
 }
 
 export type V5SchedaRow = {
@@ -329,7 +358,7 @@ export type V5SchedaRow = {
   label: string
   kind: 'team' | 'player'
   state: V5SchedaState
-  track: { state: V5SchedaState; n: number; won: number; hit: number | null; p_avg: number | null; needed: number }
+  track: V5SchedaTrack
   pick: V5SchedaPick | null
   reason: string | null
   sealed: boolean
@@ -337,7 +366,15 @@ export type V5SchedaRow = {
 
 export type V5Scheda = {
   rows: V5SchedaRow[]
-  rules: { min_p: number; min_quota: number; edge: number; gate_n: number; gate_tol: number; gate_from: string }
+  rules: { min_p: number; min_quota: number; edge: number; gate_n: number; early_n: number; gate_tol: number; gate_from: string }
+}
+
+export function saveV5FoundQuote(playId: number, quota: number): Promise<{ play_id: number; found: V5FoundQuote | null }> {
+  return requestJson(`/api/cecchino/v5/scheda/quota`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ play_id: playId, quota }),
+  })
 }
 
 /** Formazione su cui lavorano i motori giocatori (dal 06/12/2026): ufficiale, altrimenti probabile SportAPI. */

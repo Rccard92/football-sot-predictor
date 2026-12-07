@@ -7,8 +7,12 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.access_control import require_principal
+from app.core.database import get_db
+from app.core.user_auth import Principal
 from app.services.audit.readonly import readonly_session
 from app.services.cecchino_v5 import serving
 
@@ -47,6 +51,25 @@ def get_v5_today_fixture(today_fixture_id: int, db: Session = Depends(readonly_s
     from app.services.cecchino_v5.fixture_view import fixture_view
 
     return JSONResponse(content=jsonable_encoder(fixture_view(db, today_fixture_id)))
+
+
+class FoundQuoteIn(BaseModel):
+    play_id: int
+    quota: float
+
+
+@router.post("/v5/scheda/quota")
+def post_found_quota(
+    body: FoundQuoteIn, principal: Principal = Depends(require_principal), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """Quota trovata davvero per un consiglio della scheda (docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md)."""
+    from app.services.cecchino_v5.scheda import FoundQuoteError, save_found_quota
+
+    try:
+        out = save_found_quota(db, principal, body.play_id, body.quota)
+    except FoundQuoteError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    return JSONResponse(content=jsonable_encoder(out))
 
 
 @router.get("/v3/v32-exam")

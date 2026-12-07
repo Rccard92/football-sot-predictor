@@ -86,7 +86,9 @@ TAB_RULES: dict[str, list[Rule]] = {
         "/api/admin/cecchino/today/scan-jobs",
         "/api/admin/cecchino/today/excluded",
         "/api/admin/cecchino/today/debug-search",
-    ),
+    )
+    # 07/12/2026: quota trovata per un consiglio della scheda V5 (solo prima del calcio d'inizio, controllato nella rotta)
+    + [Rule(_POST, prefix="/api/cecchino/v5/scheda/quota")],
     "cecchino-v4": _get("/api/cecchino/v4"),
     "confronto-motori": _get("/api/cecchino/engines", "/api/cecchino/v5/plays"),
     "bet-builder": _get(

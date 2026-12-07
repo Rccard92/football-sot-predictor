@@ -105,3 +105,22 @@ tiri, tiri in porta, angoli e cartellini di squadra; tiri, tiri in porta e falli
   card mostra il consiglio sigillato, non un ricalcolo. Nei Risultati il riepilogo `Scheda V5` e il confronto motori
   contano solo i consigli mostrati.
 - Tutte le altre linee (consigliate, probabili, giocatori, combo) restano sotto «Mostra tutte le linee della V5».
+
+## Aggiornamento del 07/12/2026, sera: la prova di ogni mercato della scheda
+
+«In prova» non è più «meno di 50 esiti». Ogni mercato della scheda segue la prova preregistrata in
+docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md:
+
+- sotto 100 esiti in prova;
+- da 100, bocciato se anche nel caso migliore vince meno della stima o perde;
+- a 300, promosso se vince almeno la stima meno 3 punti e guadagna anche nel caso peggiore (intervalli a una coda al 90%).
+
+Angoli e cartellini si mostrano solo da promossi.
+
+- **Quota trovata**: sulla riga del consiglio sigillato si scrive la quota trovata sul proprio bookmaker, solo prima
+  del calcio d'inizio (`POST /api/cecchino/v5/scheda/quota`, tabella `cecchino_v5_found_quotes`). Il profitto della
+  prova usa quella quota; senza, la quota sigillata, e la card dice quante quote sono vere.
+- **Bollino dati scarsi** (storico corto < 10 partite, arbitro non noto, formazione probabile): sigillato nel consiglio.
+  Con 50 esiti con bollino e 50 senza, se quelli con bollino vincono più di 5 punti meno, non si mostrano più.
+- La card mostra per ogni mercato lo stato (in prova n/300, promosso, bocciato), gli esiti, la percentuale vinta
+  contro la stima, il profitto e la quota media.
