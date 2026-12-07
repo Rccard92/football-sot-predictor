@@ -24,6 +24,7 @@ import {
   type PlayCheck,
   type ToolSnapshot,
 } from '../../lib/analystJournalApi'
+import { addEntry, eur, listProgressions, type ProgSummary } from '../../lib/progressionApi'
 import { C, hhmm, q2, quoteSourceText, signLabel } from './diarioFormat'
 import { OddsAge } from './OddsAge'
 
@@ -123,6 +124,9 @@ export function JournalDialog({
   const [meta, setMeta] = useState<JournalMeta | null>(null)
   const [info, setInfo] = useState<FixtureInfo | null>(null)
   const [cycles, setCycles] = useState<Cycle[]>([])
+  // 07/12/2026: la giocata entra subito nella progressione di chi la salva (pannello Progressioni)
+  const [prog, setProg] = useState<ProgSummary | null>(null)
+  const [inProg, setInProg] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [market, setMarket] = useState(marketKey ?? '')
   // quota presa (09/11/2026): la scrive l'analista, non si riempie con la quota del tool
@@ -158,6 +162,13 @@ export function JournalDialog({
       (e: unknown) => setError(e instanceof AdminHttpError ? e.message : 'Dati della partita non disponibili'),
     )
   }, [todayFixtureId, marketKey])
+
+  useEffect(() => {
+    listProgressions().then(
+      (r) => setProg(r.mine && r.mine.status === 'attiva' ? r.mine : null),
+      () => setProg(null),
+    )
+  }, [])
 
   // le anteprime si liberano solo alla chiusura (prima resterebbero vuote quelle ancora mostrate)
   const previews = useRef<string[]>([])
@@ -237,7 +248,7 @@ export function JournalDialog({
     if (!market) return setError('Scegli il pronostico')
     if (!(quotaValue > 1)) return setError('Scrivi la quota presa')
     if (!bookmaker.trim()) return setError('Scrivi il bookmaker della quota presa')
-    const stake = stakeText ? Number(stakeText.replace(',', '.')) : null
+    const stake = inProg && prog ? Number(prog.next_stake) : stakeText ? Number(stakeText.replace(',', '.')) : null
     if (stake !== null && !(stake > 0)) return setError('Puntata non valida')
     if (ANSWERS.some((a) => !answers[a.key])) return setError('Rispondi alle tre domande (sì, no o non verificato)')
     if (risk.trim().length < RISK_MIN) return setError(`Scrivi cosa potrebbe smentire questa giocata (almeno ${RISK_MIN} caratteri)`)
@@ -264,6 +275,15 @@ export function JournalDialog({
         minutes_spent: minutes,
       })
       rememberBookmaker(bookmaker.trim())
+      let progMsg: string | null = null
+      if (inProg && prog) {
+        try {
+          await addEntry(prog.id, entry.id)
+          progMsg = 'in progressione'
+        } catch (e) {
+          toast.error(`Salvata nel Diario ma non messa in progressione: ${e instanceof AdminHttpError ? e.message : 'errore'}`)
+        }
+      }
       let failed = 0
       for (const p of photos) {
         try {
@@ -273,7 +293,7 @@ export function JournalDialog({
         }
       }
       if (failed) toast.error(`Giocata salvata, ma ${failed} foto non sono state caricate: riprova dalla giocata`)
-      toast.success(exception ? 'Eccezione registrata' : 'Aggiunta al diario')
+      toast.success((exception ? 'Eccezione registrata' : 'Aggiunta al diario') + (progMsg ? ' e messa in progressione' : ''))
       onClose()
     } catch (e) {
       setError(e instanceof AdminHttpError ? e.message : 'Salvataggio non riuscito')
@@ -374,8 +394,13 @@ export function JournalDialog({
               ) : null}
             </div>
           </div>
+          <ProgressionPick prog={prog} on={inProg} onChange={(v) => {
+            setInProg(v)
+            if (v) setCycleId(null)
+          }} />
+          {cycles.length ? (
           <label className="block">
-            <span className="text-[13px] font-medium text-slate-600">Progressione (metodo di cassa)</span>
+            <span className="text-[13px] font-medium text-slate-600">Metodo di cassa (vecchio)</span>
             <select className={inputClass} value={cycleId ?? ''} onChange={(e) => setCycleId(e.target.value ? Number(e.target.value) : null)}>
               <option value="">Nessuna</option>
               {cycles.map((c) => (
@@ -384,11 +409,16 @@ export function JournalDialog({
                 </option>
               ))}
             </select>
-            {!cycles.length ? <span className="mt-1 block text-[13px] text-slate-500">Nessuna progressione aperta: la crei nel Diario.</span> : null}
           </label>
+          ) : null}
           <label className="block">
             <span className="text-[13px] font-medium text-slate-600">Puntata (€)</span>
-            <input className={inputClass} inputMode="decimal" value={stakeText} onChange={(e) => setStakeText(e.target.value)} />
+            {inProg && prog ? (
+              <span className={`${inputClass} block bg-slate-50 font-semibold text-slate-900`}>{eur(prog.next_stake)}</span>
+            ) : (
+              <input className={inputClass} inputMode="decimal" value={stakeText} onChange={(e) => setStakeText(e.target.value)} />
+            )}
+            {inProg && prog ? <span className="mt-1 block text-[13px] text-slate-500">Fissata dalla progressione: {prog.pct.replace('.', ',')}% della cassa del mattino.</span> : null}
             {cycleId && suggestion ? (
               <span className="mt-1 block text-[13px] text-slate-600">
                 {suggestion.stake ? (
@@ -607,5 +637,37 @@ function AnswerHistory({ stat }: { stat?: AnswerStat }) {
     <p className="mt-0.5 text-[12px]" style={{ color: stat.units < 0 ? C.loss.text : C.even.text }}>
       finora {stat.settled} giocate, {stat.win_pct != null ? `${stat.win_pct.toLocaleString('it-IT', { maximumFractionDigits: 1 })}%` : 'n.d.'}, {unitsText(stat.units)}
     </p>
+  )
+}
+
+/** Scelta «Metti in progressione» (07/12/2026): la giocata salvata entra subito nella progressione di chi la salva;
+ *  la puntata la fissa la progressione (percentuale della cassa del mattino). I controlli veri li rifà il server. */
+function ProgressionPick({ prog, on, onChange }: { prog: ProgSummary | null; on: boolean; onChange: (v: boolean) => void }) {
+  if (!prog) {
+    return (
+      <div className="block">
+        <span className="text-[13px] font-medium text-slate-600">Progressione</span>
+        <p className="mt-1 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-[13px] text-slate-500">Non hai una progressione attiva: la giocata va solo nel Diario.</p>
+      </div>
+    )
+  }
+  const over = Number(prog.exposure) + Number(prog.next_stake) > Number(prog.exposure_cap)
+  return (
+    <div className="block">
+      <span className="text-[13px] font-medium text-slate-600">Progressione</span>
+      <label
+        className={`mt-1 flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 ${on ? 'border-brand bg-brand-tint' : 'border-slate-300'}`}
+        data-testid="metti-in-progressione"
+      >
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--c-brand)]" checked={on} onChange={(e) => onChange(e.target.checked)} />
+        <span className="min-w-0 text-[13px] leading-5">
+          <b className="text-slate-900">Metti in progressione</b>
+          <span className="block text-slate-500">
+            cassa {eur(prog.bank_now)} · puntata {eur(prog.next_stake)} · esposizione {eur(prog.exposure)} su {eur(prog.exposure_cap)}
+          </span>
+          {on && over ? <span className="block text-amber-700">Supera il tetto di esposizione: la progressione la rifiuterà (resta nel Diario).</span> : null}
+        </span>
+      </label>
+    </div>
   )
 }
