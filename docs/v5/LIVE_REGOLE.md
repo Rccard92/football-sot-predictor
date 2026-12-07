@@ -148,3 +148,24 @@ cartellini. I tiri no. Dopo il sì dell'utente:
   dal 08/12/2026 (`CONS_RESTART`). Angoli e cartellini restano esclusi finché non sono promossi.
 - Ogni giocabile, linea probabile e consiglio della scheda porta nel sigillo il modello che l'ha prodotta
   (`model`: `v5.3` oppure `fase2`). La percentuale «vinta nell'esame» della fase 2 non si mostra più per i tre mercati.
+
+## Aggiornamento del 08/12/2026: analista AI via MCP (in prova)
+
+Regole complete in `docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md`, scritte prima del primo giudizio.
+
+- **Cos'è**: Claude dalla chat, collegato al Cecchino con l'MCP, giudica le giocate sigillate della scheda prima del
+  calcio d'inizio: `confermo`, `dubbio` o `scarto`, con sei controlli fissi per partita (assenze, turnover,
+  motivazione, meteo, allenatore, dati), un motivo e una nota. Nessun token speso dentro il Cecchino.
+- **Cosa non fa**: non cambia giocate, probabilità, quote o prova della scheda. Scrive solo in
+  `cecchino_v5_analyst_reports` (una riga per partita) e `cecchino_v5_analyst_verdicts` (una per giocata). Diario
+  analisi e Progressioni non usano questo codice.
+- **Strumenti MCP**: `cecchino_v5_dossier` (elenco del giorno e protocollo; con le partite, il dossier compatto:
+  giocate, da dove viene ogni attesa, ultime 5 partite vere, formazione, segnali sui dati), `cecchino_v5_giudica`
+  (unica scrittura dell'MCP, solo con l'accesso del proprietario, rifiutata a partita iniziata, servono i giudizi di
+  tutte le giocate sigillate della partita), `cecchino_v5_analista_prova` (stato della prova e giudizi con gli esiti).
+- **Indirizzi**: `GET /api/cecchino/v5/analista/dossier`, `/prova`, `/giudizi`; `POST /api/audit/v5-analista/giudizi`
+  con la chiave di audit.
+- **Nella scheda**: sotto la giocata compare «Analista AI (in prova)» con il giudizio. La giocata resta mostrata.
+- **Prova**: giocate confermate contro scartate sullo scarto fra esito e stima; giudizio a 300 giocate giudicate con
+  esito e almeno 40 scarti; a 600 con meno di 40 scarti è bocciato come filtro. Se bocciato i giudizi spariscono
+  dalla scheda; se promosso decide l'utente cosa fare delle scartate.
