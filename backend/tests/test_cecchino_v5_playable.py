@@ -104,7 +104,7 @@ def test_pick_is_signalled_even_without_margin(monkeypatch):
     """Il principio della fase 2: linea che vince spesso anche a quota pari o sotto la stima; valore solo bollino."""
     hist, day = _history()
     monkeypatch.setattr(
-        playable, "line_table", lambda stat, side, mean, lines: {(x, d): (0.78, 0.78) for x in lines for d in ("over", "under")}
+        playable, "line_table", lambda stat, side, mean, lines, model=None: {(x, d): (0.78, 0.78) for x in lines for d in ("over", "under")}
     )
     books = _books("corners", {"total:over:8.5": 1.25, "total:under:8.5": 3.5})
     picks = [p for p in playable.picks_for_fixture(hist, _fixture(day), books) if p.stat == "corners"]
