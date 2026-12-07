@@ -84,3 +84,24 @@ Da `docs/v5/esami/FASE2_FORZA_DINAMICA_RISULTATO.md`:
   fra tiri in porta e angoli di casa e ospite; tiri e tiri in porta mai insieme. Quota = prodotto delle singole
   (il book può pagare meno). Sigillata una per partita.
 - Le statistiche e le tabelle della V5 restano sotto "Mostra statistiche e dettagli della V5".
+
+## Aggiornamento del 07/12/2026: scheda per mercato (stessa versione v5_live_v3_20261205)
+
+Richiesta dell'utente: nella card «Cosa ti propone la V5» di Cecchino Today c'erano circa 25 linee a partita (6/12:
+1+ tiro 7,2, falli 4,0, scala tiri 3,9, linee probabili 3,0, parate 1,9, 1+ in porta 1,7, giocabili, combo) e non si
+capiva cosa giocare. Ora la card è una scheda fissa con una riga per mercato (`app/services/cecchino_v5/scheda.py`):
+tiri, tiri in porta, angoli e cartellini di squadra; tiri, tiri in porta e falli del giocatore; parate del portiere.
+
+- **Giocata della riga** (regola «In evidenza» di Giovanni, 13/10/2026): fra tutte le linee che la V5 sa stimare
+  (squadra: ogni linea di totale, casa, ospite; giocatori: le linee sigillate dal motore giocatori e i gradini della
+  scala) la probabilità più alta con probabilità ≥ 65%, quota ≥ 1,41 e quota ≥ quota minima (1,05 / probabilità).
+  Senza quota Bet365/Betfair conta la quota minima, da trovare sul proprio bookmaker. Nessuna linea: «Nessun consiglio».
+- **Affidabilità del mercato**: esiti dei consigli chiusi dal 05/12/2026; finché non bastano, le linee sigillate della
+  stessa famiglia che passano la stessa regola, una per partita. Con almeno 50 esiti il mercato è affidabile se vince
+  almeno la stima meno 5 punti, altrimenti «non affidabile» e nessun consiglio. Sotto i 50 è «in prova» e si mostra,
+  tranne angoli e cartellini, esclusi finché non reggono (dove il book li quota hanno perso, diagnosi fase 2).
+- **Misura**: ogni giocata della scheda si sigilla una volta sola come `cons_<mercato>` (stato `consiglio` se mostrata,
+  `nascosta` se il mercato è escluso o non affidabile: si sigilla lo stesso, così il mercato si misura sempre). La
+  card mostra il consiglio sigillato, non un ricalcolo. Nei Risultati il riepilogo `Scheda V5` e il confronto motori
+  contano solo i consigli mostrati.
+- Tutte le altre linee (consigliate, probabili, giocatori, combo) restano sotto «Mostra tutte le linee della V5».

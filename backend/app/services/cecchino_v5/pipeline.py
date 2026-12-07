@@ -32,6 +32,7 @@ from app.services.cecchino_v5.constants import (
     COMBO_GIOC_KEY,
     COMBO_KEY,
     COMBO_KEYS,
+    CONS_MARKETS,
     HISTORY_DYNAMIC,
     HISTORY_WITH_V4,
     LEAGUE_LEADS,
@@ -45,6 +46,8 @@ from app.services.cecchino_v5.constants import (
     STAT_MIN_QUOTA,
     STAT_PRUDENCE,
     STAT_SPECIALISTS,
+    STATUS_CONS_HIDDEN,
+    STATUS_CONS_SHOWN,
     STATUS_OBSERVATION,
     STATUS_PLAYABLE,
     VALID_LINES,
@@ -371,6 +374,12 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
         report.created[COMBO_GIOC_KEY] = _place_combo_gioc(db, fixtures, odds, hist, taken, now)
         _place_probable(db, fixtures, odds, hist, taken, report, now)
         _place_players(db, fixtures, hist, taken, report, now)
+        # scheda per mercato (07/12/2026): un consiglio per mercato e partita, dopo i giocatori di cui usa le linee
+        try:
+            _place_scheda(db, fixtures, odds, hist, taken, report, now)
+        except Exception as exc:  # noqa: BLE001 - la scheda non deve fermare il resto della lista
+            logger.exception("scheda V5 non sigillata")
+            report.errors.append(f"scheda: {exc.__class__.__name__}: {exc}"[:300])
 
     best_valore: list[Candidate] = []
     for f in fixtures:
@@ -529,6 +538,62 @@ def _place_players(db: Session, fixtures, hist: History, taken, report: V5Report
             _insert(db, key, STATUS_OBSERVATION, c, now, {"kind": "giocatore", "model": model_name, **x, **lineup_info}, label=f"{x['label']} ({x['team']})")
             taken.add((key, f.id))
             report.created[x["group"]] = report.created.get(x["group"], 0) + 1
+
+
+def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5Report, now: datetime) -> None:
+    """Scheda per mercato (scheda.py): per ogni partita e mercato la giocata della regola "In evidenza", sigillata una
+    volta sola come cons_<mercato>. Stato "consiglio" se la scheda la mostra, "nascosta" se il mercato non e'
+    affidabile o e' escluso: si sigilla lo stesso, cosi' il mercato si misura sempre."""
+    from app.services.cecchino_v5.players_live import ALL_PREFIXES
+    from app.services.cecchino_v5.scheda import (
+        SHOWN_STATES,
+        cons_key,
+        gate,
+        gate_reason,
+        pick,
+        player_candidates,
+        team_candidates,
+        track_record,
+    )
+
+    todo = [f for f in fixtures if any((cons_key(m), f.id) not in taken for m, _, _, _ in CONS_MARKETS)]
+    if not todo:
+        return
+    db.flush()
+    player_rows: dict[int, list[tuple[dict[str, Any], datetime | None]]] = {}
+    for p in db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id.in_([f.id for f in todo]))).scalars():
+        if p.specialist.startswith(ALL_PREFIXES) and isinstance(p.legs_json, dict):
+            player_rows.setdefault(p.fixture_id, []).append((p.legs_json, p.taken_at))
+    track = track_record(db, fresh=True)
+    for f in todo:
+        books = odds.get(f.id, {})
+        for market, _label, kind, stat in CONS_MARKETS:
+            key = cons_key(market)
+            if (key, f.id) in taken:
+                continue
+            try:
+                if kind == "team":
+                    cands = team_candidates(hist, f, books, stat)
+                else:
+                    cands = player_candidates(player_rows.get(f.id) or [], stat)
+            except Exception as exc:  # noqa: BLE001 - una partita sbagliata non ferma la lista
+                report.errors.append(f"{key} {f.id}: {exc.__class__.__name__}: {exc}"[:300])
+                continue
+            c = pick(cands)
+            if c is None:
+                continue
+            g = gate(track, market)
+            shown = g["state"] in SHOWN_STATES
+            quota = c.quota if c.quota is not None else c.min_quota
+            cand = Candidate(f, c.market_key, c.expected, c.p, c.p, quota, c.bookmaker_id, c.taken_at)
+            legs = {
+                "kind": "scheda", "market": market, "shown": shown, "gate": g, "reason": None if shown else gate_reason(g),
+                "min_quota": c.min_quota, "pick_label": c.label, **c.detail,
+            }
+            label = f"{c.label} ({c.detail['team']})" if c.detail.get("team") else c.label
+            _insert(db, key, STATUS_CONS_SHOWN if shown else STATUS_CONS_HIDDEN, cand, now, legs, label=label)
+            taken.add((key, f.id))
+            report.created[key] = report.created.get(key, 0) + 1
 
 
 def _place_combo_gioc(db: Session, fixtures, odds, hist: History, taken, now: datetime) -> int:
