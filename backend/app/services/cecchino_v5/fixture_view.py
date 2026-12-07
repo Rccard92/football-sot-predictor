@@ -7,6 +7,7 @@ Solo lettura: non crea giocate (le crea il passo "v5" dei job V4, docs/v5/LIVE_R
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from datetime import datetime
@@ -22,6 +23,7 @@ from app.models.cecchino_v5 import CecchinoV5Play
 from app.services.cecchino_v4.selection.labels import market_label
 from app.services.cecchino_v5.constants import (
     COMBO_KEYS,
+    CONS_PREFIX,
     HISTORY_DYNAMIC,
     HISTORY_WITH_V4,
     MIN_EDGE,
@@ -55,6 +57,7 @@ from app.services.cecchino_v5.pipeline import (
     valore_probability,
 )
 
+logger = logging.getLogger(__name__)
 ROME = ZoneInfo("Europe/Rome")
 HISTORY_TTL_SECONDS = 6 * 3600  # lo storico del Lab si aggiorna a mano 1-2 volte a settimana
 LINES_TOTAL = 3
@@ -188,6 +191,17 @@ def _verdict_block(hist: History, f: CecchinoV4Fixture, books: dict) -> dict[str
     picks = picks_for_fixture(hist, f, books)
     probable = probable_block(probable_lines(hist, f, books), f.home_team, f.away_team)
     return verdict(legs_from_picks(picks, f.home_team, f.away_team), has_odds=bool(books), probable=probable)
+
+
+def _scheda_block(db: Session, hist: History, f: CecchinoV4Fixture, books: dict, plays: list[CecchinoV5Play]) -> dict[str, Any]:
+    """Scheda per mercato (scheda.py, 07/12/2026): una giocata per mercato o "nessun consiglio" con il motivo; il
+    consiglio gia' sigillato vince sul calcolo di adesso, cosi' si vede quello che si misura."""
+    from app.services.cecchino_v5.players_live import ALL_PREFIXES
+    from app.services.cecchino_v5.scheda import scheda_block
+
+    sealed = {p.specialist: p for p in plays if p.specialist.startswith(CONS_PREFIX)}
+    player_rows = [(p.legs_json, p.taken_at) for p in plays if p.specialist.startswith(ALL_PREFIXES) and isinstance(p.legs_json, dict)]
+    return scheda_block(db, hist, f, books, player_rows, sealed)
 
 
 def _official_ids(f: CecchinoV4Fixture | None) -> set[int] | None:
@@ -390,6 +404,11 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
     plays = list(db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id == f.id).order_by(CecchinoV5Play.id)).scalars())
     verdict_block = _verdict_block(hist, f, odds)
     verdict_block["players"] = _players_block(plays, f)
+    try:
+        scheda = _scheda_block(db, hist, f, odds, plays)
+    except Exception:  # noqa: BLE001 - senza scheda resta il resto della card
+        logger.exception("scheda V5 %s", f.id)
+        scheda = None
     return {
         "status": "ok",
         "version": VERSION,
@@ -413,6 +432,7 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
         "specialists": [_stat_block(s, hist, f, goals, odds) for s in STAT_SPECIALISTS] + [_valore_block(f, goals, odds)],
         "specialist_labels": SPECIALIST_LABELS,
         "verdict": verdict_block,
+        "scheda": scheda,
         "lineup": _lineup_block(db, f),
         "dynamic": _dynamic_block(hist, f, odds),
         "combos": _combos_block(hist, f, goals),

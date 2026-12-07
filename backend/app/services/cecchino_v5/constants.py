@@ -311,3 +311,31 @@ SPECIALIST_LABELS.update({f"prob_m1porta_{i}": "Giocatore, almeno 1 tiro in port
 SPECIALIST_LABELS.update({f"prob_m1b_{i}": "Giocatore, scala tiri (M1b)" for i in range(1, 7)})
 SPECIALIST_LABELS.update({f"prob_f1falli_{i}": "Giocatore, almeno 1 fallo (F1)" for i in range(1, 5)})
 SPECIALIST_LABELS.update({f"prob_p1parate_{i}": "Portiere, parate (P1)" for i in range(1, 3)})
+
+# --- Scheda per mercato (07/12/2026, richiesta dell'utente) ---------------------------------------------------------
+# Una riga per mercato, una sola giocata per riga oppure "nessun consiglio" con il motivo (docs/v5/LIVE_REGOLE.md).
+# Regola "In evidenza" di Giovanni (13/10/2026): la probabilita' piu' alta fra le linee con quota >= 1,41 e >= quota
+# minima (1,05 / probabilita'); senza quota del book conta la quota minima. Il mercato da' il consiglio solo se, sui
+# suoi consigli chiusi dal 05/12/2026, vince quanto stima (almeno CONS_GATE_N, scarto <= CONS_GATE_TOL).
+CONS_MARKETS: tuple[tuple[str, str, str, str], ...] = (  # (chiave, etichetta, team|player, statistica)
+    ("tiri_squadra", "Tiri di squadra", "team", "shots"),
+    ("porta_squadra", "Tiri in porta di squadra", "team", "sot"),
+    ("angoli", "Angoli", "team", "corners"),
+    ("cartellini", "Cartellini", "team", "cards"),
+    ("tiri_giocatore", "Tiri del giocatore", "player", "shots"),
+    ("porta_giocatore", "Tiri in porta del giocatore", "player", "sot"),
+    ("falli_giocatore", "Falli del giocatore", "player", "fouls"),
+    ("parate", "Parate del portiere", "player", "saves"),
+)
+CONS_PREFIX = "cons_"
+CONS_MIN_QUOTA = 1.41
+CONS_MIN_P = 0.65
+CONS_EDGE = 1.05  # quota minima = CONS_EDGE / probabilita'
+CONS_GATE_N = 50
+CONS_GATE_TOL = 0.05
+CONS_GATE_FROM = date(2026, 12, 5)  # forza dinamica e giocatori dal vivo
+# esclusi finche' la prova non dice che reggono: dove il book li quota hanno perso (diagnosi fase 2)
+CONS_PRIOR_OFF = frozenset({"angoli", "cartellini"})
+STATUS_CONS_SHOWN = "consiglio"
+STATUS_CONS_HIDDEN = "nascosta"  # sigillata per misurare il mercato, non mostrata come consiglio
+SPECIALIST_LABELS.update({f"{CONS_PREFIX}{k}": f"Scheda V5: {label.lower()}" for k, label, _, _ in CONS_MARKETS})

@@ -20,11 +20,14 @@ from app.services.cecchino_v5.constants import (
     COMBO_GIOC_LABEL,
     COMBO_KEY,
     COMBO_LABEL,
+    CONS_MARKETS,
+    CONS_PREFIX,
     LEAGUE_LEADS,
     PLAYABLE_STATS,
     PROB_STATS,
     STAT_SPECIALISTS,
     STATUS_ADVISED,
+    STATUS_CONS_SHOWN,
     STATUS_PLAYABLE,
     VALORE_KEY,
     VALORE_LABEL,
@@ -57,6 +60,7 @@ ENGINE_LABELS: dict[str, tuple[str, str]] = {
     f"v5_{COMBO_KEY}": ("V5 Combo (quota = prodotto delle singole)", "V5"),
     f"v5_{COMBO_GIOC_KEY}": ("V5 Combo giocabili (quota = prodotto delle singole)", "V5"),
     **{f"v5_gioc_{key}": (f"V5 Giocabili {label.lower()}", "V5") for key, label in PLAYABLE_STATS.values()},
+    **{f"v5_{CONS_PREFIX}{key}": (f"V5 Scheda: {label.lower()} (consigli mostrati)", "V5") for key, label, _, _ in CONS_MARKETS},
     "tutti_i_mercati": ("Tutti i mercati (riferimento)", "Riferimento"),
 }
 ENGINE_ORDER = list(ENGINE_LABELS)
@@ -209,10 +213,14 @@ def v5_day(db: Session, day: date) -> dict[str, Any]:
         {"key": m["group"], "label": m["label"], "status": "osservazione"} for m in M1_MARKETS.values()
     ] + [
         {"key": g, "label": m["label"], "status": "osservazione"} for g, m in EXTRA_MARKETS.items()
+    ] + [
+        # scheda per mercato (07/12/2026): il riepilogo conta solo i consigli mostrati, le nascoste misurano il mercato
+        {"key": f"{CONS_PREFIX}{key}", "label": f"Scheda V5: {label.lower()}", "status": "consiglio"} for key, label, _, _ in CONS_MARKETS
     ]
     out = []
     for s in specialists:
         items = groups.get(s["key"], [])
-        settled = [(p["result"] == "vinta", p["quota"]) for p in items if p["result"] in ("vinta", "persa")]
+        counted = [p for p in items if p["status"] == STATUS_CONS_SHOWN] if s["key"].startswith(CONS_PREFIX) else items
+        settled = [(p["result"] == "vinta", p["quota"]) for p in counted if p["result"] in ("vinta", "persa")]
         out.append({**s, "plays": items, "summary": roi_stats(settled)})
     return {"day": day.isoformat(), "version": VERSION, "specialists": out}

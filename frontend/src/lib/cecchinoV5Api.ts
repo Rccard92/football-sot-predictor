@@ -308,6 +308,38 @@ export type V5Verdict = {
   combo: V5VerdictCombo | null
 }
 
+/** Scheda per mercato (07/12/2026): una giocata per mercato o nessun consiglio con il motivo. */
+export type V5SchedaState = 'affidabile' | 'in_prova' | 'non_affidabile' | 'esclusa'
+
+export type V5SchedaPick = {
+  market_key: string
+  label: string
+  team: string | null
+  probability: number
+  /** quota del book; null = da cercare sul proprio bookmaker (vale la quota minima) */
+  quota: number | null
+  bookmaker: string | null
+  min_quota: number | null
+  lineup_source: string | null
+  result: string | null
+}
+
+export type V5SchedaRow = {
+  market: string
+  label: string
+  kind: 'team' | 'player'
+  state: V5SchedaState
+  track: { state: V5SchedaState; n: number; won: number; hit: number | null; p_avg: number | null; needed: number }
+  pick: V5SchedaPick | null
+  reason: string | null
+  sealed: boolean
+}
+
+export type V5Scheda = {
+  rows: V5SchedaRow[]
+  rules: { min_p: number; min_quota: number; edge: number; gate_n: number; gate_tol: number; gate_from: string }
+}
+
 /** Formazione su cui lavorano i motori giocatori (dal 06/12/2026): ufficiale, altrimenti probabile SportAPI. */
 export type V5LineupSide = {
   team: string
@@ -348,6 +380,7 @@ export type V5FixtureView = {
   specialist_labels?: Record<string, string>
   combos?: V5Combo[]
   verdict?: V5Verdict
+  scheda?: V5Scheda | null
   lineup?: V5Lineup | null
   dynamic?: V5Dynamic
   plays?: V5FixturePlay[]

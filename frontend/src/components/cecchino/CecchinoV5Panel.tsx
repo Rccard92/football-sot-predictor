@@ -15,6 +15,9 @@ import {
   type V5LineupSide,
   type V5PlayerLine,
   type V5ProbableLine,
+  type V5Scheda,
+  type V5SchedaRow,
+  type V5SchedaState,
   type V5Verdict,
 } from '../../lib/cecchinoV5Api'
 import {
@@ -538,14 +541,126 @@ function PlayerLines({ players }: { players: V5PlayerLine[] }) {
   )
 }
 
+const SCHEDA_BADGE: Partial<Record<V5SchedaState, { cls: string; text: string }>> = {
+  affidabile: { cls: todayBadgeOk, text: 'affidabile' },
+  in_prova: { cls: todayBadgeMuted, text: 'in prova' },
+}
+
+function trackText(t: V5SchedaRow['track']): string | null {
+  if (!t.n || t.hit == null || t.p_avg == null) return null
+  return `Finora vinte ${t.won} su ${t.n} (${pct(t.hit)}, stima ${pct(t.p_avg)})${t.n < t.needed ? ` · giudizio a ${t.needed}` : ''}`
+}
+
+/** Una riga per mercato: la giocata consigliata oppure "Nessun consiglio" con il motivo. */
+function SchedaRowItem({ row }: { row: V5SchedaRow }) {
+  const badge = row.pick ? SCHEDA_BADGE[row.state] : undefined
+  const p = row.pick
+  const track = trackText(row.track)
+  return (
+    <li className="py-3 first:pt-0 last:pb-0" data-testid={`v5-scheda-${row.market}`}>
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <span className="text-[13px] font-medium uppercase tracking-wide text-slate-500">{row.label}</span>
+        {badge ? <span className={badge.cls}>{badge.text}</span> : null}
+      </div>
+      {p ? (
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-semibold leading-snug text-slate-900">
+              {p.label}
+              {p.team ? <span className="font-normal text-slate-600"> ({p.team})</span> : null}
+            </div>
+            <div className={LABEL}>
+              probabilità <b className="text-slate-800">{pct(p.probability)}</b>
+              {p.bookmaker ? <> · {p.bookmaker}</> : <> · cerca sul tuo bookmaker</>}
+              {p.lineup_source === 'probabile' ? <> · da formazione probabile</> : null}
+              {p.result === 'vinta' ? <> · <span className="font-medium text-emerald-700">vinta</span></> : null}
+              {p.result === 'persa' ? <> · <span className="font-medium text-rose-700">persa</span></> : null}
+            </div>
+          </div>
+          <div className="shrink-0 text-right">
+            {p.quota != null ? (
+              <>
+                <div className="text-xl font-semibold tabular-nums text-slate-900">{num(p.quota)}</div>
+                <div className="text-[11px] text-slate-500">quota</div>
+              </>
+            ) : (
+              <>
+                <div className="text-xl font-semibold tabular-nums text-slate-900">≥ {num(p.min_quota)}</div>
+                <div className="text-[11px] text-slate-500">quota minima</div>
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div>
+          <div className="text-[15px] font-medium text-slate-500">Nessun consiglio</div>
+          {row.reason ? <p className={LABEL}>{row.reason}</p> : null}
+        </div>
+      )}
+      {track ? <p className="mt-0.5 text-[12px] text-slate-400">{track}</p> : null}
+    </li>
+  )
+}
+
+function SchedaHero({ scheda, v }: { scheda: V5Scheda; v: V5Verdict | undefined }) {
+  const r = scheda.rules
+  const advised = scheda.rows.filter((row) => row.pick).length
+  const others =
+    (v?.advised.length ?? 0) + (v?.probable?.length ?? 0) + (v?.players?.length ?? 0) + (v?.combo ? 1 : 0)
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-scheda">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <h3 className={todaySectionTitle}>Cosa ti propone la V5</h3>
+        <span className={todayBadgeMuted}>
+          {advised} {advised === 1 ? 'consiglio' : 'consigli'} su {scheda.rows.length} mercati
+        </span>
+      </div>
+      <p className={`${LABEL} mb-3`}>
+        Per ogni mercato la giocata più probabile che paga almeno {num(r.min_quota)} (e almeno la quota minima), solo se
+        la probabilità è almeno {pct(r.min_p)} e il mercato vince quanto stima.
+      </p>
+      <ul className="divide-y divide-slate-100">
+        {scheda.rows.map((row) => (
+          <SchedaRowItem key={row.market} row={row} />
+        ))}
+      </ul>
+      {v && others ? (
+        <details className="group mt-4 border-t border-slate-100 pt-3">
+          <summary className="cursor-pointer list-none text-sm font-medium text-slate-600">
+            <span className="group-open:hidden">Mostra tutte le linee della V5 ({others})</span>
+            <span className="hidden group-open:inline">Nascondi tutte le linee</span>
+          </summary>
+          <div className="mt-3">
+            <VerdictAll v={v} />
+          </div>
+        </details>
+      ) : null}
+      <p className="mt-3 text-[12px] leading-snug text-slate-400">
+        Un mercato senza quota del book si gioca solo se il tuo bookmaker paga almeno la quota minima. Giudizio di ogni
+        mercato dopo {r.gate_n} consigli chiusi: affidabile se vince almeno la stima meno {Math.round(r.gate_tol * 100)}{' '}
+        punti; angoli e cartellini restano esclusi finché non reggono.
+      </p>
+    </section>
+  )
+}
+
 function VerdictHero({ v }: { v: V5Verdict }) {
-  const probable = v.probable ?? []
   return (
     <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-verdict">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h3 className={todaySectionTitle}>Cosa ti propone la V5</h3>
         <span className={todayBadgeMuted}>in prova</span>
       </div>
+      <VerdictAll v={v} />
+    </section>
+  )
+}
+
+/** Tutte le linee del verdetto (consigliate, probabili, giocatori, combo): sotto la scheda, chiuse. */
+function VerdictAll({ v }: { v: V5Verdict }) {
+  const probable = v.probable ?? []
+  return (
+    <>
       {v.advised.length ? (
         <ul className="divide-y divide-slate-100">
           {v.advised.map((leg) => (
@@ -612,7 +727,7 @@ function VerdictHero({ v }: { v: V5Verdict }) {
         Linee probabili: giocale solo se la quota del tuo bookmaker è almeno la quota minima. Quota della combo = prodotto
         delle singole (il book può pagare meno).
       </p>
-    </section>
+    </>
   )
 }
 
@@ -694,7 +809,11 @@ export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) 
   return (
     <div className="space-y-5">
       {data.lineup ? <LineupCard lu={data.lineup} /> : null}
-      {data.verdict ? <VerdictHero v={data.verdict} /> : null}
+      {data.scheda ? (
+        <SchedaHero scheda={data.scheda} v={data.verdict} />
+      ) : data.verdict ? (
+        <VerdictHero v={data.verdict} />
+      ) : null}
 
       <details className="group space-y-5">
         <summary className={`${todayCard} cursor-pointer list-none px-4 py-3 text-sm font-medium text-slate-700 sm:px-5`}>
