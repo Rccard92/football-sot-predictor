@@ -1,0 +1,255 @@
+{
+  "_nota": "Risultato dell'esame V5.3 eseguito una volta sola il 07/12/2026 (GET /api/cecchino/v5/v53-exam?start=true, commit f0b76b1a). Copia della risposta del server. Per i tiri, che non passano, le fasce di taratura sono omesse.",
+  "exam": "v5_53_exam_20261207",
+  "preregistration": "docs/v5/esami/V53_PREREGISTRAZIONE.md",
+  "history_matches": 33409,
+  "evaluated_matches": 17616,
+  "early_matches_info": 1599,
+  "referees": {"matches_with_referee_before": 11555, "filled_from_v4": 21723, "known": 659},
+  "entries_used_for_steps": {"promossa": 62, "retrocessa": 64, "nuova": 76},
+  "seconds": 12.7,
+  "passed": {"shots": false, "sot": true, "corners": true, "cards": true},
+  "stats": {
+    "shots": {
+      "matches": 17611,
+      "base": {"dev_logloss": 0.624771, "r_team_total": [20.4, 85.85]},
+      "stages": [
+        {
+          "component": "B scalino di serie",
+          "start_dev_logloss": 0.624771,
+          "tried": {
+            "scalino pieno · appoggio 0 · arbitro come oggi": 0.62368,
+            "scalino meta · appoggio 0 · arbitro come oggi": 0.623611
+          },
+          "chosen": "scalino meta · appoggio 0 · arbitro come oggi",
+          "exam_gain_info": {"n": 5290, "mean": 0.000559, "lo90": -0.000171, "hi90": 0.00129}
+        }
+      ],
+      "chosen": {"step": "meta", "theta": 0.0, "ref_delta": null, "ref_shrink": 10.0},
+      "chosen_dev_logloss": 0.623611,
+      "r_team_total": [21.0, 85.76],
+      "steps": {"shots": {"promossa": [0.8164, 1.2403], "retrocessa": [1.1526, 0.8581], "nuova": [0.9264, 1.0916]}},
+      "exam_base_minus_v53": {"n": 5290, "mean": 0.000559, "lo90": -0.000171, "hi90": 0.00129},
+      "confirm_base_minus_v53": {"n": 1574, "mean": 0.001779, "lo90": -0.000287, "hi90": 0.003844},
+      "calibration": {
+        "exam": {
+          "n": 15870, "p_pct": 73.0, "freq_pct": 73.1, "gap_pts": -0.1,
+          "bands": {
+            "70-75": {"n": 14492, "p_pct": 72.5, "freq_pct": 72.8, "gap_pts": -0.3},
+            "75-80": {"n": 1378, "p_pct": 77.7, "freq_pct": 75.8, "gap_pts": 1.9}
+          }
+        },
+        "checks": {"1_almeno_200_linee": true, "2_scarto_medio_entro_3_punti": true, "3_fasce_entro_5_punti": true},
+        "reliable": true
+      },
+      "checks": {"0_cambia_qualcosa": true, "1_esame_2025_26_sopra_zero_al_90": false, "2_conferma_2026_27_non_negativa": true, "3_taratura": true},
+      "passed": false,
+      "info": {
+        "bias_real_minus_expected": {
+          "2025": {"base": {"n": 5290, "mean": 0.113}, "v53": {"n": 5290, "mean": 0.097}},
+          "2026": {"base": {"n": 1574, "mean": -0.514}, "v53": {"n": 1574, "mean": -0.552}}
+        },
+        "early_season_base_minus_v53": {"n": 913, "mean": 0.00255, "lo90": -0.001451, "hi90": 0.00655}
+      }
+    },
+    "sot": {
+      "matches": 17611,
+      "base": {"dev_logloss": 0.632873, "r_team_total": [33.14, 90.75]},
+      "stages": [
+        {
+          "component": "B scalino di serie",
+          "start_dev_logloss": 0.632873,
+          "tried": {
+            "scalino pieno · appoggio 0 · arbitro come oggi": 0.63227,
+            "scalino meta · appoggio 0 · arbitro come oggi": 0.632293
+          },
+          "chosen": "scalino pieno · appoggio 0 · arbitro come oggi",
+          "exam_gain_info": {"n": 5290, "mean": 0.000426, "lo90": -0.000256, "hi90": 0.001109}
+        },
+        {
+          "component": "C appoggio",
+          "start_dev_logloss": 0.63227,
+          "tried": {
+            "scalino pieno · appoggio 0.25 · arbitro come oggi": 0.63022,
+            "scalino pieno · appoggio 0.5 · arbitro come oggi": 0.62944,
+            "scalino pieno · appoggio 0.75 · arbitro come oggi": 0.629966
+          },
+          "chosen": "scalino pieno · appoggio 0.5 · arbitro come oggi",
+          "exam_gain_info": {"n": 5290, "mean": 0.005098, "lo90": 0.004048, "hi90": 0.006147}
+        }
+      ],
+      "chosen": {"step": "pieno", "theta": 0.5, "ref_delta": null, "ref_shrink": 10.0},
+      "chosen_dev_logloss": 0.62944,
+      "r_team_total": [36.4, 99.0],
+      "steps": {
+        "shots": {"promossa": [0.8164, 1.2403], "retrocessa": [1.1526, 0.8581], "nuova": [0.9264, 1.0916]},
+        "sot": {"promossa": [0.7524, 1.3224], "retrocessa": [1.2066, 0.8404], "nuova": [0.9218, 1.1136]}
+      },
+      "exam_base_minus_v53": {"n": 5290, "mean": 0.005524, "lo90": 0.004364, "hi90": 0.006683},
+      "confirm_base_minus_v53": {"n": 1574, "mean": 0.004151, "lo90": 0.001774, "hi90": 0.006528},
+      "calibration": {
+        "exam": {
+          "n": 15870, "p_pct": 75.0, "freq_pct": 74.5, "gap_pts": 0.5,
+          "bands": {
+            "70-75": {"n": 9976, "p_pct": 72.8, "freq_pct": 72.5, "gap_pts": 0.3},
+            "75-80": {"n": 4812, "p_pct": 78.1, "freq_pct": 76.7, "gap_pts": 1.4},
+            "80-85": {"n": 1081, "p_pct": 82.6, "freq_pct": 83.4, "gap_pts": -0.9},
+            "85-90": {"n": 1, "p_pct": 87.2, "freq_pct": 100.0, "gap_pts": -12.8}
+          }
+        },
+        "checks": {"1_almeno_200_linee": true, "2_scarto_medio_entro_3_punti": true, "3_fasce_entro_5_punti": true},
+        "reliable": true,
+        "calibration_bins": {
+          "total": {"0": [16036, 527], "1": [19077, 1436], "2": [15520, 1945], "3": [12579, 2204], "4": [10992, 2452], "5": [9687, 2646], "6": [9096, 2992], "7": [8673, 3237], "8": [8393, 3520], "9": [8164, 3903], "10": [8164, 4261], "11": [8393, 4873], "12": [8673, 5436], "13": [9096, 6104], "14": [9687, 7041], "15": [10992, 8540], "16": [12579, 10375], "17": [15520, 13575], "18": [19077, 17641], "19": [16036, 15509]},
+          "home": {"0": [10889, 293], "1": [14023, 980], "2": [10971, 1297], "3": [9125, 1594], "4": [7960, 1707], "5": [7425, 1996], "6": [6744, 2159], "7": [6412, 2404], "8": [6249, 2609], "9": [6178, 2908], "10": [6178, 3270], "11": [6249, 3640], "12": [6412, 4008], "13": [6744, 4585], "14": [7425, 5429], "15": [7960, 6253], "16": [9125, 7531], "17": [10971, 9674], "18": [14023, 13043], "19": [10889, 10596]},
+          "away": {"0": [17255, 429], "1": [12840, 949], "2": [10472, 1339], "3": [8608, 1495], "4": [7198, 1594], "5": [6570, 1802], "6": [6146, 2011], "7": [5754, 2159], "8": [5570, 2345], "9": [5563, 2617], "10": [5563, 2946], "11": [5570, 3225], "12": [5754, 3595], "13": [6146, 4135], "14": [6570, 4768], "15": [7198, 5604], "16": [8608, 7113], "17": [10472, 9133], "18": [12840, 11891], "19": [17255, 16826]}
+        }
+      },
+      "checks": {"0_cambia_qualcosa": true, "1_esame_2025_26_sopra_zero_al_90": true, "2_conferma_2026_27_non_negativa": true, "3_taratura": true},
+      "passed": true,
+      "info": {
+        "bias_real_minus_expected": {
+          "2025": {"base": {"n": 5290, "mean": 0.069}, "v53": {"n": 5290, "mean": 0.109}},
+          "2026": {"base": {"n": 1574, "mean": -0.195}, "v53": {"n": 1574, "mean": -0.196}}
+        },
+        "early_season_base_minus_v53": {"n": 913, "mean": 0.006573, "lo90": 0.002737, "hi90": 0.010409}
+      }
+    },
+    "corners": {
+      "matches": 17611,
+      "base": {"dev_logloss": 0.654939, "r_team_total": [11.56, 72.03]},
+      "stages": [
+        {
+          "component": "B scalino di serie",
+          "start_dev_logloss": 0.654939,
+          "tried": {
+            "scalino pieno · appoggio 0 · arbitro come oggi": 0.654392,
+            "scalino meta · appoggio 0 · arbitro come oggi": 0.654236
+          },
+          "chosen": "scalino meta · appoggio 0 · arbitro come oggi",
+          "exam_gain_info": {"n": 5290, "mean": -0.000242, "lo90": -0.000932, "hi90": 0.000449}
+        },
+        {
+          "component": "C appoggio",
+          "start_dev_logloss": 0.654236,
+          "tried": {
+            "scalino meta · appoggio 0.25 · arbitro come oggi": 0.65271,
+            "scalino meta · appoggio 0.5 · arbitro come oggi": 0.652654,
+            "scalino meta · appoggio 0.75 · arbitro come oggi": 0.654059
+          },
+          "chosen": "scalino meta · appoggio 0.5 · arbitro come oggi",
+          "exam_gain_info": {"n": 5290, "mean": 0.002206, "lo90": 0.001061, "hi90": 0.00335}
+        }
+      ],
+      "chosen": {"step": "meta", "theta": 0.5, "ref_delta": null, "ref_shrink": 10.0},
+      "chosen_dev_logloss": 0.652654,
+      "r_team_total": [12.41, 73.33],
+      "steps": {
+        "shots": {"promossa": [0.8164, 1.2403], "retrocessa": [1.1526, 0.8581], "nuova": [0.9264, 1.0916]},
+        "corners": {"promossa": [0.8467, 1.2115], "retrocessa": [1.1721, 0.902], "nuova": [0.9324, 1.0544]}
+      },
+      "exam_base_minus_v53": {"n": 5290, "mean": 0.001964, "lo90": 0.000702, "hi90": 0.003226},
+      "confirm_base_minus_v53": {"n": 1574, "mean": 0.002696, "lo90": 0.00019, "hi90": 0.005202},
+      "calibration": {
+        "exam": {
+          "n": 15870, "p_pct": 74.4, "freq_pct": 74.8, "gap_pts": -0.4,
+          "bands": {
+            "70-75": {"n": 9942, "p_pct": 72.5, "freq_pct": 72.9, "gap_pts": -0.4},
+            "75-80": {"n": 5565, "p_pct": 77.1, "freq_pct": 77.7, "gap_pts": -0.5},
+            "80-85": {"n": 363, "p_pct": 82.5, "freq_pct": 83.2, "gap_pts": -0.7}
+          }
+        },
+        "checks": {"1_almeno_200_linee": true, "2_scarto_medio_entro_3_punti": true, "3_fasce_entro_5_punti": true},
+        "reliable": true,
+        "calibration_bins": {
+          "total": {"0": [134, 2], "1": [3863, 366], "2": [9906, 1345], "3": [12044, 2173], "4": [11727, 2682], "5": [10639, 2959], "6": [10029, 3264], "7": [9470, 3589], "8": [9163, 3843], "9": [9001, 4403], "10": [9001, 4598], "11": [9163, 5320], "12": [9470, 5881], "13": [10029, 6765], "14": [10639, 7680], "15": [11727, 9045], "16": [12044, 9871], "17": [9906, 8561], "18": [3863, 3497], "19": [134, 132]},
+          "home": {"0": [8021, 314], "1": [15116, 1148], "2": [12913, 1678], "3": [11245, 1945], "4": [9670, 2235], "5": [8832, 2405], "6": [8184, 2716], "7": [7890, 2962], "8": [7333, 3121], "9": [7519, 3591], "10": [7519, 3928], "11": [7333, 4212], "12": [7890, 4928], "13": [8184, 5468], "14": [8832, 6427], "15": [9670, 7435], "16": [11245, 9300], "17": [12913, 11235], "18": [15116, 13968], "19": [8021, 7707]},
+          "away": {"0": [13578, 370], "1": [16831, 1208], "2": [12671, 1572], "3": [9982, 1749], "4": [8647, 1957], "5": [7827, 2143], "6": [7312, 2326], "7": [6685, 2503], "8": [6735, 2881], "9": [6455, 3019], "10": [6455, 3436], "11": [6735, 3854], "12": [6685, 4182], "13": [7312, 4986], "14": [7827, 5684], "15": [8647, 6690], "16": [9982, 8233], "17": [12671, 11099], "18": [16831, 15623], "19": [13578, 13208]}
+        }
+      },
+      "checks": {"0_cambia_qualcosa": true, "1_esame_2025_26_sopra_zero_al_90": true, "2_conferma_2026_27_non_negativa": true, "3_taratura": true},
+      "passed": true,
+      "info": {
+        "bias_real_minus_expected": {
+          "2025": {"base": {"n": 5290, "mean": 0.122}, "v53": {"n": 5290, "mean": 0.08}},
+          "2026": {"base": {"n": 1574, "mean": 0.051}, "v53": {"n": 1574, "mean": -0.044}}
+        },
+        "early_season_base_minus_v53": {"n": 913, "mean": 0.002173, "lo90": -0.001158, "hi90": 0.005504}
+      }
+    },
+    "cards": {
+      "matches": 17610,
+      "base": {"dev_logloss": 0.633447, "r_team_total": [26.28, 17.22]},
+      "stages": [
+        {
+          "component": "A arbitro",
+          "start_dev_logloss": 0.633447,
+          "tried": {
+            "scalino nessuno · appoggio 0 · arbitro delta 0.5 S 10": 0.631042,
+            "scalino nessuno · appoggio 0 · arbitro delta 0.5 S 20": 0.631362,
+            "scalino nessuno · appoggio 0 · arbitro delta 0.75 S 10": 0.63071,
+            "scalino nessuno · appoggio 0 · arbitro delta 0.75 S 20": 0.63073,
+            "scalino nessuno · appoggio 0 · arbitro delta 1 S 10": 0.631353,
+            "scalino nessuno · appoggio 0 · arbitro delta 1 S 20": 0.63079
+          },
+          "chosen": "scalino nessuno · appoggio 0 · arbitro delta 0.75 S 10",
+          "exam_gain_info": {"n": 5290, "mean": 0.004472, "lo90": 0.003123, "hi90": 0.005821}
+        },
+        {
+          "component": "B scalino di serie",
+          "start_dev_logloss": 0.63071,
+          "tried": {
+            "scalino pieno · appoggio 0 · arbitro delta 0.75 S 10": 0.63184,
+            "scalino meta · appoggio 0 · arbitro delta 0.75 S 10": 0.631606
+          },
+          "chosen": "come prima",
+          "exam_gain_info": null
+        },
+        {
+          "component": "C appoggio",
+          "start_dev_logloss": 0.63071,
+          "tried": {
+            "scalino nessuno · appoggio 0.25 · arbitro delta 0.75 S 10": 0.630191,
+            "scalino nessuno · appoggio 0.5 · arbitro delta 0.75 S 10": 0.630471,
+            "scalino nessuno · appoggio 0.75 · arbitro delta 0.75 S 10": 0.631571
+          },
+          "chosen": "scalino nessuno · appoggio 0.25 · arbitro delta 0.75 S 10",
+          "exam_gain_info": {"n": 5290, "mean": 0.000687, "lo90": 0.000289, "hi90": 0.001085}
+        }
+      ],
+      "chosen": {"step": "nessuno", "theta": 0.25, "ref_delta": 0.75, "ref_shrink": 10.0},
+      "chosen_dev_logloss": 0.630191,
+      "r_team_total": [26.18, 17.49],
+      "steps": {},
+      "exam_base_minus_v53": {"n": 5290, "mean": 0.005159, "lo90": 0.003762, "hi90": 0.006556},
+      "confirm_base_minus_v53": {"n": 1573, "mean": 0.000895, "lo90": -0.00162, "hi90": 0.003411},
+      "calibration": {
+        "exam": {
+          "n": 15870, "p_pct": 76.1, "freq_pct": 76.0, "gap_pts": 0.1,
+          "bands": {
+            "70-75": {"n": 8838, "p_pct": 72.5, "freq_pct": 72.2, "gap_pts": 0.3},
+            "75-80": {"n": 4184, "p_pct": 78.5, "freq_pct": 78.6, "gap_pts": -0.2},
+            "80-85": {"n": 2646, "p_pct": 83.2, "freq_pct": 83.7, "gap_pts": -0.5},
+            "85-90": {"n": 202, "p_pct": 88.2, "freq_pct": 83.7, "gap_pts": 4.5}
+          }
+        },
+        "checks": {"1_almeno_200_linee": true, "2_scarto_medio_entro_3_punti": true, "3_fasce_entro_5_punti": true},
+        "reliable": true,
+        "calibration_bins": {
+          "total": {"0": [8056, 324], "1": [13945, 1013], "2": [12015, 1499], "3": [9495, 1592], "4": [8338, 1808], "5": [7707, 2052], "6": [6952, 2172], "7": [6668, 2458], "8": [6433, 2723], "9": [6367, 3037], "10": [6367, 3330], "11": [6433, 3710], "12": [6668, 4210], "13": [6952, 4780], "14": [7707, 5655], "15": [8338, 6530], "16": [9495, 7903], "17": [12015, 10516], "18": [13945, 12932], "19": [8056, 7732]},
+          "home": {"0": [3781, 151], "1": [8383, 663], "2": [9038, 1068], "3": [6600, 1119], "4": [4728, 1010], "5": [4298, 1146], "6": [4358, 1440], "7": [4366, 1618], "8": [4204, 1775], "9": [3979, 1908], "10": [3979, 2071], "11": [4204, 2429], "12": [4366, 2748], "13": [4358, 2918], "14": [4298, 3152], "15": [4728, 3718], "16": [6600, 5481], "17": [9038, 7970], "18": [8383, 7720], "19": [3781, 3630]},
+          "away": {"0": [1757, 69], "1": [8966, 655], "2": [8566, 967], "3": [5981, 983], "4": [5007, 1092], "5": [5067, 1315], "6": [5111, 1532], "7": [4831, 1809], "8": [4392, 1819], "9": [4057, 1905], "10": [4057, 2152], "11": [4392, 2573], "12": [4831, 3022], "13": [5111, 3579], "14": [5067, 3752], "15": [5007, 3915], "16": [5981, 4998], "17": [8566, 7599], "18": [8966, 8311], "19": [1757, 1688]}
+        }
+      },
+      "checks": {"0_cambia_qualcosa": true, "1_esame_2025_26_sopra_zero_al_90": true, "2_conferma_2026_27_non_negativa": true, "3_taratura": true},
+      "passed": true,
+      "info": {
+        "bias_real_minus_expected": {
+          "2025": {"base": {"n": 5290, "mean": -0.035}, "v53": {"n": 5290, "mean": 0.007}},
+          "2026": {"base": {"n": 1573, "mean": 0.262}, "v53": {"n": 1573, "mean": 0.317}}
+        },
+        "early_season_base_minus_v53": {"n": 913, "mean": 0.003136, "lo90": -0.000446, "hi90": 0.006717}
+      }
+    }
+  }
+}
