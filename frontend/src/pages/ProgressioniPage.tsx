@@ -4,7 +4,7 @@
  *  Indirizzi: /progressioni, /progressioni/:id, /progressioni/:id/mesi; la stessa pagina si apre anche dentro la
  *  scheda «Progressioni» del Diario. */
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import {
   approveMonth,
@@ -440,7 +440,14 @@ function BankChart({ d }: { d: ProgDetail }) {
   )
 }
 
-function RowsTable({ rows }: { rows: ProgRow[] }) {
+// 07/12/2026: dalla più recente alla più vecchia, così in alto ci sono le ultime e quelle in corso
+function newestFirst(rows: ProgRow[]): ProgRow[] {
+  const key = (r: ProgRow) => r.kickoff ?? `${r.day}T23:59:59`
+  return [...rows].sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : b.row_id - a.row_id))
+}
+
+function RowsTable({ rows: raw }: { rows: ProgRow[] }) {
+  const rows = newestFirst(raw)
   if (!rows.length) return <p className="px-4 py-6 text-center text-[14px] text-muted sm:px-5">Ancora nessuna giocata in progressione questo mese.</p>
   return (
     <>
@@ -516,10 +523,53 @@ function RowsTable({ rows }: { rows: ProgRow[] }) {
   )
 }
 
+/** Etichetta «eccezione» con il motivo in un tooltip (07/12/2026): il testo lungo allargava le colonne.
+ * Posizione fissa: la tabella scorre in orizzontale e taglierebbe un tooltip assoluto. Tocco = apre/chiude. */
 function ExceptionTag({ reason }: { reason: string | null }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null)
+  const show = () => {
+    const el = ref.current
+    if (!el || !reason) return
+    const r = el.getBoundingClientRect()
+    const width = Math.min(288, window.innerWidth - 16)
+    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top: r.bottom + 6, width })
+  }
+  const hide = () => setPos(null)
+  useEffect(() => {
+    if (!pos) return
+    window.addEventListener('scroll', hide, true)
+    return () => window.removeEventListener('scroll', hide, true)
+  }, [pos])
   return (
-    <span className="mt-1 block w-fit rounded-full bg-warn-bg px-2 py-0.5 text-[13px] font-medium text-warn" title={reason ?? undefined}>
-      eccezione{reason ? ` · ${reason}` : ''}
+    <span className="mt-1 block">
+      <button
+        ref={ref}
+        type="button"
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        onClick={() => (pos ? hide() : show())}
+        aria-label={reason ? `Eccezione: ${reason}` : 'Eccezione'}
+        className="inline-flex items-center gap-1 rounded-full bg-warn-bg px-2 py-0.5 text-[13px] font-medium text-warn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warn"
+      >
+        eccezione
+        {reason ? (
+          <span aria-hidden className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current text-[10px] font-semibold">
+            i
+          </span>
+        ) : null}
+      </button>
+      {pos && reason ? (
+        <span
+          role="tooltip"
+          style={{ left: pos.left, top: pos.top, width: pos.width }}
+          className="fixed z-50 whitespace-normal rounded-xl border border-line bg-surface px-3 py-2 text-[13px] leading-snug text-ink shadow-lg"
+        >
+          {reason}
+        </span>
+      ) : null}
     </span>
   )
 }
