@@ -546,10 +546,9 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
     affidabile o e' escluso: si sigilla lo stesso, cosi' il mercato si misura sempre."""
     from app.services.cecchino_v5.players_live import ALL_PREFIXES
     from app.services.cecchino_v5.scheda import (
-        SHOWN_STATES,
         cons_key,
         gate,
-        gate_reason,
+        hidden_reason,
         pick,
         player_candidates,
         team_candidates,
@@ -583,11 +582,12 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
             if c is None:
                 continue
             g = gate(track, market)
-            shown = g["state"] in SHOWN_STATES
+            hidden = hidden_reason(g, c)
+            shown = hidden is None
             quota = c.quota if c.quota is not None else c.min_quota
             cand = Candidate(f, c.market_key, c.expected, c.p, c.p, quota, c.bookmaker_id, c.taken_at)
             legs = {
-                "kind": "scheda", "market": market, "shown": shown, "gate": g, "reason": None if shown else gate_reason(g),
+                "kind": "scheda", "market": market, "shown": shown, "gate": g, "reason": hidden,
                 "min_quota": c.min_quota, "pick_label": c.label, **c.detail,
             }
             label = f"{c.label} ({c.detail['team']})" if c.detail.get("team") else c.label

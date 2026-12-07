@@ -45,3 +45,19 @@ class CecchinoV5Play(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     # combo (dal 24/10/2026): giocate della combo [{key, label}] e dettagli; bookmaker_id 0 = prodotto delle singole, -1 = senza quote
     legs_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class CecchinoV5FoundQuote(Base):
+    """Quota trovata davvero sul proprio bookmaker per un consiglio della scheda V5 (07/12/2026,
+    docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md): una per giocata e utente, solo prima del calcio d'inizio."""
+
+    __tablename__ = "cecchino_v5_found_quotes"
+    __table_args__ = (UniqueConstraint("play_id", "user_key", name="uq_cecchino_v5_found_quotes_play_user"),)
+
+    id: Mapped[int] = mapped_column(PkInteger, primary_key=True, autoincrement=True)
+    play_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)  # cecchino_v5_plays.id
+    user_key: Mapped[str] = mapped_column(String(32), nullable=False)  # u<id> oppure admin
+    user_label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    quota: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

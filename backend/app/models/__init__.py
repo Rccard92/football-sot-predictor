@@ -154,7 +154,7 @@ from app.models.cecchino_v4 import (  # Cecchino V4: tabelle proprie, additive
     CecchinoV4ShortlistItem,
     CecchinoV4TeamMap,
 )
-from app.models.cecchino_v5 import CecchinoV5Play  # Cecchino V5: giocate degli specialisti, additiva
+from app.models.cecchino_v5 import CecchinoV5FoundQuote, CecchinoV5Play  # Cecchino V5: giocate degli specialisti, quote trovate (scheda)
 
 __all__ = [
     "AnalystProgression",
@@ -295,5 +295,6 @@ __all__ = [
     "CecchinoV4Shortlist",
     "CecchinoV4ShortlistItem",
     "CecchinoV4TeamMap",
+    "CecchinoV5FoundQuote",
     "CecchinoV5Play",
 ]

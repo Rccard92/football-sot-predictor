@@ -315,8 +315,9 @@ SPECIALIST_LABELS.update({f"prob_p1parate_{i}": "Portiere, parate (P1)" for i in
 # --- Scheda per mercato (07/12/2026, richiesta dell'utente) ---------------------------------------------------------
 # Una riga per mercato, una sola giocata per riga oppure "nessun consiglio" con il motivo (docs/v5/LIVE_REGOLE.md).
 # Regola "In evidenza" di Giovanni (13/10/2026): la probabilita' piu' alta fra le linee con quota >= 1,41 e >= quota
-# minima (1,05 / probabilita'); senza quota del book conta la quota minima. Il mercato da' il consiglio solo se, sui
-# suoi consigli chiusi dal 05/12/2026, vince quanto stima (almeno CONS_GATE_N, scarto <= CONS_GATE_TOL).
+# minima (1,05 / probabilita'); senza quota del book conta la quota minima. Ogni mercato e' in prova secondo
+# docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md: bocciatura anticipata da CONS_EARLY_N esiti, giudizio a CONS_GATE_N
+# (taratura entro CONS_GATE_TOL e profitto positivo anche nel caso peggiore, intervalli a una coda al 90%).
 CONS_MARKETS: tuple[tuple[str, str, str, str], ...] = (  # (chiave, etichetta, team|player, statistica)
     ("tiri_squadra", "Tiri di squadra", "team", "shots"),
     ("porta_squadra", "Tiri in porta di squadra", "team", "sot"),
@@ -331,9 +332,15 @@ CONS_PREFIX = "cons_"
 CONS_MIN_QUOTA = 1.41
 CONS_MIN_P = 0.65
 CONS_EDGE = 1.05  # quota minima = CONS_EDGE / probabilita'
-CONS_GATE_N = 50
-CONS_GATE_TOL = 0.05
+CONS_GATE_N = 300  # giudizio: promosso o bocciato
+CONS_EARLY_N = 100  # da qui la bocciatura anticipata
+CONS_GATE_TOL = 0.03  # taratura: vinte >= stima - 3 punti
+CONS_Z = 1.2816  # intervalli a una coda al 90%
 CONS_GATE_FROM = date(2026, 12, 5)  # forza dinamica e giocatori dal vivo
+# qualita' della singola giocata: bollino se i dati sono scarsi
+CONS_SHORT_HISTORY = 10  # partite nella forza dinamica sotto cui lo storico e' corto
+CONS_QUALITY_MIN = 50  # esiti con e senza bollino per confrontarli
+CONS_QUALITY_GAP = 0.05  # con bollino vincono piu' di 5 punti meno -> non si mostrano
 # esclusi finche' la prova non dice che reggono: dove il book li quota hanno perso (diagnosi fase 2)
 CONS_PRIOR_OFF = frozenset({"angoli", "cartellini"})
 STATUS_CONS_SHOWN = "consiglio"
