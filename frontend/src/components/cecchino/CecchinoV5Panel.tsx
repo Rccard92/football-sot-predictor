@@ -544,20 +544,10 @@ function PlayerLines({ players }: { players: V5PlayerLine[] }) {
   )
 }
 
-const BADGE_BAD =
-  'inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700 ring-1 ring-rose-200'
-
 function signedPct(x: number | null): string {
   if (x == null) return '—'
   const v = Math.round(x * 100)
   return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}%`
-}
-
-/** Stato della prova del mercato (docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md). */
-function stateBadge(t: V5SchedaTrack): { cls: string; text: string } {
-  if (t.state === 'affidabile') return { cls: todayBadgeOk, text: 'promosso' }
-  if (t.state === 'non_affidabile') return { cls: BADGE_BAD, text: 'bocciato' }
-  return { cls: todayBadgeMuted, text: `in prova ${t.n}/${t.needed}` }
 }
 
 function trackText(t: V5SchedaTrack): string | null {
@@ -575,7 +565,7 @@ function trackText(t: V5SchedaTrack): string | null {
 }
 
 /** Quota trovata davvero sul proprio bookmaker: solo per i consigli sigillati e prima del calcio d'inizio. */
-function FoundQuote({ pick }: { pick: V5SchedaPick }) {
+function FoundQuote({ pick, cta = false }: { pick: V5SchedaPick; cta?: boolean }) {
   const [found, setFound] = useState(pick.found)
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState('')
@@ -613,7 +603,11 @@ function FoundQuote({ pick }: { pick: V5SchedaPick }) {
         ) : null}
         <button
           type="button"
-          className="font-medium text-blue-700 underline-offset-2 hover:underline"
+          className={
+            cta && !found
+              ? 'mt-1 w-full rounded-lg bg-cta px-3 py-2 text-sm font-medium text-cta-ink sm:w-auto'
+              : 'font-medium text-blue-700 underline-offset-2 hover:underline'
+          }
           onClick={() => {
             setValue(found ? String(found.quota).replace('.', ',') : '')
             setOpen(true)
@@ -656,9 +650,9 @@ function FoundQuote({ pick }: { pick: V5SchedaPick }) {
 }
 
 const ANALYST_TEXT: Record<V5AnalystVerdict['verdict'], { cls: string; text: string }> = {
-  confermo: { cls: 'text-emerald-700', text: 'conferma' },
-  dubbio: { cls: 'text-amber-700', text: 'ha un dubbio' },
-  scarto: { cls: 'text-rose-700', text: 'la scarterebbe' },
+  confermo: { cls: 'text-brand', text: 'conferma' },
+  dubbio: { cls: 'text-warn', text: 'ha un dubbio' },
+  scarto: { cls: 'text-loss', text: 'la scarterebbe' },
 }
 
 /** Giudizio dell'analista AI sulla giocata: solo informazione finché la sua prova non è chiusa. */
@@ -674,86 +668,284 @@ function AnalystLine({ a }: { a: V5AnalystVerdict }) {
   )
 }
 
-/** Una riga per mercato: la giocata consigliata oppure "Nessun consiglio" con il motivo, e lo stato della prova. */
-function SchedaRowItem({ row }: { row: V5SchedaRow }) {
-  const badge = stateBadge(row.track)
-  const p = row.pick
-  const track = trackText(row.track)
+// --- Il mirino come misura (prototipo 08/12/2026) ---------------------------------------------------------------
+// Stato detto con le parole del marchio, legato a un dato vero: "agganciata" = mercato promosso dalla sua prova,
+// "in mira" = mercato in prova, "fuori tiro" = nessun consiglio (regola non passata, mercato escluso o bocciato).
+
+type ReticleMark = 'locked' | 'aim' | 'won' | 'lost' | 'off'
+
+const RETICLE_R = 15
+const RETICLE_C = 2 * Math.PI * RETICLE_R
+
+/** Il mirino del logo (anello, tacca sopra e sotto, punto al centro) come misura: l'anello si riempie con la
+ *  probabilità; al centro lo stato. Il punto rosso del marchio compare solo sulle giocate agganciate. */
+function Reticle({ p, mark, size, label }: { p: number | null; mark: ReticleMark; size: number; label: string }) {
+  const [drawn, setDrawn] = useState(false)
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setDrawn(true))
+    return () => cancelAnimationFrame(id)
+  }, [])
+  const off = mark === 'off'
+  const color = mark === 'lost' ? 'var(--c-loss-text)' : mark === 'won' ? 'var(--c-accent)' : 'var(--c-brand)'
+  const arc = off || p == null ? 0 : Math.max(0, Math.min(1, p)) * RETICLE_C
   return (
-    <li className="py-3 first:pt-0 last:pb-0" data-testid={`v5-scheda-${row.market}`}>
-      <div className="mb-1 flex flex-wrap items-center gap-2">
-        <span className="text-[13px] font-medium uppercase tracking-wide text-slate-500">{row.label}</span>
-        <span className={badge.cls}>{badge.text}</span>
-      </div>
-      {p ? (
+    <svg viewBox="0 0 40 40" width={size} height={size} role="img" aria-label={label} className="shrink-0">
+      <circle
+        cx="20"
+        cy="20"
+        r={RETICLE_R}
+        fill="none"
+        strokeWidth="4"
+        strokeDasharray={off ? '2.5 4.2' : undefined}
+        style={off ? { stroke: 'var(--c-text-muted)', strokeOpacity: 0.5 } : { stroke: 'var(--c-border)' }}
+      />
+      {off ? null : (
         <>
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-[15px] font-semibold leading-snug text-slate-900">
-                {p.label}
-                {p.team ? <span className="font-normal text-slate-600"> ({p.team})</span> : null}
-              </div>
-              <div className={LABEL}>
-                probabilità <b className="text-slate-800">{pct(p.probability)}</b>
-                {p.bookmaker ? <> · {p.bookmaker}</> : <> · cerca sul tuo bookmaker</>}
-                {p.result === 'vinta' ? <> · <span className="font-medium text-emerald-700">vinta</span></> : null}
-                {p.result === 'persa' ? <> · <span className="font-medium text-rose-700">persa</span></> : null}
-                {p.result ? <FoundQuote pick={p} /> : null}
-              </div>
-              {p.quality.length ? (
-                <div className="text-[13px] text-amber-700">Dati scarsi: {p.quality.join(', ')}</div>
-              ) : null}
+          <circle
+            cx="20"
+            cy="20"
+            r={RETICLE_R}
+            fill="none"
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeDasharray={`${drawn ? arc : 0} ${RETICLE_C}`}
+            transform="rotate(-90 20 20)"
+            className="motion-safe:transition-[stroke-dasharray] motion-safe:duration-700 motion-safe:ease-out"
+            style={{ stroke: color }}
+          />
+          <line x1="20" y1="6" x2="20" y2="11.5" strokeWidth="2" strokeLinecap="round" style={{ stroke: color }} />
+          <line x1="20" y1="28.5" x2="20" y2="34" strokeWidth="2" strokeLinecap="round" style={{ stroke: color }} />
+        </>
+      )}
+      {mark === 'locked' ? <circle cx="20" cy="20" r="3.4" style={{ fill: 'var(--c-mirino)' }} /> : null}
+      {mark === 'aim' ? <circle cx="20" cy="20" r="2.8" fill="none" strokeWidth="1.6" style={{ stroke: color }} /> : null}
+      {mark === 'won' ? (
+        <path d="M15.6 20.4l3 3 5.8-6.6" fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ stroke: color }} />
+      ) : null}
+      {mark === 'lost' ? (
+        <path d="M16.6 16.6l6.8 6.8M23.4 16.6l-6.8 6.8" fill="none" strokeWidth="2.2" strokeLinecap="round" style={{ stroke: color }} />
+      ) : null}
+    </svg>
+  )
+}
+
+const CHIP = 'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide'
+const CHIP_LOCKED = `${CHIP} bg-cta text-cta-ink`
+const CHIP_AIM = `${CHIP} bg-brand-tint text-brand`
+const CHIP_OFF = `${CHIP} bg-wait-bg text-wait`
+const EYEBROW = 'text-[13px] font-medium uppercase tracking-wide text-slate-500'
+
+function pickMark(row: V5SchedaRow): ReticleMark {
+  const p = row.pick
+  if (!p) return 'off'
+  if (p.result === 'vinta') return 'won'
+  if (p.result === 'persa') return 'lost'
+  return row.state === 'affidabile' ? 'locked' : 'aim'
+}
+
+function aimWord(row: V5SchedaRow): { word: string; cls: string } {
+  if (!row.pick) return { word: 'fuori tiro', cls: CHIP_OFF }
+  return row.state === 'affidabile' ? { word: 'agganciata', cls: CHIP_LOCKED } : { word: 'in mira', cls: CHIP_AIM }
+}
+
+function trialProgress(t: V5SchedaTrack): string {
+  if (t.state === 'affidabile') return `promosso · ${t.n} esiti`
+  if (t.state === 'non_affidabile') return `bocciato · ${t.n} esiti`
+  return `prova ${t.n}/${t.needed}`
+}
+
+function reticleLabel(row: V5SchedaRow): string {
+  const p = row.pick
+  if (!p) return `${row.label}: fuori tiro`
+  const end = p.result ? `, ${p.result}` : `, ${aimWord(row).word}`
+  return `${p.label}: probabilità ${pct(p.probability)}${end}`
+}
+
+/** Stato della giocata e, a richiesta, i numeri della prova del mercato (docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md). */
+function TrialDetails({ row, word = true }: { row: V5SchedaRow; word?: boolean }) {
+  const s = aimWord(row)
+  const text = trackText(row.track)
+  return (
+    <details className="mt-1 min-w-0">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-1.5 [&::-webkit-details-marker]:hidden">
+        {word ? <span className={s.cls}>{s.word}</span> : null}
+        <span className="text-[12px] text-slate-500 underline decoration-dotted underline-offset-2">
+          {trialProgress(row.track)}
+        </span>
+      </summary>
+      {text ? <p className="mt-1 text-[12px] leading-snug text-slate-500">{text}</p> : null}
+    </details>
+  )
+}
+
+function ResultChip({ result }: { result: string | null }) {
+  if (result === 'vinta') return <span className={`${CHIP} bg-win-bg text-win`}>vinta</span>
+  if (result === 'persa') return <span className={`${CHIP} bg-loss-bg text-loss`}>persa</span>
+  return null
+}
+
+function QuotaBig({ p, size }: { p: V5SchedaPick; size: 'hero' | 'row' }) {
+  const cls = size === 'hero' ? 'text-[26px] leading-none' : 'text-xl'
+  return (
+    <>
+      <div className={`${cls} font-semibold tabular-nums text-slate-900`}>
+        {p.quota != null ? num(p.quota) : <>≥ {num(p.min_quota)}</>}
+      </div>
+      <div className="mt-0.5 text-[11px] text-slate-500">{p.quota != null ? `quota ${p.bookmaker ?? ''}`.trim() : 'quota minima'}</div>
+    </>
+  )
+}
+
+/** Il colpo della partita: la giocata mostrata più probabile, in grande. */
+function HeroShot({ row }: { row: V5SchedaRow }) {
+  const p = row.pick
+  if (!p) return null
+  return (
+    <div className="rounded-xl border border-line bg-surface-2 p-4" data-testid={`v5-scheda-${row.market}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <span className={EYEBROW}>Il colpo della partita</span>
+        <ResultChip result={p.result} />
+      </div>
+      <div className="flex items-center gap-4">
+        <Reticle p={p.probability} mark={pickMark(row)} size={84} label={reticleLabel(row)} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] text-slate-500">{row.label}</div>
+          <div className="text-[17px] font-semibold leading-snug text-slate-900">
+            {p.label}
+            {p.team ? <span className="font-normal text-slate-600"> ({p.team})</span> : null}
+          </div>
+          <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
+            <div>
+              <div className="text-[26px] font-semibold leading-none tabular-nums text-slate-900">{pct(p.probability)}</div>
+              <div className="mt-0.5 text-[11px] text-slate-500">probabilità</div>
             </div>
-            <div className="shrink-0 text-right">
-              {p.quota != null ? (
-                <>
-                  <div className="text-xl font-semibold tabular-nums text-slate-900">{num(p.quota)}</div>
-                  <div className="text-[11px] text-slate-500">quota</div>
-                </>
-              ) : (
-                <>
-                  <div className="text-xl font-semibold tabular-nums text-slate-900">≥ {num(p.min_quota)}</div>
-                  <div className="text-[11px] text-slate-500">quota minima</div>
-                </>
-              )}
+            <div>
+              <QuotaBig p={p} size="hero" />
             </div>
           </div>
-          {p.analyst ? <AnalystLine a={p.analyst} /> : null}
-          {p.result ? null : <FoundQuote pick={p} />}
-        </>
-      ) : (
-        <div>
-          <div className="text-[15px] font-medium text-slate-500">Nessun consiglio</div>
-          {row.reason ? <p className={LABEL}>{row.reason}</p> : null}
         </div>
-      )}
-      {track ? <p className="mt-0.5 text-[12px] leading-snug text-slate-400">{track}</p> : null}
+      </div>
+      <div className="mt-3">
+        {!p.bookmaker && !p.result ? <p className={LABEL}>Il book non la quota: cercala sul tuo bookmaker.</p> : null}
+        {p.quality.length ? <p className="text-[13px] text-warn">Dati scarsi: {p.quality.join(', ')}</p> : null}
+        {p.analyst ? <AnalystLine a={p.analyst} /> : null}
+        {p.result ? <p className={LABEL}><FoundQuoteSettled pick={p} /></p> : <FoundQuote pick={p} cta />}
+        <TrialDetails row={row} />
+      </div>
+    </div>
+  )
+}
+
+/** Quota trovata di una giocata chiusa, senza il separatore iniziale. */
+function FoundQuoteSettled({ pick }: { pick: V5SchedaPick }) {
+  return pick.found ? (
+    <>
+      Quota trovata <b className="text-slate-800">{num(pick.found.quota)}</b>
+    </>
+  ) : null
+}
+
+/** Una riga per mercato con consiglio: mirino piccolo, giocata, quota. */
+function SchedaRowItem({ row }: { row: V5SchedaRow }) {
+  const p = row.pick
+  if (!p) return null
+  return (
+    <li className="py-3 first:pt-0 last:pb-0" data-testid={`v5-scheda-${row.market}`}>
+      <div className="flex items-center gap-3">
+        <Reticle p={p.probability} mark={pickMark(row)} size={44} label={reticleLabel(row)} />
+        <div className="min-w-0 flex-1">
+          <div className={EYEBROW}>{row.label}</div>
+          <div className="text-[15px] font-semibold leading-snug text-slate-900">
+            {p.label}
+            {p.team ? <span className="font-normal text-slate-600"> ({p.team})</span> : null}
+          </div>
+          <div className={`${LABEL} flex flex-wrap items-center gap-x-1.5 gap-y-0.5`}>
+            <span>
+              probabilità <b className="text-slate-800">{pct(p.probability)}</b>
+              {p.bookmaker || p.result ? null : <> · cerca sul tuo bookmaker</>}
+              {p.result ? <FoundQuote pick={p} /> : null}
+            </span>
+            <ResultChip result={p.result} />
+          </div>
+        </div>
+        <div className="shrink-0 text-right">
+          <QuotaBig p={p} size="row" />
+        </div>
+      </div>
+      <div className="pl-14">
+        {p.quality.length ? <p className="text-[13px] text-warn">Dati scarsi: {p.quality.join(', ')}</p> : null}
+        {p.analyst ? <AnalystLine a={p.analyst} /> : null}
+        {p.result ? null : <FoundQuote pick={p} />}
+        <TrialDetails row={row} />
+      </div>
+    </li>
+  )
+}
+
+/** Mercato senza consiglio: riga quieta con il motivo. */
+function OffRowItem({ row }: { row: V5SchedaRow }) {
+  return (
+    <li className="flex items-start gap-3" data-testid={`v5-scheda-${row.market}`}>
+      <Reticle p={null} mark="off" size={28} label={reticleLabel(row)} />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium text-slate-700">{row.label}</div>
+        <p className={LABEL}>{row.reason ?? 'Nessun consiglio.'}</p>
+        <TrialDetails row={row} word={false} />
+      </div>
     </li>
   )
 }
 
 function SchedaHero({ scheda, v }: { scheda: V5Scheda; v: V5Verdict | undefined }) {
   const r = scheda.rules
-  const advised = scheda.rows.filter((row) => row.pick).length
+  const picked = scheda.rows.filter((row) => row.pick)
+  const off = scheda.rows.filter((row) => !row.pick)
+  // il colpo: la giocata mostrata con la probabilità più alta (a pari, la prima nell'ordine dei mercati)
+  const hero = picked.reduce<V5SchedaRow | null>(
+    (best, row) => (best === null || (row.pick?.probability ?? 0) > (best.pick?.probability ?? 0) ? row : best),
+    null,
+  )
+  const rest = picked.filter((row) => row !== hero)
   const others =
     (v?.advised.length ?? 0) + (v?.probable?.length ?? 0) + (v?.players?.length ?? 0) + (v?.combo ? 1 : 0)
   return (
     <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-scheda">
-      <div className="mb-1 flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <h3 className={todaySectionTitle}>Cosa ti propone la V5</h3>
         <span className={todayBadgeMuted}>
-          {advised} {advised === 1 ? 'consiglio' : 'consigli'} su {scheda.rows.length} mercati
+          {picked.length} {picked.length === 1 ? 'consiglio' : 'consigli'} su {scheda.rows.length} mercati
         </span>
       </div>
-      <p className={`${LABEL} mb-3`}>
-        Per ogni mercato la giocata più probabile che paga almeno {num(r.min_quota)} (e almeno la quota minima), solo se
-        la probabilità è almeno {pct(r.min_p)} e il mercato non è bocciato dalla sua prova.
-      </p>
-      <ul className="divide-y divide-slate-100">
-        {scheda.rows.map((row) => (
-          <SchedaRowItem key={row.market} row={row} />
-        ))}
-      </ul>
+      {hero ? (
+        <HeroShot row={hero} />
+      ) : (
+        <div className="flex items-center gap-4 rounded-xl border border-line bg-surface-2 p-4">
+          <Reticle p={null} mark="off" size={64} label="Nessun colpo in questa partita" />
+          <div>
+            <div className="text-[15px] font-medium text-slate-700">Nessun colpo in questa partita</div>
+            <p className={LABEL}>Nessun mercato ha una giocata che passa la regola.</p>
+          </div>
+        </div>
+      )}
+      {rest.length ? (
+        <ul className="mt-4 divide-y divide-slate-100">
+          {rest.map((row) => (
+            <SchedaRowItem key={row.market} row={row} />
+          ))}
+        </ul>
+      ) : null}
+      {off.length ? (
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <div className={`${EYEBROW} mb-2`}>
+            Fuori tiro · {off.length} {off.length === 1 ? 'mercato' : 'mercati'}
+          </div>
+          <ul className="space-y-3">
+            {off.map((row) => (
+              <OffRowItem key={row.market} row={row} />
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {v && others ? (
         <details className="group mt-4 border-t border-slate-100 pt-3">
           <summary className="cursor-pointer list-none text-sm font-medium text-slate-600">
@@ -765,13 +957,31 @@ function SchedaHero({ scheda, v }: { scheda: V5Scheda; v: V5Verdict | undefined 
           </div>
         </details>
       ) : null}
-      <p className="mt-3 text-[12px] leading-snug text-slate-400">
-        Un mercato senza quota del book si gioca solo se il tuo bookmaker paga almeno la quota minima: scrivi la quota
-        che trovi, così il profitto si misura con quote vere. Prova di ogni mercato: da {r.early_n} esiti è bocciato se
-        anche nel caso migliore vince meno della stima o perde; a {r.gate_n} è promosso se vince almeno la stima meno{' '}
-        {Math.round(r.gate_tol * 100)} punti e guadagna anche nel caso peggiore. Angoli e cartellini si mostrano solo
-        da promossi.
-      </p>
+      <details className="mt-3 border-t border-slate-100 pt-3">
+        <summary className="cursor-pointer list-none text-sm font-medium text-slate-600 [&::-webkit-details-marker]:hidden">
+          Come leggere la scheda
+        </summary>
+        <div className="mt-2 space-y-2 text-[13px] leading-snug text-slate-500">
+          <p>
+            L'anello si riempie con la probabilità. <b className="font-medium text-slate-700">In mira</b>: il mercato è
+            ancora in prova. <b className="font-medium text-slate-700">Agganciata</b>: il mercato è stato promosso dalla
+            sua prova, e solo allora compare il punto rosso. <b className="font-medium text-slate-700">Fuori tiro</b>:
+            nessun consiglio.
+          </p>
+          <p>
+            Per ogni mercato la giocata più probabile che paga almeno {num(r.min_quota)} (e almeno la quota minima),
+            solo se la probabilità è almeno {pct(r.min_p)} e il mercato non è bocciato dalla sua prova. Il colpo della
+            partita è la più probabile fra queste.
+          </p>
+          <p>
+            Un mercato senza quota del book si gioca solo se il tuo bookmaker paga almeno la quota minima: scrivi la
+            quota che trovi, così il profitto si misura con quote vere. Prova di ogni mercato: da {r.early_n} esiti è
+            bocciato se anche nel caso migliore vince meno della stima o perde; a {r.gate_n} è promosso se vince almeno
+            la stima meno {Math.round(r.gate_tol * 100)} punti e guadagna anche nel caso peggiore. Angoli e cartellini
+            si mostrano solo da promossi.
+          </p>
+        </div>
+      </details>
     </section>
   )
 }
