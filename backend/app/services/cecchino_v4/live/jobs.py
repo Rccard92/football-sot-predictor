@@ -996,7 +996,9 @@ def _fill_full_season(ctx: JobContext, spend: Callable[[], None], counts: dict[s
         ctx.heartbeat(f"partite complete {FULL_SEASON_LABEL}: {min(start + FULL_BATCH, len(todo))}/{len(todo)}", None)
 
 
-def _merge_player_stats(ctx: JobContext, fx: CecchinoV4Fixture, players: list[dict[str, Any]]) -> int:
+def _merge_player_stats(
+    ctx: JobContext, fx: CecchinoV4Fixture, players: list[dict[str, Any]], fields: tuple[str, ...] | None = None
+) -> int:
     existing = {
         r.player_api_id: r
         for r in ctx.db.scalars(select(CecchinoV4PlayerMinutes).where(CecchinoV4PlayerMinutes.fixture_id == fx.id)).all()
@@ -1008,10 +1010,82 @@ def _merge_player_stats(ctx: JobContext, fx: CecchinoV4Fixture, players: list[di
             ctx.db.add(CecchinoV4PlayerMinutes(fixture_id=fx.id, **p))
             added += 1
             continue
-        for field in PLAYER_REFRESH_FIELDS:
+        for field in fields or PLAYER_REFRESH_FIELDS:
             if field in p:
                 setattr(row, field, p.get(field))
     return added
+
+
+# Stagioni passate (08/12/2026, richiesta dell'utente): tiri, tiri in porta, falli e cartellini di ogni giocatore e la
+# risposta completa (formazioni, allenatori, eventi) servono al modello di squadra costruito dalla rosa. Con
+# /fixtures?ids= sono 20 partite a chiamata: circa 1.570 chiamate per 31.000 partite, dalla stagione piu' recente indietro.
+# Si scrivono SOLO le statistiche dei giocatori e la risposta completa. Risultato, stats_json, eventi, formazione,
+# minuti, titolari e voto delle partite passate restano come sono: i motori dal vivo e gli esami gia' fatti non cambiano.
+FULL_PAST_SEASONS = ("2025/2026", "2024/2025", "2023/2024", "2022/2023", "2021/2022")
+FULL_PAST_ENABLED = True
+FULL_PAST_EMPTY_STOP = 3  # risposte vuote di fila dopo cui si lascia la stagione per questo giro
+
+
+def apply_past_full_item(ctx: JobContext, fx: CecchinoV4Fixture, item: dict[str, Any]) -> int:
+    """Partita di una stagione passata: completa le statistiche dei giocatori e salva la risposta. Niente commit."""
+    players = normalize_players(item.get("players") or [])
+    added = _merge_player_stats(ctx, fx, players, PLAYER_STAT_FIELDS) if players else 0
+    now = ctx.clock()
+    row = ctx.db.get(CecchinoV4FixtureFull, fx.id)
+    if row is None:
+        ctx.db.add(CecchinoV4FixtureFull(fixture_id=fx.id, api_fixture_id=int(fx.api_fixture_id), payload_json=item, fetched_at=now))
+    else:
+        row.payload_json = item
+        row.fetched_at = now
+    return added
+
+
+def _fill_past_seasons(ctx: JobContext, spend: Callable[[], None], counts: dict[str, int]) -> None:
+    """Statistiche dei giocatori e risposta completa delle stagioni passate, 20 partite a chiamata. Una partita provata
+    si segna con `player_stats_fetched_at` anche se il fornitore non la restituisce, cosi' non si richiede a ogni giro;
+    una risposta del tutto vuota invece non segna nulla (potrebbe essere un errore passeggero)."""
+    for label in FULL_PAST_SEASONS:
+        todo = list(
+            ctx.db.scalars(
+                select(CecchinoV4Fixture)
+                .where(
+                    CecchinoV4Fixture.season_label == label,
+                    CecchinoV4Fixture.status.in_(tuple(FINAL_STATUSES)),
+                    CecchinoV4Fixture.player_stats_fetched_at.is_(None),
+                )
+                .order_by(CecchinoV4Fixture.kickoff_at.desc())
+            ).all()
+        )
+        empty = 0
+        for start in range(0, len(todo), FULL_BATCH):
+            chunk = todo[start : start + FULL_BATCH]
+            spend()
+            items = _history_call(ctx.client.fixtures_by_ids, [int(f.api_fixture_id) for f in chunk])
+            counts["past_full_calls"] += 1
+            by_id: dict[int, dict[str, Any]] = {}
+            for it in items or []:
+                try:
+                    by_id[int((it.get("fixture") or {}).get("id"))] = it
+                except (TypeError, ValueError):
+                    continue
+            if not by_id:
+                counts["past_full_empty"] += 1
+                empty += 1
+                if empty >= FULL_PAST_EMPTY_STOP:
+                    break
+                continue
+            empty = 0
+            now = ctx.clock()
+            for fx in chunk:
+                item = by_id.get(int(fx.api_fixture_id))
+                if item is None:
+                    counts["past_full_missing"] += 1
+                else:
+                    counts["past_player_rows_added"] += apply_past_full_item(ctx, fx, item)
+                    counts["past_full_fixtures"] += 1
+                fx.player_stats_fetched_at = now
+            ctx.db.commit()
+            ctx.heartbeat(f"stagioni passate {label}: {min(start + FULL_BATCH, len(todo))}/{len(todo)}", None)
 
 
 def _backfill_player_stats(ctx: JobContext, spend: Callable[[], None], counts: dict[str, int]) -> None:
@@ -1048,6 +1122,7 @@ def job_history_players(ctx: JobContext) -> dict[str, Any]:
         "fixtures_lists": 0, "injury_lists": 0, "injuries": 0, "players_fixtures": 0, "player_rows": 0,
         "player_stats_fixtures": 0, "player_stats_rows_added": 0, "season_start_lists": 0, "season_start_fixtures": 0,
         "full_calls": 0, "full_fixtures": 0, "full_missing": 0,
+        "past_full_calls": 0, "past_full_fixtures": 0, "past_full_missing": 0, "past_full_empty": 0, "past_player_rows_added": 0,
     }
 
     def spend() -> None:
@@ -1058,6 +1133,8 @@ def job_history_players(ctx: JobContext) -> dict[str, Any]:
         _fill_season_start(ctx, spend, counts)  # partite di agosto e settembre 2026, mai caricate in V4
         _fill_full_season(ctx, spend, counts)  # tutto della stagione in corso, 20 partite a chiamata
         _backfill_player_stats(ctx, spend, counts)  # solo le partite che la chiamata completa non ha restituito
+        if bool(ctx.params.get("full_past", FULL_PAST_ENABLED)):
+            _fill_past_seasons(ctx, spend, counts)  # statistiche dei giocatori delle cinque stagioni passate
         past = bool(ctx.params.get("past_seasons", HISTORY_PAST_SEASONS_ENABLED))
         for season in (HISTORY_SEASONS if past else ()):
             label = f"{season}/{season + 1}"
