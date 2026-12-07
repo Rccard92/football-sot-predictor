@@ -279,7 +279,6 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
       <Box title="Titolari fuori" sub={anyKnown ? 'casa · ospite' : 'rosa non nota (casa · ospite)'} time={`fornitore · letto ${hhmm(row.computed_at)}`}>
         {starters(sq?.home)} · {starters(sq?.away)}
       </Box>
-      <GoalsBox row={row} />
       <Box
         title="Meteo al via"
         highlight
@@ -299,6 +298,8 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
           'n.d.'
         )}
       </Box>
+      {/* 07/12/2026: in riga Affidabilità, Titolari fuori e Meteo; sotto Gol a gara e Segni di oggi (su telefono Gol a gara in fondo) */}
+      <GoalsBox row={row} />
       <Box title="Segni di oggi" time={`sulla quota delle ${readTime(ev)}`}>
         {ev ? (
           <span className="block text-left text-[13px] leading-5">
@@ -516,9 +517,11 @@ export function SignsTable({
   selectedKey: string | null
   onPick?: (key: string) => void
 }) {
-  // 05/12/2026: sotto 448 px (telefono) restano Segno, Bet365, prob. e prob. Cecchino; lo stato va sulla riga dei motivi
+  // 07/12/2026: sotto 448 px (telefono) tutte le colonne restano e la tabella scorre in orizzontale
+  // (dal 05/12 Cecchino, valore e stato sparivano e non si potevano vedere)
   const boxRef = useRef<HTMLElement | null>(null)
-  const narrow = useNarrow(boxRef, 448)
+  const scroll = useNarrow(boxRef, 448)
+  const narrow = false
   if (!evaluation || !evaluation.signs.length) {
     return (
       <section className="rounded-xl border border-slate-200 p-3">
@@ -538,8 +541,9 @@ export function SignsTable({
     <section ref={boxRef} className="rounded-xl border border-slate-200 p-3">
       <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Segni · decidi qui</p>
       <DisagreementBanner evaluation={evaluation} />
-      {/* 03/12/2026 (prompt 7): colonne a larghezza fissa che entrano nella scheda, niente barra orizzontale */}
-      <table className="mt-1.5 w-full table-fixed text-[13px]">
+      {scroll ? <p className="mt-1 text-[11px] text-slate-400">← scorri la tabella per Cecchino, valore e stato →</p> : null}
+      <div className="mt-1.5 overflow-x-auto overscroll-x-contain" data-testid="segni-scroll">
+      <table className={`w-full table-fixed text-[13px] ${scroll ? 'min-w-[500px]' : ''}`}>
         <thead>
           <tr className="border-b border-slate-200 text-[11px] text-slate-400">
             <th className="py-1 pl-2 text-left font-medium">Segno</th>
@@ -576,8 +580,9 @@ export function SignsTable({
           {blocked.length ? <SignGroup label="BLOCCATI · R1, anomalia, da evitare, squilibrio, R2 PT" rows={blocked} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} /> : null}
         </tbody>
       </table>
+      </div>
       <p className="mt-1 text-[12px] text-slate-500">
-        Grigio = mercato (il dato più affidabile). Azzurro = modello Cecchino (solo controllo; su schermi stretti solo la probabilità). Quote Bet365 delle {readTime(evaluation)}. ▲ ▼ = movimento
+        Grigio = mercato (il dato più affidabile). Azzurro = modello Cecchino (solo controllo). Quote Bet365 delle {readTime(evaluation)}. ▲ ▼ = movimento
         della quota dal mattino (dettaglio al passaggio del mouse).
       </p>
     </section>
@@ -1124,7 +1129,7 @@ export function GoalsBox({ row }: { row: MatchTableRow }) {
   const xg = row.expected_goals?.total ?? null
   const alerts = [g?.alert ? 'avviso Under' : null, pt?.alert ? 'avviso PT' : null].filter(Boolean)
   return (
-    <div className="col-span-2 flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+    <div className="order-last col-span-2 flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white px-2.5 py-2 @xl:order-none">
       <p className="text-center text-[11px] uppercase tracking-wide text-slate-400">Gol a gara · confronto</p>
       <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
         <Bar label="gol a gara (10)" value={g?.avg} text={dec1(g?.avg)} max={6} color="var(--c-brand)" />
