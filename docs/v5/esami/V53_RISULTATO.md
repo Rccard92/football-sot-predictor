@@ -66,10 +66,14 @@ Scalini stimati (attacco, difesa concessa) sulle prime 10 partite:
   sia V5.3). Stessa pista del punto sopra.
 - Il 2025/26 era già stato guardato una volta nella fase 2. Per questo c'è la conferma sul 2026/27.
 
-## Cosa succede adesso
+## Cosa è successo dopo
 
-- **Niente è cambiato dal vivo.** La V5.3 resta in ombra.
-- Tiri in porta, angoli e cartellini possono passare alla V5.3 per i **mercati di squadra**, con dispersione e
-  taratura dell'esame, solo dopo il sì dell'utente. Da quel giorno la prova della scheda di quei mercati riparte da zero.
-- I tiri restano com'è oggi. Nessun secondo tentativo sugli stessi dati.
-- I motori dei giocatori restano sulle attese di oggi.
+- **07/12/2026 sera, sì dell'utente**: tiri in porta, angoli e cartellini dei **mercati di squadra** sono passati alla
+  V5.3 (versione `v5_live_v4_20261208`, commit `0ace8780`; regole in docs/v5/LIVE_REGOLE.md). Scalini, dispersioni e
+  fasce di taratura sono quelli di questo esame.
+- La prova della scheda di tiri in porta di squadra, angoli e cartellini è ripartita da zero: contano le giocate dal
+  08/12/2026. Angoli e cartellini restano esclusi finché non sono promossi.
+- I tiri restano sulla fase 2. Nessun secondo tentativo sugli stessi dati.
+- I motori dei giocatori restano sulle attese di prima.
+- Controllo dal vivo su Fiorentina–Cagliari del 07/12: tiri identici a prima (29,57); tiri in porta 9,85 → 9,91;
+  angoli 9,98 → 9,99; cartellini 3,20 → 3,06 (arbitro Bonacina 0,985 → 0,924, ora con le sue partite V4).
