@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { WeatherIcon } from './WeatherIcon'
 import type {
   DiffLevel,
   EvaluatedSign,
@@ -86,6 +87,48 @@ export function SaveButton({ sign, disabledReason, onClick }: { sign: EvaluatedS
       <span className="hidden sm:inline">{b.text}</span>
       <span className="sm:hidden">{b.short}</span>
     </button>
+  )
+}
+
+/** Barra che sale dal fondo quando si sceglie un segno (07/12/2026): si salva senza risalire alla testata.
+ * Resta attaccata in basso mentre si scorre la scheda; colori del tema (Campo/Notte), rossa per le eccezioni. */
+export function StickySave({ sign, onSave, onClear }: { sign: EvaluatedSign; onSave: () => void; onClear: () => void }) {
+  const b = saveButtonFor(sign)
+  const exc = b.tone === 'red'
+  return (
+    <div className="pointer-events-none sticky bottom-3 z-30 flex justify-center px-1 pt-2" data-testid="salva-giocata-barra">
+      <div
+        key={sign.key}
+        className={`pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-2xl border p-1.5 pl-3 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.45)] backdrop-blur motion-safe:animate-[ck-rise_.35s_cubic-bezier(0.2,0.8,0.2,1)_both] ${
+          exc ? 'border-loss/40 bg-loss-bg/95' : 'border-brand/40 bg-surface/95'
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] uppercase tracking-wide text-muted">{exc ? 'Eccezione scelta' : 'Segno scelto'}</p>
+          <p className={`truncate text-[14px] font-semibold ${exc ? 'text-loss' : 'text-ink'}`}>
+            {signLabel(sign.label)} <span className="font-normal text-muted">a</span> {q2(sign.q)}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Togli la scelta"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[18px] text-muted hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        >
+          ×
+        </button>
+        <button
+          type="button"
+          onClick={onSave}
+          data-testid="salva-giocata-sticky"
+          className={`shrink-0 rounded-xl px-4 py-2.5 text-[14px] font-semibold text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+            exc ? 'bg-loss hover:opacity-90 focus-visible:ring-loss' : 'bg-brand hover:bg-brand-strong focus-visible:ring-brand'
+          }`}
+        >
+          {exc ? '🔒 Compra' : '+ Salva giocata'}
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -244,8 +287,13 @@ export function FiveBoxes({ row }: { row: MatchTableRow }) {
         time={w?.fetched_at && w.status === 'ok' ? `previsione delle ${hhmm(w.fetched_at)}` : 'previsione n.d.'}
       >
         {w?.kickoff ? (
-          <span title={w.kickoff.text}>
-            {w.kickoff.icon} {w.kickoff.temperature != null ? `${Math.round(w.kickoff.temperature)}°C` : 'n.d.'}
+          // 07/12/2026: icona a colori (sole, nuvola, pioggia...) al posto dell'emoji, nello stesso riquadro
+          <span title={w.kickoff.text} className="inline-flex items-center gap-2">
+            <WeatherIcon code={w.kickoff.code} at={w.kickoff.at} fallback={w.kickoff.icon} size={52} />
+            <span className="flex flex-col items-start leading-tight">
+              <span className="text-[20px]">{w.kickoff.temperature != null ? `${Math.round(w.kickoff.temperature)}°C` : 'n.d.'}</span>
+              <span className="text-[12px] font-medium text-slate-500">{w.kickoff.text}</span>
+            </span>
           </span>
         ) : (
           'n.d.'
