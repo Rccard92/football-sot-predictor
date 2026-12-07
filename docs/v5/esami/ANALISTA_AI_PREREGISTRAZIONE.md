@@ -1,0 +1,105 @@
+# Analista AI della V5 — protocollo e prova, preregistrazione (08/12/2026)
+
+Scritta prima del primo giudizio. Le regole non cambiano a prova in corso: una modifica va scritta nel registro in
+fondo, con data e motivo, e vale solo per i giudizi dati dopo.
+
+## Perché
+
+La V5 stima le giocate dai numeri (medie del campionato, forza delle squadre, arbitro). Non vede quello che nei numeri
+non c'è: assenze dell'ultima ora, turnover prima di una coppa, motivazioni, meteo, cambio di allenatore. E non si
+accorge dei propri errori di dati (squadra collegata male, storico fermo). Nel Diario questo ultimo pezzo lo fanno
+Giovanni e Cristian. Qui lo fa un analista AI: Claude, dalla chat, collegato al Cecchino con l'MCP. Nessun costo di
+token dentro il Cecchino.
+
+L'analista non cambia mai la probabilità del modello, la giocata sigillata, la prova della scheda o i suoi numeri. Dà
+solo un giudizio scritto su ogni giocata della scheda, prima del calcio d'inizio. Diario e Progressioni non c'entrano:
+tabelle, indirizzi e strumenti sono solo della V5.
+
+## Cosa giudica
+
+Le giocate della scheda V5 già sigillate (`cons_<mercato>`), mostrate o nascoste, delle partite che prende in esame.
+Di una partita presa in esame giudica tutte le giocate sigillate in quel momento: non può sceglierne alcune e saltarne
+altre. Se dopo arrivano giocate nuove (i giocatori, con la formazione), le giudica con un secondo invio.
+
+Può saltare partite intere (di sabato sono troppe), ma solo prima del calcio d'inizio: il server rifiuta ogni giudizio
+a partita iniziata. Vale l'ultimo giudizio salvato prima del calcio d'inizio.
+
+## Protocollo: i sei controlli, uguali per ogni partita
+
+Per ogni partita l'analista legge il dossier del Cecchino e cerca notizie recenti sul web. Poi segna ogni controllo
+con uno di tre valori: `niente` (cercato, nulla da segnalare), `segnalo` (trovato qualcosa che tocca una giocata),
+`non_trovato` (non ci sono notizie affidabili: capita spesso nei campionati minori).
+
+1. **assenze**: infortunati, squalificati, giocatori chiave fuori o in dubbio che la formazione del Cecchino non ha.
+2. **turnover**: coppa o partita importante nei tre giorni prima o dopo, riposo annunciato dei titolari.
+3. **motivazione**: partita senza obiettivi, squadra già salva o già retrocessa, derby, scontro diretto.
+4. **meteo**: pioggia forte, vento, neve, campo pesante (conta per tiri, tiri in porta e angoli).
+5. **allenatore**: cambio di allenatore o di modulo nelle ultime tre partite.
+6. **dati**: i numeri del dossier sono credibili? Squadra giusta, storico aggiornato (ultima partita vicina), arbitro
+   giusto, attesa coerente con le ultime partite vere.
+
+Non si guardano le quote per decidere: il giudizio riguarda la partita, non il prezzo.
+
+## Il giudizio di ogni giocata
+
+- **confermo**: nessun controllo tocca questa giocata.
+- **dubbio**: c'è qualcosa contro la giocata, ma non abbastanza chiaro o non abbastanza forte.
+- **scarto**: c'è un motivo preciso, fuori dai numeri o un errore nei numeri, per cui la giocata vale meno di quanto
+  stima il modello. Serve il motivo e una nota con il fatto.
+
+Motivo, uno solo: `assenze`, `turnover`, `motivazione`, `meteo`, `allenatore`, `dati`, `formazione` (il giocatore
+della giocata non parte titolare o cambia ruolo), `altro`. Con `confermo` il motivo è `nessuno`.
+
+Un fatto che va a favore della giocata non cambia il giudizio: resta `confermo` e si scrive nella nota.
+
+## Cosa si misura
+
+Sulle giocate giudicate con esito vinta o persa. Per ogni giocata lo scarto è: 1 se vinta, 0 se persa, meno la
+probabilità sigillata. Così giocate con stime diverse si confrontano sullo stesso metro.
+
+**Misura principale**: scarto medio delle giocate `confermo` meno scarto medio delle giocate `scarto`. Se l'analista
+vede davvero qualcosa, le giocate che scarta vincono meno della loro stima e meno di quelle che conferma: la differenza
+è positiva. L'incertezza si calcola per partita (le giocate della stessa partita si muovono insieme), intervallo a una
+coda al 90% (z = 1,2816), come nella prova della scheda.
+
+Le giocate `dubbio` si contano e si mostrano, ma non entrano nella misura principale.
+
+## Regole del giudizio sulla prova
+
+1. **Giudizio**: quando ci sono almeno 300 giocate giudicate con esito e almeno 40 di queste sono `scarto`.
+   - **Promosso** se il limite basso della differenza è sopra zero: anche nel caso peggiore le scartate vanno peggio
+     delle confermate.
+   - **Bocciato** altrimenti: le scartate vincono circa quanto le confermate, l'analista non aggiunge nulla.
+2. **Troppo pochi scarti**: se a 600 giocate giudicate con esito gli `scarto` sono ancora meno di 40, bocciato come
+   filtro: scarta troppo di rado per servire e per essere misurato.
+3. Nessun giudizio anticipato, né in bene né in male: prima delle soglie lo stato è «in prova».
+4. Finché è in prova il giudizio si mostra nella scheda come informazione («Analista AI, in prova»). La giocata resta
+   mostrata e conta nella prova della scheda come tutte le altre.
+5. Se promosso, cosa fare delle giocate scartate (nasconderle, segnarle) lo decide l'utente: non scatta da solo.
+   Se bocciato, i giudizi non si mostrano più nella scheda.
+
+## Cosa si guarda in più, senza soglia
+
+- vinte e stima per motivo dello scarto (assenze, turnover, ...), per capire dove l'analista vede giusto;
+- mostrate e nascoste a parte;
+- quanti `segnalo` sul controllo dei dati corrispondono a un errore vero del Cecchino: questo vale anche se il filtro
+  viene bocciato, perché sono difetti da correggere.
+
+## Limiti noti
+
+- Non è dimostrato che un'AI aggiunga qualcosa a statistiche tarate: è quello che la prova deve dire.
+- Nei campionati minori le notizie sono poche: molti `non_trovato`, pochi scarti.
+- Chi giudica sa quali giocate sono mostrate. Non conosce l'esito: il server accetta giudizi solo prima del calcio
+  d'inizio.
+- I giudizi li dà Claude dalla chat quando l'utente lo chiede (o un'attività pianificata): i giorni senza analisi
+  non hanno giudizi e non contano.
+
+## Dove sta
+
+- regole e conti: `backend/app/services/cecchino_v5/analyst.py`;
+- tabelle: `cecchino_v5_analyst_reports` (una riga per partita) e `cecchino_v5_analyst_verdicts` (una per giocata);
+- strumenti MCP: `cecchino_v5_dossier`, `cecchino_v5_giudica`, `cecchino_v5_analista_prova`.
+
+## Registro delle modifiche
+
+Nessuna.
