@@ -391,15 +391,17 @@ function useNarrow(ref: { current: HTMLElement | null }, px: number): boolean {
   return narrow
 }
 
-function SignRow({ s, selected, onPick, narrow, stale }: { s: EvaluatedSign; selected: boolean; onPick?: () => void; narrow: boolean; stale?: boolean }) {
+function SignRow({ s, selected, onPick, narrow, stale, pin }: { s: EvaluatedSign; selected: boolean; onPick?: () => void; narrow: boolean; stale?: boolean; pin?: boolean }) {
   const live = s.state === "playable" || s.state === "check"
   const reasons = s.state === "playable" ? [] : s.reasons
   const detail = reasons.length > 0 || s.notes.length > 0 || (!live && !!onPick)
   const bg = selected ? "bg-brand-tint" : ""
+  // 07/12/2026: su telefono la colonna del segno resta ferma mentre i numeri scorrono
+  const pinCell = pin ? `sticky left-0 z-10 shadow-[3px_0_4px_-3px_rgba(0,0,0,0.35)] ${selected ? "bg-brand-tint" : "bg-white"}` : ""
   return (
     <>
       <tr className={`align-top ${detail ? "" : "border-b border-slate-100"} ${bg}`}>
-        <td className="py-1.5 pl-2 pr-1">
+        <td className={`py-1.5 pl-2 pr-1 ${pinCell}`}>
           <span className="flex items-start gap-1.5">
             <span className="inline-flex w-5 shrink-0 justify-center pt-px">
               {live && onPick ? (
@@ -456,6 +458,7 @@ function SignRow({ s, selected, onPick, narrow, stale }: { s: EvaluatedSign; sel
       {detail ? (
         <tr className={`border-b border-slate-100 ${bg}`} data-testid="segno-motivi">
           <td colSpan={narrow ? 4 : 7} className="pb-1.5 pl-[34px] pr-2">
+            <div className={pin ? "sticky left-[34px] max-w-[270px]" : undefined}>
             {/* su schermi stretti lo stato sta qui, davanti ai motivi */}
             {narrow ? (
               <span className="mr-1.5 inline-block rounded-md px-1.5 text-[11px] font-semibold leading-4" style={TAG_STYLE[s.state]}>
@@ -491,6 +494,7 @@ function SignRow({ s, selected, onPick, narrow, stale }: { s: EvaluatedSign; sel
                 {s.coverage ? "compra come copertura" : "compra come eccezione"}
               </button>
             ) : null}
+            </div>
           </td>
         </tr>
       ) : null}
@@ -498,11 +502,11 @@ function SignRow({ s, selected, onPick, narrow, stale }: { s: EvaluatedSign; sel
   )
 }
 
-function GroupRow({ label, cols }: { label: string; cols: number }) {
+function GroupRow({ label, cols, pin }: { label: string; cols: number; pin?: boolean }) {
   return (
     <tr className="bg-slate-50">
       <td colSpan={cols} className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-        {label}
+        <span className={pin ? "sticky left-2 inline-block max-w-[280px]" : undefined}>{label}</span>
       </td>
     </tr>
   )
@@ -543,10 +547,10 @@ export function SignsTable({
       <DisagreementBanner evaluation={evaluation} />
       {scroll ? <p className="mt-1 text-[11px] text-slate-400">← scorri la tabella per Cecchino, valore e stato →</p> : null}
       <div className="mt-1.5 overflow-x-auto overscroll-x-contain" data-testid="segni-scroll">
-      <table className={`w-full table-fixed text-[13px] ${scroll ? 'min-w-[500px]' : ''}`}>
+      <table className={`w-full table-fixed text-[13px] ${scroll ? 'min-w-[440px]' : ''}`}>
         <thead>
           <tr className="border-b border-slate-200 text-[11px] text-slate-400">
-            <th className="py-1 pl-2 text-left font-medium">Segno</th>
+            <th className={`py-1 pl-2 text-left font-medium ${scroll ? "sticky left-0 z-10 w-[124px] bg-white shadow-[3px_0_4px_-3px_rgba(0,0,0,0.35)]" : ""}`}>Segno</th>
             <th className="w-[56px] px-1 py-1 text-right font-medium" style={{ background: C.market.bg }}>
               Bet365
             </th>
@@ -573,11 +577,11 @@ export function SignsTable({
         </thead>
         <tbody>
           {groups.map(({ g, rows }) => (
-            <SignGroup key={g} label={g} rows={rows} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} />
+            <SignGroup key={g} label={g} rows={rows} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} pin={scroll} />
           ))}
           {/* correttivi del 04/12/2026 (prompt 9): due sottotitoli, sempre visibili, con «compra come eccezione» */}
-          {out.length ? <SignGroup label="FUORI FASCIA" rows={out} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} /> : null}
-          {blocked.length ? <SignGroup label="BLOCCATI · R1, anomalia, da evitare, squilibrio, R2 PT" rows={blocked} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} /> : null}
+          {out.length ? <SignGroup label="FUORI FASCIA" rows={out} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} pin={scroll} /> : null}
+          {blocked.length ? <SignGroup label="BLOCCATI · R1, anomalia, da evitare, squilibrio, R2 PT" rows={blocked} selectedKey={selectedKey} pick={pick} narrow={narrow} secondDone={evaluation.second_read.done} pin={scroll} /> : null}
         </tbody>
       </table>
       </div>
@@ -589,12 +593,12 @@ export function SignsTable({
   )
 }
 
-function SignGroup({ label, rows, selectedKey, pick, narrow, secondDone }: { label: string; rows: EvaluatedSign[]; selectedKey: string | null; pick?: (key: string) => () => void; narrow: boolean; secondDone?: boolean }) {
+function SignGroup({ label, rows, selectedKey, pick, narrow, secondDone, pin }: { label: string; rows: EvaluatedSign[]; selectedKey: string | null; pick?: (key: string) => () => void; narrow: boolean; secondDone?: boolean; pin?: boolean }) {
   return (
     <>
-      <GroupRow label={label} cols={narrow ? 4 : 7} />
+      <GroupRow label={label} cols={narrow ? 4 : 7} pin={pin} />
       {rows.map((s) => (
-        <SignRow key={s.key} s={s} selected={selectedKey === s.key} onPick={pick ? pick(s.key) : undefined} narrow={narrow} stale={Boolean(secondDone) && s.q_source === "morning"} />
+        <SignRow key={s.key} s={s} selected={selectedKey === s.key} onPick={pick ? pick(s.key) : undefined} narrow={narrow} stale={Boolean(secondDone) && s.q_source === "morning"} pin={pin} />
       ))}
     </>
   )
