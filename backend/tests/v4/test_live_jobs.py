@@ -433,6 +433,77 @@ def test_history_players_saves_full_fixtures_in_batches(db):
     assert [p for e, p in fake2.calls if e == "fixtures" and "ids" in p] == []  # gia' salvata: nessuna nuova chiamata
 
 
+class _PastOnly(FakeClient):
+    """Senza l'elenco della stagione in corso: altrimenti la partita spostata in una stagione passata tornerebbe indietro."""
+
+    def get_fixtures(self, league_id, season, status=None):
+        self._record("fixtures", {"league": league_id, "season": season, "status": status})
+        return []
+
+
+def test_history_players_fills_past_seasons_without_touching_match_data(db):
+    from app.models.cecchino_v4 import CecchinoV4FixtureFull
+    from app.services.cecchino_v4.live.normalize import normalize_players
+
+    _run(db, "fixtures", params={"days": 0})
+    fx = _fixture(db, 1003)
+    fx.season_label = "2025/2026"  # una partita di una stagione passata: ha solo minuti, titolare e voto
+    sample = next(p for p in normalize_players(FakeClient().get_fixture_players(1003)) if p["shots_total"] is not None)
+    db.add(CecchinoV4PlayerMinutes(
+        fixture_id=fx.id, team_api_id=sample["team_api_id"], player_api_id=sample["player_api_id"], player_name="Vecchia riga",
+        minutes=1, started=not sample["started"], rating=1.0,
+    ))
+    db.commit()
+
+    later = NOW + timedelta(days=1)
+    job, fake = _run(db, "history_players", fake=_PastOnly(), now=later)
+    assert job.status == "done", job.error_message
+    assert [p for e, p in fake.calls if e == "fixtures" and "ids" in p] == [{"ids": "1003"}]  # 20 partite a chiamata
+    assert "fixtures/players" not in fake.endpoints()
+    assert job.result_json["past_full_fixtures"] == 1 and job.result_json["past_full_missing"] == 0
+    assert job.result_json["full_fixtures"] == 0  # non e' della stagione in corso
+
+    fx = _fixture(db, 1003)
+    assert fx.player_stats_fetched_at is not None and db.get(CecchinoV4FixtureFull, fx.id) is not None
+    # i dati della partita passata non si toccano: niente statistiche di squadra, eventi o formazione nuovi
+    assert fx.stats_json is None and fx.events_json is None and fx.lineups_json is None and fx.lineups_status != "ufficiali"
+    rows = {r.player_api_id: r for r in db.scalars(select(CecchinoV4PlayerMinutes).where(CecchinoV4PlayerMinutes.fixture_id == fx.id)).all()}
+    old = rows[sample["player_api_id"]]
+    assert old.shots_total == sample["shots_total"] and old.shots_on == sample["shots_on"]  # statistiche completate
+    assert (old.minutes, old.started, old.rating, old.player_name) == (1, not sample["started"], 1.0, "Vecchia riga")  # il resto resta
+    assert len(rows) > 1 and job.result_json["past_player_rows_added"] == len(rows) - 1  # i giocatori mancanti si aggiungono
+
+    job2, fake2 = _run(db, "history_players", fake=_PastOnly(), now=later)
+    assert [p for e, p in fake2.calls if e == "fixtures" and "ids" in p] == []  # gia' fatta: nessuna nuova chiamata
+
+
+def test_past_seasons_mark_missing_fixtures_but_not_empty_answers(db):
+    _run(db, "fixtures", params={"days": 0})
+    fx = _fixture(db, 1003)
+    fx.season_label = "2024/2025"
+    db.commit()
+
+    class Empty(_PastOnly):
+        def get_fixtures_by_ids(self, api_fixture_ids):
+            self._record("fixtures", {"ids": "-".join(str(int(i)) for i in api_fixture_ids)})
+            return []
+
+    later = NOW + timedelta(days=1)
+    off, _ = _run(db, "history_players", fake=Empty(), now=later, params={"full_past": False})
+    assert off.status == "done" and off.result_json["past_full_calls"] == 0  # spento dal parametro: nessuna chiamata
+    job, fake = _run(db, "history_players", fake=Empty(), now=later)
+    assert job.status == "done" and job.result_json["past_full_empty"] == 1
+    assert _fixture(db, 1003).player_stats_fetched_at is None  # risposta vuota: si riprova al prossimo giro
+
+    class Other(_PastOnly):
+        def get_fixtures_by_ids(self, api_fixture_ids):
+            return [{"fixture": {"id": 999999}, "players": []}] if super().get_fixtures_by_ids(api_fixture_ids) is not None else []
+
+    job, fake = _run(db, "history_players", fake=Other(), now=later)
+    assert job.result_json["past_full_missing"] == 1 and job.result_json["past_full_fixtures"] == 0
+    assert _fixture(db, 1003).player_stats_fetched_at is not None  # il fornitore non la da': non si richiede piu'
+
+
 def test_pick_team_names_links_only_clear_majorities():
     from app.services.cecchino_v4.live.jobs import pick_team_names
 
