@@ -77,7 +77,8 @@ Differenze appaiate partita per partita, forbice al 90%.
    zero. Se la rosa non batte le medie semplici, i giocatori non aggiungono niente.
 3. **Le giocate scelte reggono** (vedi sotto).
 
-La statistica **passa** se valgono tutte e tre. Si riportano comunque, per informazione, «dal vivo − numeri di
+La statistica **passa** se valgono la 1 e la 2 e le giocate scelte non sono bocciate (vedi sotto: se sono troppo poche
+per giudicarle non è una bocciatura). Si riportano comunque, per informazione, «dal vivo − numeri di
 stagione»: se le medie semplici battono il modello dal vivo e la rosa no, il difetto è il freno del modello di oggi e
 si propone di correggere quello, con un suo esame.
 
@@ -98,8 +99,10 @@ Reggono se, sul periodo d'esame:
 - vincono più di quanto dicono i numeri di stagione anche nel caso peggiore (limite basso a una coda al 90% sopra la
   probabilità media dei numeri di stagione).
 
-Sotto 150 giocate la regola non è giudicabile e la statistica non passa. Per informazione si riportano anche le
-soglie a 5 e a 12 punti.
+Sotto 150 giocate la regola **non è giudicabile**: non è una bocciatura, perché nessun numero di giocate è
+obbligatorio. In quel caso la statistica si giudica sulla 1 e sulla 2 e le giocate scelte si misurano in avanti, finché
+non sono abbastanza. Sono bocciate solo se, essendo almeno 150, non vincono quanto stimato o non più delle medie.
+Per informazione si riportano anche le soglie a 5 e a 12 punti.
 
 ## Gambe da combo (giudicate a parte)
 
@@ -119,8 +122,10 @@ restano sul modello di oggi finché non hanno un loro esame.
 ## Quante giocate
 
 Nessun numero da raggiungere. Regola dell'utente (08/12/2026): «l'obiettivo è avere le partite giuste, non un numero
-di partite giuste»; dieci al giorno sono già tante. La soglia della tesi non si abbassa per averne di più. Il minimo
-di 150 giocate serve solo a poter giudicare l'esame, non è un obiettivo: se sono meno, la regola resta non giudicata.
+di partite giuste»; dieci al giorno sono già tante. Ribadita prima del lancio: niente è obbligatorio, né un numero di
+partite né le combo; si agisce in base a quello che c'è davanti, e «oggi niente» è una risposta valida. La soglia della
+tesi non si abbassa per averne di più. Il minimo di 150 giocate serve solo a poter giudicare l'esame, non è un
+obiettivo: se sono meno, la regola resta non giudicata.
 L'esame riporta quante giocate scelte escono in media al giorno.
 
 ## Cosa succede dopo
@@ -147,3 +152,6 @@ L'esame riporta quante giocate scelte escono in media al giorno.
 
 - 08/12/2026, prima del lancio e prima di qualunque numero: aggiunte le gambe da combo (giudicate a parte) e la regola
   «nessun numero di giocate da raggiungere», su indicazione dell'utente arrivata mentre si scriveva il codice.
+- 08/12/2026, prima del lancio e prima di qualunque numero: con meno di 150 giocate scelte la regola è «non
+  giudicabile» e non più «non passa». Motivo: l'utente ha ribadito che nessun numero è obbligatorio; bocciare il modello
+  perché trova poche giocate sarebbe stato il contrario.

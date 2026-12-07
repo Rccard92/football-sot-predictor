@@ -335,6 +335,17 @@ def picks_checks(s: dict[str, Any]) -> dict[str, bool]:
     }
 
 
+PICKS_OK, PICKS_BAD, PICKS_FEW = "reggono", "non_reggono", "troppo_poche"
+
+
+def picks_status(s: dict[str, Any]) -> str:
+    """Poche giocate non sono un difetto (nessun numero e' obbligatorio): sotto il minimo la regola non si giudica."""
+    c = picks_checks(s)
+    if not c["enough"]:
+        return PICKS_FEW
+    return PICKS_OK if c["calibrated"] and c["beats_season"] else PICKS_BAD
+
+
 def examine_stat(preds: list[Pred], stat: str, r: tuple[float, float], exam_to: date) -> dict[str, Any]:
     ok = [p for p in preds if usable(p, stat)]
     dev = [p for p in ok if DEV_FROM <= p.f.day <= DEV_TO]
@@ -381,11 +392,13 @@ def examine_stat(preds: list[Pred], stat: str, r: tuple[float, float], exam_to: 
         "picks": summary,
         "picks_info": {str(m): picks_summary(v) for m, v in picks.items()},
         # giudicate a parte: non cambiano il giudizio sulla statistica
-        "combo_legs": {**legs_summary, "checks": picks_checks(legs_summary), "matches": len(per_match),
+        "combo_legs": {**legs_summary, "checks": picks_checks(legs_summary), "status": picks_status(legs_summary), "matches": len(per_match),
                        "matches_with_2_or_more": sum(1 for n in per_match.values() if n >= 2)},
         "picks_per_day": round(summary["n"] / max(1, (exam_to - EXAM_FROM).days + 1), 2),
         "checks": checks,
-        "passed": all(checks.values()),
+        "picks_status": picks_status(summary),
+        # passa se la rosa batte tutte e due le stime e le giocate scelte, quando sono abbastanza da giudicarle, reggono
+        "passed": checks["beats_live"] and checks["beats_season"] and picks_status(summary) != PICKS_BAD,
         "season_alone_beats_live": bool(info.get("lo90") is not None and info["lo90"] > 0),
         "examples": examples,
     }

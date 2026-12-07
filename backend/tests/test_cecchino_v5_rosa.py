@@ -163,6 +163,10 @@ def test_picks_are_judged_on_count_calibration_and_distance():
     flat = x.picks_checks(x.picks_summary(picks(200, 104, 0.60, 0.50)))
     assert flat == {"enough": True, "calibrated": False, "beats_season": False}  # vincono come dicevano le medie
     assert x.picks_summary([])["n"] == 0
+    # poche giocate non sono una bocciatura: la regola resta da giudicare in avanti
+    assert x.picks_status(x.picks_summary(picks(100, 61, 0.60, 0.50))) == x.PICKS_FEW
+    assert x.picks_status(x.picks_summary([])) == x.PICKS_FEW
+    assert x.picks_status(good) == x.PICKS_OK and x.picks_status(x.picks_summary(picks(200, 104, 0.60, 0.50))) == x.PICKS_BAD
 
 
 def test_blend_and_scale():
@@ -183,7 +187,8 @@ def test_exam_runs_end_to_end_on_a_synthetic_season():
     ll = res["exam"]["logloss"]
     assert ll["season"] < ll["live"] and ll["squad"] < ll["live"]  # squadre molto diverse: la media fissa sbaglia di piu'
     assert set(res["checks"]) == {"beats_live", "beats_season", "picks_enough", "picks_calibrated", "picks_beats_season"}
-    assert isinstance(res["passed"], bool) and res["passed"] == all(res["checks"].values())
+    assert res["picks_status"] in (x.PICKS_OK, x.PICKS_BAD, x.PICKS_FEW)
+    assert res["passed"] == (res["checks"]["beats_live"] and res["checks"]["beats_season"] and res["picks_status"] != x.PICKS_BAD)
     assert set(res["picks_info"]) == {"0.05", "0.08", "0.12"} and res["picks_info"]["0.05"]["n"] >= res["picks_info"]["0.12"]["n"]
     assert {"n", "checks", "matches", "matches_with_2_or_more"} <= set(res["combo_legs"]) and res["picks_per_day"] >= 0
     assert len(res["examples"]) <= x.EXAMPLES
