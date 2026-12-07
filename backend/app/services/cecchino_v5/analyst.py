@@ -11,6 +11,7 @@ tabelle dell'analista. Diario e Progressioni non importano questo modulo e quest
 
 from __future__ import annotations
 
+import logging
 import math
 from datetime import date, datetime, timezone
 from typing import Any
@@ -21,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.services.cecchino_v5.constants import CONS_MARKETS, CONS_PREFIX, CONS_Z, STATUS_CONS_SHOWN
 
+logger = logging.getLogger(__name__)
 ROME = ZoneInfo("Europe/Rome")
 ANALYST_FROM = date(2026, 12, 8)
 
@@ -48,6 +50,7 @@ _PLAYER_COLUMN = {"shots": "shots_total", "sot": "shots_on", "fouls": "fouls_com
 PROTOCOL: dict[str, Any] = {
     "doc": "docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md",
     "come": [
+        "0. L'elenco mostra solo le partite esposte: quelle dove il modello e' piu' fragile (campo exposure).",
         "1. Chiedi il dossier completo di poche partite per volta (fixture_ids, al massimo 8).",
         "2. Per ogni partita cerca sul web notizie recenti e segna i sei controlli.",
         "3. Giudica TUTTE le giocate sigillate della partita: non puoi sceglierne alcune.",
@@ -72,6 +75,13 @@ PROTOCOL: dict[str, Any] = {
         "scarto": "motivo preciso, fuori dai numeri o errore nei numeri, per cui vale meno della stima: servono motivo e nota",
     },
     "motivi": list(REASONS),
+    "canoni_di_esposizione": {
+        "assenze": "gli assenti pesano almeno il 20% dei tiri recenti della squadra, o due titolari abituali sono fuori",
+        "calendario": "una squadra ha un'altra partita nei tre giorni prima o dopo",
+        "dati": "consiglio mostrato con dati scarsi, o storico di una squadra fermo",
+        "forma": "la linea sarebbe uscita al massimo 4 volte su 10 nelle ultime partite vere",
+        "rotazione": "il giocatore del consiglio e' partito titolare al massimo 2 volte nelle ultime 5",
+    },
     "regole": [
         "Non cambi mai la probabilita' del modello: dai solo il giudizio.",
         "Non guardare le quote per decidere: il giudizio riguarda la partita, non il prezzo.",
@@ -151,9 +161,20 @@ def clean_sources(raw: Any) -> list[str]:
     return [str(x).strip()[:SOURCE_MAX] for x in raw if str(x).strip()][:SOURCES_MAX]
 
 
-def save_report(db: Session, payload: dict[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
+def fixture_exposure(db: Session, f: Any, plays: list[Any]) -> list[dict[str, str]]:
+    """Canoni di esposizione della partita adesso (analyst_exposure.py)."""
+    from app.services.cecchino_v5.analyst_exposure import fixture_reasons, load_context
+    from app.services.cecchino_v5.fixture_view import cached_history
+
+    return fixture_reasons(f, plays, load_context(db, cached_history(db), [f], f.match_date))
+
+
+def save_report(
+    db: Session, payload: dict[str, Any], *, now: datetime | None = None, exposure_of: Any = None
+) -> dict[str, Any]:
     """Salva i controlli di una partita e il giudizio di tutte le sue giocate sigillate della scheda. Solo prima del
-    calcio d'inizio; un secondo invio sostituisce il primo (si contano le revisioni)."""
+    calcio d'inizio; un secondo invio sostituisce il primo (si contano le revisioni). `exposure_of(db, partita, giocate)`
+    da' i canoni di esposizione da conservare con il giudizio; se fallisce si salva lo stesso."""
     from app.models.cecchino_v4 import CecchinoV4Fixture
     from app.models.cecchino_v5 import CecchinoV5AnalystReport, CecchinoV5AnalystVerdict, CecchinoV5Play
 
@@ -198,16 +219,25 @@ def save_report(db: Session, payload: dict[str, Any], *, now: datetime | None = 
         if v["reason"] in CHECKS and checks[v["reason"]] != "segnalo":
             raise AnalystError(422, f"Giocata {v['play_id']}: il motivo '{v['reason']}' vuole lo stesso controllo segnato 'segnalo'.")
 
+    exposure = None
+    if exposure_of is not None:
+        try:
+            with db.begin_nested():  # un errore qui non deve impedire di salvare il giudizio
+                exposure = exposure_of(db, f, plays)
+        except Exception:  # noqa: BLE001
+            logger.exception("canoni di esposizione non calcolati per la partita %s", fixture_id)
     report = db.execute(
         select(CecchinoV5AnalystReport).where(CecchinoV5AnalystReport.fixture_id == fixture_id)
     ).scalars().first()
     if report is None:
         db.add(CecchinoV5AnalystReport(
             fixture_id=fixture_id, day=f.match_date, checks_json=checks, summary=summary, sources_json=sources,
-            author=author, revisions=1, created_at=now, updated_at=now,
+            exposure_json=exposure, author=author, revisions=1, created_at=now, updated_at=now,
         ))
     else:
         report.checks_json, report.summary, report.sources_json = checks, summary, sources
+        if exposure is not None:
+            report.exposure_json = exposure
         report.author, report.revisions, report.updated_at = author, (report.revisions or 1) + 1, now
     existing = {
         int(v.play_id): v
@@ -362,7 +392,10 @@ def _pick_dict(p: Any, verdict: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
-def fixture_dossier(db: Session, hist: Any, f: Any, plays: list[Any], verdicts: dict[int, dict[str, Any]], report: Any) -> dict[str, Any]:
+def fixture_dossier(
+    db: Session, hist: Any, f: Any, plays: list[Any], verdicts: dict[int, dict[str, Any]], report: Any,
+    exposure: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
     """Dossier completo di una partita: giocate, da dove viene ogni attesa, ultime partite vere, formazione."""
     from app.services.cecchino_v5.playable import team_breakdown
 
@@ -404,6 +437,7 @@ def fixture_dossier(db: Session, hist: Any, f: Any, plays: list[Any], verdicts: 
         "kickoff": _rome(f.kickoff_at),
         "city": getattr(f, "venue_city", None),
         "referee": f.referee,
+        "exposure": exposure or [],
         "picks": picks,
         "model": model,
         "recent": {"home": recent.get(f.home_team_history) or [], "away": recent.get(f.away_team_history) or []},
@@ -413,17 +447,20 @@ def fixture_dossier(db: Session, hist: Any, f: Any, plays: list[Any], verdicts: 
     if report is not None:
         out["analyst_report"] = {
             "checks": report.checks_json, "summary": report.summary, "sources": report.sources_json or [],
-            "at": _rome(report.updated_at), "revisions": report.revisions,
+            "at": _rome(report.updated_at), "revisions": report.revisions, "exposure_when_judged": report.exposure_json,
         }
     return out
 
 
 def dossier(
     db: Session, day: date, *, fixture_ids: list[int] | None = None, only_open: bool = True, now: datetime | None = None,
-    hist: Any = None,
+    hist: Any = None, include_all: bool = False, cap: int | None = None,
 ) -> dict[str, Any]:
-    """Senza `fixture_ids`: elenco delle partite del giorno con giocate della scheda sigillate e il protocollo.
-    Con `fixture_ids` (al massimo 8): il dossier completo di quelle partite."""
+    """Senza `fixture_ids`: elenco delle partite esposte del giorno (canoni di analyst_exposure.py, tetto `cap`) e il
+    protocollo; `include_all` mostra anche le non esposte con il motivo. Con `fixture_ids` (al massimo 8): il dossier
+    completo di quelle partite, esposte o no."""
+    from app.services.cecchino_v5.analyst_exposure import DAILY_CAP, choose, fixture_reasons, load_context
+
     from app.models.cecchino_v4 import CecchinoV4Fixture
     from app.models.cecchino_v5 import CecchinoV5Play
 
@@ -445,15 +482,19 @@ def dossier(
     reports = _reports_for(db, [int(f.id) for f in fixtures])
     shown_day = fixtures[0].match_date if fixture_ids and fixtures else day
     base = {"day": shown_day.isoformat(), "now": _rome(now), "trial": trial(db)["summary"]}
-    if fixture_ids:
-        if hist is None:
-            from app.services.cecchino_v5.fixture_view import cached_history
+    if hist is None:
+        from app.services.cecchino_v5.fixture_view import cached_history
 
-            hist = cached_history(db)
+        hist = cached_history(db)
+    if not fixture_ids and only_open:
+        fixtures = [f for f in fixtures if not _started(f.kickoff_at, now)]
+    ctx = load_context(db, hist, fixtures, shown_day)
+    exposure = {int(f.id): fixture_reasons(f, by_fixture[int(f.id)], ctx) for f in fixtures}
+    if fixture_ids:
         return {
             **base,
             "fixtures": [
-                {**fixture_dossier(db, hist, f, by_fixture[int(f.id)], verdicts, reports.get(int(f.id))),
+                {**fixture_dossier(db, hist, f, by_fixture[int(f.id)], verdicts, reports.get(int(f.id)), exposure[int(f.id)]),
                  "open": not _started(f.kickoff_at, now)}
                 for f in fixtures
             ],
@@ -462,16 +503,22 @@ def dossier(
     for f in fixtures:
         plays = by_fixture[int(f.id)]
         is_open = not _started(f.kickoff_at, now)
-        if only_open and not is_open:
-            continue
         judged = sum(1 for p in plays if int(p.id) in verdicts)
         rows.append({
             "fixture_id": int(f.id), "match": f"{f.home_team} - {f.away_team}", "competition": f.competition,
             "kickoff": _rome(f.kickoff_at), "open": is_open, "picks": len(plays),
             "shown": sum(1 for p in plays if p.status == STATUS_CONS_SHOWN), "judged": judged,
-            "to_judge": is_open and judged < len(plays),
+            "to_judge": is_open and judged < len(plays), "exposure": exposure[int(f.id)],
         })
-    return {**base, "protocol": PROTOCOL, "fixtures": rows}
+    cap = DAILY_CAP if cap is None else cap
+    choose(rows, cap)
+    left_out: dict[str, int] = {}
+    for r in rows:
+        if not r["exposed"]:
+            left_out[r["not_exposed"]] = left_out.get(r["not_exposed"], 0) + 1
+    shown_rows = rows if include_all else [r for r in rows if r["exposed"]]
+    return {**base, "protocol": PROTOCOL, "cap": cap, "with_picks": len(rows), "exposed": sum(1 for r in rows if r["exposed"]),
+            "left_out": left_out, "fixtures": shown_rows}
 
 
 # --- prova ---------------------------------------------------------------------------------------------------------------
@@ -527,6 +574,10 @@ def trial_from_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         sel = [r for r in closed if r["verdict"] == V_DISCARD and r["reason"] == key]
         if sel:
             by_reason[key] = _public(group_stats(triple(sel)))
+    by_exposure = {}
+    for key in sorted({k for r in closed for k in r.get("exposure") or []}):
+        sel = [r for r in closed if key in (r.get("exposure") or [])]
+        by_exposure[key] = {v: _public(group_stats(triple([r for r in sel if r["verdict"] == v]))) for v in (V_CONFIRM, V_DISCARD)}
     summary = {
         "state": state, "reason": reason, "judged": len(rows), "closed": len(closed), "needed": TRIAL_N,
         "discarded_closed": groups[V_DISCARD]["n"], "discarded_needed": TRIAL_MIN_DISCARDED,
@@ -536,6 +587,7 @@ def trial_from_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "summary": summary,
         "by_verdict": {v: _public(g) for v, g in groups.items()},
         "discarded_by_reason": by_reason,
+        "by_exposure": by_exposure,
         "shown_only": {
             v: _public(group_stats(triple([r for r in closed if r["verdict"] == v and r.get("shown")]))) for v in VERDICTS
         },
@@ -553,9 +605,15 @@ def _verdict_rows(db: Session, date_from: date | None = None, date_to: date | No
     if date_to is not None:
         q = q.where(V.day <= date_to)
     out = []
-    for v, p in db.execute(q.order_by(V.day, V.fixture_id, V.play_id)).all():
+    pairs = db.execute(q.order_by(V.day, V.fixture_id, V.play_id)).all()
+    reports = _reports_for(db, sorted({int(v.fixture_id) for v, _ in pairs}))
+    exposure = {
+        fid: sorted({str(x.get("key")) for x in (r.exposure_json or []) if isinstance(x, dict)}) for fid, r in reports.items()
+    }
+    for v, p in pairs:
         legs = p.legs_json if isinstance(p.legs_json, dict) else {}
         out.append({
+            "exposure": exposure.get(int(p.fixture_id)) or [],
             "play_id": int(p.id), "fixture_id": int(p.fixture_id), "day": v.day.isoformat(),
             "market": _MARKET_LABEL.get(market_of_specialist(p.specialist), p.specialist),
             "pick": legs.get("pick_label") or p.label, "probability": p.probability, "result": p.result,

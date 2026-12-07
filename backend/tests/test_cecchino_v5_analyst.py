@@ -7,13 +7,17 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.models import Base
-from app.models.cecchino_v4 import V4_TABLES, CecchinoV4Fixture, CecchinoV4PlayerMinutes
+from app.models.cecchino_today_fixture import CecchinoTodayFixture
+from app.models.cecchino_v4 import V4_TABLES, CecchinoV4Fixture, CecchinoV4PlayerMinutes, CecchinoV4ProbableLineup
 from app.models.cecchino_v5 import CecchinoV5AnalystReport, CecchinoV5AnalystVerdict, CecchinoV5Play
 from app.services.cecchino_v5 import analyst as a
+from app.services.cecchino_v5 import analyst_exposure as x
 from app.services.cecchino_v5 import scheda as s
 from app.services.cecchino_v5.model import HistMatch
 
@@ -22,10 +26,17 @@ DAY = date(2026, 12, 8)
 CHECKS_CLEAN = {k: "niente" for k in a.CHECKS}
 
 
+@compiles(JSONB, "sqlite")
+def _jsonb_sqlite(_type, _compiler, **_kw):
+    return "JSON"
+
+
 @pytest.fixture()
 def db():
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    tables = list(V4_TABLES) + [CecchinoV5Play.__table__, CecchinoV5AnalystReport.__table__, CecchinoV5AnalystVerdict.__table__]
+    tables = list(V4_TABLES) + [
+        CecchinoV5Play.__table__, CecchinoV5AnalystReport.__table__, CecchinoV5AnalystVerdict.__table__, CecchinoTodayFixture.__table__,
+    ]
     Base.metadata.create_all(engine, tables=tables)
     session = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)()
     try:
@@ -38,7 +49,7 @@ def db():
 def add_fixture(db, fid: int, kickoff: datetime, home: str = "Casa", away: str = "Ospite") -> CecchinoV4Fixture:
     f = CecchinoV4Fixture(
         id=fid, api_fixture_id=1000 + fid, league_code="I1", api_league_id=135, competition="Serie A", season_label="2026/27",
-        match_date=DAY, kickoff_at=kickoff, home_team_api_id=1, away_team_api_id=2, home_team=home, away_team=away,
+        match_date=DAY, kickoff_at=kickoff, home_team_api_id=fid * 10 + 1, away_team_api_id=fid * 10 + 2, home_team=home, away_team=away,
         home_team_history=home, away_team_history=away, referee="Rossi",
     )
     db.add(f)
@@ -149,31 +160,41 @@ def test_dossier_index_then_detail(db, monkeypatch):
     add_fixture(db, 1, NOW + timedelta(hours=3))
     add_fixture(db, 2, NOW - timedelta(hours=1), "Iniziata", "Altra")
     add_fixture(db, 3, NOW + timedelta(hours=5), "Senza", "Giocate")
-    add_play(db, 11, 1, "tiri_squadra", "STAT:shots:total:over:22.5")
+    add_fixture(db, 4, NOW + timedelta(hours=6), "Solida", "Tranquilla")
+    add_play(db, 11, 1, "tiri_squadra", "STAT:shots:total:over:22.5", legs={"quality": ["storico corto"]})
     add_play(db, 12, 1, "tiri_giocatore", "PLAYER:shots:2:7", legs={"player_api_id": 7, "team": "Casa", "lineup_source": "probabile", "quality": ["formazione probabile"]})
     add_play(db, 21, 2, "tiri_squadra", "STAT:shots:total:over:20.5")
+    add_play(db, 41, 4, "tiri_squadra", "STAT:shots:total:over:21.5")
+    add_play(db, 51, 3, "angoli", "STAT:corners:total:under:10.5", status="nascosta")
     old = add_fixture_for_player(db)
     db.add(CecchinoV4PlayerMinutes(fixture_id=old, team_api_id=1, player_api_id=7, player_name="Rossi", minutes=90, started=True, shots_total=3, shots_on=1, fouls_committed=2))
     db.commit()
 
-    index = a.dossier(db, DAY, now=NOW)
-    assert [r["fixture_id"] for r in index["fixtures"]] == [1]  # la 2 e' iniziata, la 3 non ha giocate
-    assert index["fixtures"][0]["picks"] == 2 and index["fixtures"][0]["to_judge"] is True
-    assert set(index["protocol"]["controlli"]) == set(a.CHECKS)
-    assert [r["fixture_id"] for r in a.dossier(db, DAY, only_open=False, now=NOW)["fixtures"]] == [2, 1]
-
     hist = SimpleNamespace(matches=[hist_match(date(2026, 12, 1), "Casa", "X", (14, 9))])
+    index = a.dossier(db, DAY, now=NOW, hist=hist)
+    # esposta solo la 1 (bollino dati scarsi su un consiglio mostrato): la 2 e' iniziata, la 3 ha solo una giocata
+    # nascosta, la 4 non soddisfa nessun canone
+    assert [r["fixture_id"] for r in index["fixtures"]] == [1]
+    assert index["fixtures"][0]["picks"] == 2 and index["fixtures"][0]["to_judge"] is True
+    assert [e["key"] for e in index["fixtures"][0]["exposure"]] == ["dati"]
+    assert index["with_picks"] == 3 and index["exposed"] == 1
+    assert index["left_out"] == {"nessun consiglio mostrato": 1, "nessun canone": 1}
+    assert set(index["protocol"]["controlli"]) == set(a.CHECKS) and set(index["protocol"]["canoni_di_esposizione"]) == set(x.EXPOSURE_KEYS)
+    everything = a.dossier(db, DAY, only_open=False, include_all=True, now=NOW, hist=hist)["fixtures"]
+    assert [r["fixture_id"] for r in everything] == [2, 1, 3, 4] and [r["exposed"] for r in everything] == [False, True, False, False]
+    assert a.dossier(db, DAY, now=NOW, hist=hist, cap=0)["left_out"]["oltre il tetto del giorno"] == 1
+
     detail = a.dossier(db, DAY, fixture_ids=[1], now=NOW, hist=hist)["fixtures"][0]
     assert detail["open"] and detail["match"] == "Casa - Ospite" and detail["recent"]["home"][0]["shots"] == "14-9"
     team, player = detail["picks"]
-    assert team["play_id"] == 11 and team["shown"] and "recent" not in team
+    assert team["play_id"] == 11 and team["shown"] and "recent" not in team and detail["exposure"][0]["key"] == "dati"
     assert player["recent"] == [{"d": "2026-12-01", "min": 90, "tit": True, "val": 3}] and player["data_flags"] == ["formazione probabile"]
     assert any(x.startswith("ospite: nessuna partita") for x in detail["data_flags"])
 
     a.save_report(db, payload(1, [{"play_id": 11, "verdict": "confermo"}, {"play_id": 12, "verdict": "confermo"}]), now=NOW)
     again = a.dossier(db, DAY, fixture_ids=[1], now=NOW, hist=hist)["fixtures"][0]
     assert again["picks"][0]["analyst"]["verdict"] == "confermo" and again["analyst_report"]["revisions"] == 1
-    assert a.dossier(db, DAY, now=NOW)["fixtures"][0]["to_judge"] is False
+    assert a.dossier(db, DAY, now=NOW, hist=hist)["fixtures"][0]["to_judge"] is False
 
 
 def add_fixture_for_player(db) -> int:
@@ -241,3 +262,129 @@ def test_scheda_row_shows_the_verdict_without_changing_the_pick():
     assert row["pick"]["analyst"] == verdict and plain["pick"]["analyst"] is None
     assert {k: v for k, v in row["pick"].items() if k != "analyst"} == {k: v for k, v in plain["pick"].items() if k != "analyst"}
     assert s.analyst_verdicts(SimpleNamespace(), [5]) == {}  # una lettura che fallisce non rompe la scheda
+
+
+# --- canoni di esposizione (analyst_exposure.py) --------------------------------------------------------------------------
+def game(**players: tuple[bool, int | None]) -> dict[int, tuple[bool, int | None]]:
+    return {int(k[1:]): v for k, v in players.items()}
+
+
+def test_absences_count_by_share_of_recent_shots_or_regular_starters():
+    games = [game(p9=(True, 4), p10=(True, 4), p4=(True, 0), p5=(True, 0)) for _ in range(5)]  # il 9 fa meta' dei tiri
+    text = x.absence_reason("casa", [{"id": 9, "name": "Bomber"}], games)
+    assert text.startswith("casa: gli assenti facevano il 50% dei tiri") and "Bomber" in text
+    assert x.absence_reason("casa", [{"id": 4, "name": "Terzino"}], games) is None  # un solo titolare, che non tira
+    two = x.absence_reason("casa", [{"id": 4, "name": "Terzino"}, {"id": 5, "name": "Mediano"}], games)
+    assert two == "casa: 2 titolari abituali assenti (Terzino, Mediano)"
+    assert x.absence_reason("casa", [{"id": None, "name": "Non collegato"}], games) is None
+    assert x.absence_reason("casa", [{"id": 77, "name": "Lungodegente"}], games) is None  # fuori da mesi: non pesa piu'
+    assert x.absence_reason("casa", [{"id": 9, "name": "Bomber"}], []) is None
+
+
+def test_form_hit_reads_the_line_on_the_last_real_matches():
+    home = [(True, {"shots": (10, 8)}), (False, {"shots": (9, 15)}), (True, {"shots": (12, 12)})]
+    away = [(False, {"shots": (20, 6)}), (True, {"shots": (7, 7)})]
+    assert x.form_hit("STAT:shots:total:over:22.5", home, away) == (3, 5)  # totali 18, 24, 24, 26, 14
+    assert x.form_hit("STAT:shots:home:over:11.5", home, away) == (2, 3)  # la squadra di casa ha fatto 10, 15, 12
+    assert x.form_hit("STAT:shots:away:under:6.5", home, away) == (1, 2)  # l'ospite ha fatto 6 e 7
+    assert x.form_hit("PLAYER:shots:2:7", home, away) is None
+    assert x.form_hit("STAT:corners:total:over:9.5", home, away) is None  # statistica senza valori
+
+
+def test_rotation_needs_enough_games_and_a_known_player():
+    games = [game(p7=(False, 0)), game(p7=(True, 2)), game(p7=(False, 1)), game(p8=(True, 0)), game(p7=(True, 1))]
+    assert x.rotation_starts(7, games) == (2, 5)
+    assert x.rotation_starts(99, games) is None
+    assert x.rotation_starts(7, games[:2]) is None
+
+
+def play_ns(pid: int, market: str, key: str, status: str = "consiglio", p: float = 0.72, **legs) -> SimpleNamespace:
+    return SimpleNamespace(id=pid, specialist=f"cons_{market}", status=status, market_key=key, label=key, probability=p,
+                           legs_json={"pick_label": f"giocata {pid}", **legs})
+
+
+def fixture_ns(fid: int = 1) -> SimpleNamespace:
+    return SimpleNamespace(id=fid, api_fixture_id=1000 + fid, home_team_api_id=1, away_team_api_id=2, home_team="Casa", away_team="Ospite",
+                           home_team_history="Casa", away_team_history="Ospite", match_date=DAY)
+
+
+def test_fixture_reasons_need_a_shown_pick_and_list_every_canon():
+    f = fixture_ns()
+    low = [(True, {"shots": (8, 8)})] * 5
+    ctx = x.Context(
+        games={1: [game(p7=(False, 0), p9=(True, 6), p3=(True, 6)) for _ in range(5)]},
+        others={1: [(-3, "casa: ha giocato 3 giorni prima (Coppa)")]},
+        missing={1: {"home": [{"id": 9, "name": "Bomber"}], "away": []}},
+        recent={"Casa": low, "Ospite": low},
+        last_day={"Casa": date(2026, 12, 1), "Ospite": date(2026, 11, 1)},
+    )
+    plays = [
+        play_ns(11, "tiri_squadra", "STAT:shots:total:over:22.5", quality=["storico corto", "formazione probabile"]),
+        play_ns(12, "tiri_giocatore", "PLAYER:shots:1:7", player_api_id=7),
+    ]
+    reasons = x.fixture_reasons(f, plays, ctx)
+    assert {r["key"] for r in reasons} == set(x.EXPOSURE_KEYS)
+    texts = " | ".join(r["text"] for r in reasons)
+    assert "50% dei tiri" in texts and "3 giorni prima (Coppa)" in texts and "storico corto" in texts and "formazione probabile" not in texts
+    assert "ospite: ultima partita nello storico 37 giorni fa" in texts
+    assert "uscita 0 volte su 10" in texts and "titolare 0 volte nelle ultime 5" in texts
+    # stessa partita, ma i consigli sono nascosti: non si espone
+    assert x.fixture_reasons(f, [play_ns(11, "angoli", "STAT:corners:total:over:9.5", status="nascosta", quality=["storico corto"])], ctx) == []
+    # partita tranquilla: nessun canone
+    assert x.fixture_reasons(f, [play_ns(11, "tiri_squadra", "STAT:shots:total:over:22.5")], x.Context()) == []
+
+
+def test_choose_keeps_the_most_fragile_under_the_cap():
+    def row(fid: int, keys: list[str], kickoff: str, shown: int = 1) -> dict:
+        return {"fixture_id": fid, "kickoff": kickoff, "shown": shown, "exposure": [{"key": k, "text": k} for k in keys]}
+
+    rows = x.choose([row(1, ["dati"], "2026-12-08 15:00"), row(2, ["dati", "forma"], "2026-12-08 18:00"),
+                     row(3, ["forma"], "2026-12-08 12:30"), row(4, [], "2026-12-08 12:30"), row(5, [], "2026-12-08 12:30", shown=0)], cap=2)
+    assert [r["exposed"] for r in rows] == [False, True, True, False, False]  # due canoni, poi chi inizia prima
+    assert [r.get("not_exposed") for r in rows] == ["oltre il tetto del giorno", None, None, "nessun canone", "nessun consiglio mostrato"]
+
+
+def test_context_reads_calendar_absences_and_recent_games(db):
+    f = add_fixture(db, 1, NOW + timedelta(hours=3))
+    league = CecchinoV4Fixture(
+        id=70, api_fixture_id=7070, league_code="I1", api_league_id=135, competition="Serie A", season_label="2026/27",
+        match_date=date(2026, 12, 11), kickoff_at=NOW + timedelta(days=3), home_team_api_id=12, away_team_api_id=5,
+        home_team="Ospite", away_team="Terza",
+    )
+    cup = CecchinoTodayFixture(id=1, scan_date=date(2026, 12, 5), provider_fixture_id=555, eligibility_status="x", league_name="Coppa Italia",
+                               home_team_name="Casa", away_team_name="Quarta", kickoff=NOW - timedelta(days=3))
+    same = CecchinoTodayFixture(id=2, scan_date=DAY, provider_fixture_id=1001, eligibility_status="x", league_name="Serie A",
+                                home_team_name="Casa", away_team_name="Ospite", kickoff=NOW + timedelta(hours=3))  # la partita stessa
+    lineup = CecchinoV4ProbableLineup(fixture_id=1, event_id=1, confirmed=False, taken_at=NOW, checked_at=NOW,
+                                      lineups_json={"home": {"missing": [{"id": 9, "name": "Bomber"}]}, "away": {}})
+    db.add_all([league, cup, same, lineup])
+    old = add_fixture_for_player(db)
+    db.add(CecchinoV4PlayerMinutes(fixture_id=old, team_api_id=11, player_api_id=9, player_name="Bomber", minutes=90, started=True, shots_total=4))
+    db.commit()
+    hist = SimpleNamespace(matches=[hist_match(date(2026, 12, 1), "Casa", "X", (14, 9)), hist_match(DAY, "Casa", "Ospite", (1, 1))])
+    ctx = x.load_context(db, hist, [f], DAY)
+    assert ctx.others[1] == [(-3, "casa: ha giocato 3 giorni prima (Coppa Italia)"), (3, "ospite: gioca 3 giorni dopo (Serie A)")]
+    assert ctx.missing[1]["home"][0]["name"] == "Bomber" and ctx.missing[1]["away"] == []
+    assert ctx.games[11] == [{9: (True, 4)}] and 12 not in ctx.games
+    assert ctx.last_day == {"Casa": date(2026, 12, 1)} and ctx.recent["Casa"] == [(True, {"shots": (14, 9)})] and ctx.recent["Ospite"] == []
+
+
+def test_exposure_is_stored_with_the_report_and_never_blocks_saving(db):
+    add_fixture(db, 1, NOW + timedelta(hours=3))
+    add_play(db, 11, 1, "tiri_squadra", "STAT:shots:total:over:22.5")
+    confirm = payload(1, [{"play_id": 11, "verdict": "confermo"}])
+    a.save_report(db, confirm, now=NOW, exposure_of=lambda _db, _f, _plays: [{"key": "forma", "text": "uscita 2 volte su 10"}])
+    assert db.query(CecchinoV5AnalystReport).one().exposure_json == [{"key": "forma", "text": "uscita 2 volte su 10"}]
+
+    def broken(_db, _f, _plays):
+        raise RuntimeError("storico non disponibile")
+
+    assert a.save_report(db, confirm, now=NOW, exposure_of=broken)["revision"] == 2
+    assert db.query(CecchinoV5AnalystReport).one().exposure_json == [{"key": "forma", "text": "uscita 2 volte su 10"}]
+
+
+def test_trial_breaks_down_by_exposure_canon():
+    tagged = [{**r, "exposure": ["forma"]} for r in rows(20, 14, "confermo")] + [{**r, "exposure": ["forma", "dati"]} for r in rows(10, 3, "scarto", start=500, reason="altro")]
+    t = a.trial_from_rows(tagged + rows(5, 5, "confermo", start=900))
+    assert t["by_exposure"]["forma"]["confermo"]["n"] == 20 and t["by_exposure"]["forma"]["scarto"]["won"] == 3
+    assert t["by_exposure"]["dati"]["confermo"]["n"] == 0 and t["by_exposure"]["dati"]["scarto"]["n"] == 10

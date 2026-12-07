@@ -77,10 +77,12 @@ def get_analyst_dossier(
     date_: str | None = Query(default=None, alias="date"),
     fixture_ids: str | None = Query(default=None, description="id partita separati da virgola (al massimo 8): dossier completo"),
     only_open: bool = Query(default=True),
+    include_all: bool = Query(default=False, description="mostra anche le partite non esposte, con il motivo"),
+    cap: int | None = Query(default=None, ge=1, le=100, description="tetto delle partite esposte (di base 15)"),
     db: Session = Depends(readonly_session),
 ) -> JSONResponse:
-    """Analista AI della V5 (docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md): elenco delle partite del giorno con
-    giocate della scheda e protocollo; con `fixture_ids` il dossier completo di quelle partite."""
+    """Analista AI della V5 (docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md): elenco delle partite esposte del giorno
+    (canoni di esposizione) e protocollo; con `fixture_ids` il dossier completo di quelle partite."""
     from app.services.cecchino_v5 import analyst
 
     ids: list[int] | None = None
@@ -89,7 +91,7 @@ def get_analyst_dossier(
             ids = [int(x) for x in fixture_ids.split(",") if x.strip()]
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=f"fixture_ids non valido: {fixture_ids}") from exc
-    return JSONResponse(content=jsonable_encoder(analyst.dossier(db, _parse_date(date_), fixture_ids=ids, only_open=only_open)))
+    return JSONResponse(content=jsonable_encoder(analyst.dossier(db, _parse_date(date_), fixture_ids=ids, only_open=only_open, include_all=include_all, cap=cap)))
 
 
 @router.get("/v5/analista/prova")

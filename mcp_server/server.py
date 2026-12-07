@@ -178,14 +178,24 @@ def cecchino_get(path: str, query: dict[str, Any] | None = None) -> str:
 
 
 @mcp.tool()
-def cecchino_v5_dossier(date: str | None = None, fixture_ids: list[int] | None = None, only_open: bool = True) -> str:
-    """Analista AI della V5. Senza fixture_ids: elenco delle partite del giorno (di base oggi) che hanno giocate
-    sigillate della scheda V5, con calcio d'inizio, quante giocate e quante gia' giudicate, piu' il protocollo
-    (i sei controlli, i giudizi ammessi, le regole). Con fixture_ids (al massimo 8 per volta): il dossier completo di
+def cecchino_v5_dossier(
+    date: str | None = None,
+    fixture_ids: list[int] | None = None,
+    only_open: bool = True,
+    include_all: bool = False,
+    cap: int | None = None,
+) -> str:
+    """Analista AI della V5. Senza fixture_ids: elenco delle partite ESPOSTE del giorno (di base oggi): quelle con un
+    consiglio mostrato della scheda dove il modello e' piu' fragile (canoni: assenze pesanti, calendario fitto, dati
+    scarsi, linea contro le ultime partite, giocatore a rischio rotazione), al massimo `cap` (di base 15), con il
+    motivo dell'esposizione, calcio d'inizio, quante giocate e quante gia' giudicate, piu' il protocollo (i sei
+    controlli, i giudizi ammessi, le regole). include_all=true mostra anche le non esposte. Con fixture_ids (al massimo 8 per volta): il dossier completo di
     quelle partite: giocate con play_id, probabilita' e attesa; da dove viene ogni attesa (media del campionato, forza
     delle squadre, arbitro); ultime 5 partite vere di ogni squadra e dei giocatori; formazione e assenti; segnali sui
     dati. only_open=false mostra anche le partite gia' iniziate (per rivederle)."""
-    query: dict[str, Any] = {"only_open": str(bool(only_open)).lower()}
+    query: dict[str, Any] = {"only_open": str(bool(only_open)).lower(), "include_all": str(bool(include_all)).lower()}
+    if cap:
+        query["cap"] = int(cap)
     if date:
         query["date"] = date
     if fixture_ids:

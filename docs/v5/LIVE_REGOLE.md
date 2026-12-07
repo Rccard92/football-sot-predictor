@@ -165,6 +165,9 @@ Regole complete in `docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md`, scritte prim
   tutte le giocate sigillate della partita), `cecchino_v5_analista_prova` (stato della prova e giudizi con gli esiti).
 - **Indirizzi**: `GET /api/cecchino/v5/analista/dossier`, `/prova`, `/giudizi`; `POST /api/audit/v5-analista/giudizi`
   con la chiave di audit.
+- **Filtro a monte**: all'MCP arrivano solo le partite con un consiglio mostrato e almeno un canone di esposizione
+  (assenze pesanti, calendario fitto, dati scarsi, linea contro le ultime partite, giocatore a rischio rotazione), al
+  massimo 15 al giorno (`analyst_exposure.py`).
 - **Nella scheda**: sotto la giocata compare «Analista AI (in prova)» con il giudizio. La giocata resta mostrata.
 - **Prova**: giocate confermate contro scartate sullo scarto fra esito e stima; giudizio a 300 giocate giudicate con
   esito e almeno 40 scarti; a 600 con meno di 40 scarti è bocciato come filtro. Se bocciato i giudizi spariscono

@@ -64,10 +64,10 @@ class AnalystReportIn(BaseModel):
 def audit_v5_analyst_save(body: AnalystReportIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Giudizio dell'analista AI su tutte le giocate sigillate della scheda V5 di una partita, prima del calcio
     d'inizio. Scrive solo nelle tabelle dell'analista."""
-    from app.services.cecchino_v5.analyst import AnalystError, save_report
+    from app.services.cecchino_v5.analyst import AnalystError, fixture_exposure, save_report
 
     try:
-        return save_report(db, body.model_dump())
+        return save_report(db, body.model_dump(), exposure_of=fixture_exposure)
     except AnalystError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
 

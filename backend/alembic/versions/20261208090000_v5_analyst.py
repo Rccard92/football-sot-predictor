@@ -38,6 +38,7 @@ def upgrade() -> None:
             sa.Column("checks_json", sa.JSON(), nullable=False),
             sa.Column("summary", sa.String(1000), nullable=False),
             sa.Column("sources_json", sa.JSON(), nullable=True),
+            sa.Column("exposure_json", sa.JSON(), nullable=True),
             sa.Column("author", sa.String(64), nullable=False),
             sa.Column("revisions", sa.Integer(), nullable=False, server_default="1"),
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),

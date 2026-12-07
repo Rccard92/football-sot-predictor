@@ -15,6 +15,35 @@ L'analista non cambia mai la probabilità del modello, la giocata sigillata, la 
 solo un giudizio scritto su ogni giocata della scheda, prima del calcio d'inizio. Diario e Progressioni non c'entrano:
 tabelle, indirizzi e strumenti sono solo della V5.
 
+## Quali partite vede: i canoni di esposizione
+
+Di sabato le partite sono 80: l'analista non può leggerle tutte. Il Cecchino sceglie a monte, solo dai suoi dati di
+prima della partita, quelle dove il modello è più fragile. Le altre non vengono esposte all'MCP.
+
+Una partita si espone se ha **almeno un consiglio mostrato** della scheda e **almeno uno** di questi cinque canoni:
+
+1. **assenze**: gli assenti in formazione facevano almeno il 20% dei tiri della squadra nelle ultime 10 partite, oppure
+   due titolari abituali (titolari in almeno 3 delle ultime 5) sono fuori. Un infortunato da mesi non conta: la squadra
+   gioca già senza di lui e i numeri lo sanno.
+2. **calendario**: una delle due squadre ha un'altra partita nei tre giorni prima o dopo (campionato, coppa, Europa:
+   tutte le competizioni che il Cecchino scansiona). È il segnale di turnover e stanchezza.
+3. **dati**: un consiglio mostrato ha il bollino «storico corto» o «arbitro non noto», oppure l'ultima partita di una
+   squadra nello storico è più vecchia di 21 giorni.
+4. **forma**: la linea di un consiglio mostrato di squadra sarebbe uscita al massimo 4 volte su 10 nelle ultime partite
+   vere (le ultime 5 di ogni squadra; servono almeno 5 partite), mentre il modello la stima sopra il 65%. Modello e
+   campo dicono cose diverse: serve capire perché.
+5. **rotazione**: il giocatore di un consiglio mostrato è partito titolare al massimo 2 volte nelle ultime 5 della sua
+   squadra.
+
+**Tetto**: al massimo 15 partite esposte al giorno. Se sono di più passano quelle con più canoni diversi; a pari,
+quelle che iniziano prima. Il tetto si può alzare a richiesta («analizzane 30»).
+
+L'utente può sempre chiedere una partita precisa anche se non è esposta. I canoni che la partita soddisfaceva si
+salvano insieme al giudizio: a fine prova si vede quali canoni portano a scarti giusti e quali no.
+
+Limite da sapere: i canoni trovano le partite dove il modello è fragile, non quelle dove c'è una notizia. Un
+infortunio dell'ultima ora in una partita «tranquilla» resta fuori.
+
 ## Cosa giudica
 
 Le giocate della scheda V5 già sigillate (`cons_<mercato>`), mostrate o nascoste, delle partite che prende in esame.
@@ -80,6 +109,8 @@ Le giocate `dubbio` si contano e si mostrano, ma non entrano nella misura princi
 
 ## Cosa si guarda in più, senza soglia
 
+- confermate e scartate per canone di esposizione: se un canone non porta mai a scarti giusti, si toglie (con una
+  riga nel registro);
 - vinte e stima per motivo dello scarto (assenze, turnover, ...), per capire dove l'analista vede giusto;
 - mostrate e nascoste a parte;
 - quanti `segnalo` sul controllo dei dati corrispondono a un errore vero del Cecchino: questo vale anche se il filtro
@@ -96,10 +127,11 @@ Le giocate `dubbio` si contano e si mostrano, ma non entrano nella misura princi
 
 ## Dove sta
 
-- regole e conti: `backend/app/services/cecchino_v5/analyst.py`;
+- regole e conti: `backend/app/services/cecchino_v5/analyst.py`; canoni di esposizione: `analyst_exposure.py`;
 - tabelle: `cecchino_v5_analyst_reports` (una riga per partita) e `cecchino_v5_analyst_verdicts` (una per giocata);
 - strumenti MCP: `cecchino_v5_dossier`, `cecchino_v5_giudica`, `cecchino_v5_analista_prova`.
 
 ## Registro delle modifiche
 
-Nessuna.
+- 08/12/2026, prima del primo giudizio: aggiunti i canoni di esposizione e il tetto di 15 partite al giorno, su
+  richiesta dell'utente (troppe partite da analizzare). Nessun giudizio era stato salvato.

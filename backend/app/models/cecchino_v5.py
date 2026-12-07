@@ -75,6 +75,8 @@ class CecchinoV5AnalystReport(Base):
     checks_json: Mapped[dict] = mapped_column(JSON, nullable=False)  # controllo -> niente | segnalo | non_trovato
     summary: Mapped[str] = mapped_column(String(1000), nullable=False)
     sources_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # canoni di esposizione che la partita soddisfaceva al momento del giudizio: [{key, text}]
+    exposure_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
     author: Mapped[str] = mapped_column(String(64), nullable=False)
     revisions: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
