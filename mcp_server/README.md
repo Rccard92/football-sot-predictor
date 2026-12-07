@@ -11,6 +11,11 @@ Strumenti: panoramica, SQL di sola lettura, tabelle e colonne, consumo API, job,
 confronto dei motori, lettura GET di qualunque indirizzo `/api/...` della dashboard.
 Nessuno strumento scrive: il backend esegue le letture di audit in transazioni READ ONLY.
 
+Unica eccezione dal 08/12/2026, l'analista AI della V5 (docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md):
+`cecchino_v5_dossier` (elenco del giorno e dossier compatto di una partita), `cecchino_v5_giudica` (salva il
+giudizio sulle giocate della scheda di una partita, solo prima del calcio d'inizio, solo con `MCP_ACCESS_TOKEN`, solo
+nelle tabelle dell'analista) e `cecchino_v5_analista_prova` (stato della prova e giudizi con gli esiti).
+
 Collegamento da Claude Code:
 
 ```bash

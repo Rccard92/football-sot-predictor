@@ -72,6 +72,46 @@ def post_found_quota(
     return JSONResponse(content=jsonable_encoder(out))
 
 
+@router.get("/v5/analista/dossier")
+def get_analyst_dossier(
+    date_: str | None = Query(default=None, alias="date"),
+    fixture_ids: str | None = Query(default=None, description="id partita separati da virgola (al massimo 8): dossier completo"),
+    only_open: bool = Query(default=True),
+    db: Session = Depends(readonly_session),
+) -> JSONResponse:
+    """Analista AI della V5 (docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md): elenco delle partite del giorno con
+    giocate della scheda e protocollo; con `fixture_ids` il dossier completo di quelle partite."""
+    from app.services.cecchino_v5 import analyst
+
+    ids: list[int] | None = None
+    if fixture_ids and fixture_ids.strip():
+        try:
+            ids = [int(x) for x in fixture_ids.split(",") if x.strip()]
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"fixture_ids non valido: {fixture_ids}") from exc
+    return JSONResponse(content=jsonable_encoder(analyst.dossier(db, _parse_date(date_), fixture_ids=ids, only_open=only_open)))
+
+
+@router.get("/v5/analista/prova")
+def get_analyst_trial(db: Session = Depends(readonly_session)) -> JSONResponse:
+    """Stato della prova dell'analista AI: giocate confermate contro scartate."""
+    from app.services.cecchino_v5 import analyst
+
+    return JSONResponse(content=jsonable_encoder(analyst.trial(db)))
+
+
+@router.get("/v5/analista/giudizi")
+def get_analyst_verdicts(
+    date_from: str | None = Query(default=None), date_to: str | None = Query(default=None), db: Session = Depends(readonly_session)
+) -> JSONResponse:
+    """Giudizi dell'analista AI di un periodo (di base: oggi) con gli esiti, per rivederli dopo le partite."""
+    from app.services.cecchino_v5 import analyst
+
+    start = _parse_date(date_from)
+    end = _parse_date(date_to) if date_to else start
+    return JSONResponse(content=jsonable_encoder(analyst.verdict_list(db, start, end)))
+
+
 @router.get("/v3/v32-exam")
 def get_v32_exam(start: bool = Query(default=False)) -> JSONResponse:
     """Esame V3.2 (docs/v3/V32_ESAME_PREREGISTRAZIONE.md): `start=true` lo avvia in sottofondo, poi si legge lo stato."""

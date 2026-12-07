@@ -3,6 +3,9 @@
 Protetto da una chiave dedicata (`AUDIT_API_TOKEN`, header `Authorization: Bearer <chiave>`): senza
 chiave configurata l'accesso e' spento. Ogni richiesta lavora in una transazione READ ONLY con limite di
 tempo (vedi app/services/audit/readonly.py): da qui non si puo' scrivere ne' cancellare nulla.
+
+Unica eccezione dal 08/12/2026: POST /audit/v5-analista/giudizi salva il giudizio dell'analista AI della V5 nelle sue
+due tabelle (docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md). Non tocca nessun'altra tabella.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.database import get_db
 from app.services.audit import infra
 from app.services.audit.models_compare import compare_engines
 from app.services.audit.readonly import readonly_session, run_readonly_sql
@@ -38,6 +42,34 @@ class SqlBody(BaseModel):
     sql: str = Field(..., description="Una sola lettura: SELECT / WITH / EXPLAIN / SHOW")
     limit: int = Field(500, ge=1, le=2000)
     params: dict[str, Any] | None = None
+
+
+class AnalystVerdictIn(BaseModel):
+    play_id: int
+    verdict: str
+    reason: str | None = None
+    note: str | None = None
+
+
+class AnalystReportIn(BaseModel):
+    fixture_id: int
+    checks: dict[str, str]
+    summary: str
+    sources: list[str] | None = None
+    verdicts: list[AnalystVerdictIn]
+    author: str | None = None
+
+
+@router.post("/v5-analista/giudizi")
+def audit_v5_analyst_save(body: AnalystReportIn, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Giudizio dell'analista AI su tutte le giocate sigillate della scheda V5 di una partita, prima del calcio
+    d'inizio. Scrive solo nelle tabelle dell'analista."""
+    from app.services.cecchino_v5.analyst import AnalystError, save_report
+
+    try:
+        return save_report(db, body.model_dump())
+    except AnalystError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
 
 
 @router.get("/overview")

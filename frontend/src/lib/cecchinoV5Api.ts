@@ -313,6 +313,14 @@ export type V5SchedaState = 'affidabile' | 'in_prova' | 'non_affidabile' | 'escl
 
 export type V5FoundQuote = { quota: number; by: string | null; at: string | null }
 
+/** Giudizio dell'analista AI sulla giocata (in prova, docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md) */
+export type V5AnalystVerdict = {
+  verdict: 'confermo' | 'dubbio' | 'scarto'
+  reason: string
+  note: string | null
+  at: string | null
+}
+
 export type V5SchedaPick = {
   /** id della giocata sigillata (null finché il consiglio non è sigillato) */
   play_id: number | null
@@ -329,6 +337,7 @@ export type V5SchedaPick = {
   quality: string[]
   found: V5FoundQuote | null
   result: string | null
+  analyst?: V5AnalystVerdict | null
 }
 
 /** Prova del mercato (docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md) */

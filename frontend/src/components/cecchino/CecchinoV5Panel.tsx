@@ -16,6 +16,7 @@ import {
   type V5LineupSide,
   type V5PlayerLine,
   type V5ProbableLine,
+  type V5AnalystVerdict,
   type V5Scheda,
   type V5SchedaPick,
   type V5SchedaRow,
@@ -654,6 +655,25 @@ function FoundQuote({ pick }: { pick: V5SchedaPick }) {
   )
 }
 
+const ANALYST_TEXT: Record<V5AnalystVerdict['verdict'], { cls: string; text: string }> = {
+  confermo: { cls: 'text-emerald-700', text: 'conferma' },
+  dubbio: { cls: 'text-amber-700', text: 'ha un dubbio' },
+  scarto: { cls: 'text-rose-700', text: 'la scarterebbe' },
+}
+
+/** Giudizio dell'analista AI sulla giocata: solo informazione finché la sua prova non è chiusa. */
+function AnalystLine({ a }: { a: V5AnalystVerdict }) {
+  const t = ANALYST_TEXT[a.verdict]
+  if (!t) return null
+  return (
+    <div className="mt-1 text-[13px] leading-snug text-slate-600" data-testid="v5-analyst">
+      Analista AI (in prova): <b className={`font-medium ${t.cls}`}>{t.text}</b>
+      {a.verdict !== 'confermo' && a.reason !== 'nessuno' ? <> · {a.reason}</> : null}
+      {a.note ? <span className="block break-words text-slate-500">{a.note}</span> : null}
+    </div>
+  )
+}
+
 /** Una riga per mercato: la giocata consigliata oppure "Nessun consiglio" con il motivo, e lo stato della prova. */
 function SchedaRowItem({ row }: { row: V5SchedaRow }) {
   const badge = stateBadge(row.track)
@@ -698,6 +718,7 @@ function SchedaRowItem({ row }: { row: V5SchedaRow }) {
               )}
             </div>
           </div>
+          {p.analyst ? <AnalystLine a={p.analyst} /> : null}
           {p.result ? null : <FoundQuote pick={p} />}
         </>
       ) : (
