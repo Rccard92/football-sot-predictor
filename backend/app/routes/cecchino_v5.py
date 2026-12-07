@@ -144,6 +144,14 @@ def get_fase2_exam(start: bool = Query(default=False)) -> JSONResponse:
     return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
 
 
+@router.get("/v5/v53-exam")
+def get_v53_exam(start: bool = Query(default=False)) -> JSONResponse:
+    """Esame V5.3 (docs/v5/esami/V53_PREREGISTRAZIONE.md): `start=true` lo avvia in sottofondo, una volta sola."""
+    from app.services.cecchino_v5.v53_exam import exam_state
+
+    return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
+
+
 @router.get("/v5/c1-lineup-exam")
 def get_c1_lineup_exam(start: bool = Query(default=False)) -> JSONResponse:
     """Esame C1 formazioni (docs/v5/esami/C1_FORMAZIONI_PREREGISTRAZIONE.md): `start=true` lo avvia in sottofondo."""

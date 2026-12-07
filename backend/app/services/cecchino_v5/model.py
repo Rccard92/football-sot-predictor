@@ -194,7 +194,7 @@ def _v4_matches(db: Session, since: date, seen: set[tuple[str, date, str, str]])
         stats = json.loads(r.stats_json) if isinstance(r.stats_json, str) else (r.stats_json or {})
         h, a = stats.get("home") or {}, stats.get("away") or {}
         values: dict[str, tuple[float, float]] = {}
-        for stat in ("sot", "corners", "shots"):
+        for stat in ("sot", "corners", "shots", "fouls"):
             pair = _pair(h.get(stat), a.get(stat))
             if pair is not None:
                 values[stat] = pair
@@ -219,11 +219,44 @@ def _v4_matches(db: Session, since: date, seen: set[tuple[str, date, str, str]])
     return out
 
 
-def load_history(db: Session, *, since: date = date(2023, 7, 1), with_v4: bool = False, dynamic: bool = False) -> History:
+def v4_referees(db: Session, since: date) -> dict[tuple[str, date, str, str], str]:
+    """(campionato, giorno, casa, ospite) -> arbitro dalle partite V4: il Lab lo ha solo nei campionati inglesi."""
+    rows = db.execute(
+        text(
+            """
+            SELECT league_code, match_date, home_team, away_team, home_team_history, away_team_history, referee
+            FROM cecchino_v4_fixtures
+            WHERE referee IS NOT NULL AND referee <> '' AND match_date >= :since
+            """
+        ),
+        {"since": since},
+    ).all()
+    return {
+        (str(r.league_code), r.match_date, str(r.home_team_history or r.home_team), str(r.away_team_history or r.away_team)): str(r.referee)
+        for r in rows
+    }
+
+
+def fill_referees(matches: list[HistMatch], referees: dict[tuple[str, date, str, str], str]) -> int:
+    """Mette l'arbitro V4 dove la partita non lo ha; restituisce quante partite ha completato."""
+    filled = 0
+    for m in matches:
+        if not m.referee:
+            ref = referees.get((m.division, m.day, m.home, m.away))
+            if ref:
+                m.referee = ref
+                filled += 1
+    return filled
+
+
+def load_history(
+    db: Session, *, since: date = date(2023, 7, 1), with_v4: bool = False, dynamic: bool = False, referees_from_v4: bool = False
+) -> History:
     """Storico football-data del Lab (16 campionati) da `since`: basta per la finestra di 30 partite.
 
     Con `with_v4` aggiunge le partite V4 finite che il Lab non ha ancora (il Lab si aggiorna a mano).
     Con `dynamic` costruisce anche la forza dinamica delle squadre (DYNAMIC_PARAMS, esame fase 2).
+    Con `referees_from_v4` (V5.3, docs/v5/esami/V53_PREREGISTRAZIONE.md) completa l'arbitro dalle partite V4.
     """
     rows = db.execute(
         text(
@@ -232,7 +265,7 @@ def load_history(db: Session, *, since: date = date(2023, 7, 1), with_v4: bool =
                    home_shots, away_shots,
                    home_shots_on_target, away_shots_on_target, home_corners, away_corners,
                    home_yellow_cards, away_yellow_cards, home_red_cards, away_red_cards,
-                   ft_home_goals, ft_away_goals
+                   home_fouls, away_fouls, ft_home_goals, ft_away_goals
             FROM cecchino_lab_matches
             WHERE match_date >= :since
             ORDER BY match_date, id
@@ -255,6 +288,9 @@ def load_history(db: Session, *, since: date = date(2023, 7, 1), with_v4: bool =
         yh, ya = _f(r.home_yellow_cards), _f(r.away_yellow_cards)
         if yh is not None and ya is not None:
             values["cards"] = (yh + 2 * (_f(r.home_red_cards) or 0.0), ya + 2 * (_f(r.away_red_cards) or 0.0))
+        fouls = _pair(r.home_fouls, r.away_fouls)
+        if fouls is not None:
+            values["fouls"] = fouls
         gh, ga = _f(r.ft_home_goals), _f(r.ft_away_goals)
         goals = (gh, ga) if gh is not None and ga is not None else None
         if goals is not None:
@@ -275,6 +311,8 @@ def load_history(db: Session, *, since: date = date(2023, 7, 1), with_v4: bool =
         seen = {(m.division, m.day, m.home, m.away) for m in matches}
         matches.extend(_v4_matches(db, since, seen))
         matches.sort(key=lambda m: m.day)
+    if referees_from_v4:
+        fill_referees(matches, v4_referees(db, since))
     hist = History(
         matches=matches,
         indexes={s: _build_index(matches, s) for s in STATS},
