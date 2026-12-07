@@ -101,6 +101,28 @@ Reggono se, sul periodo d'esame:
 Sotto 150 giocate la regola non è giudicabile e la statistica non passa. Per informazione si riportano anche le
 soglie a 5 e a 12 punti.
 
+## Gambe da combo (giudicate a parte)
+
+Richiesta dell'utente (08/12/2026): una linea a quota bassa, 1,30–1,35, da sola vale poco, ma due o tre sulla stessa
+partita fanno una combo intorno a quota 2. Quindi si guarda anche questa regola:
+
+- linee dove la stima dalla rosa dà una probabilità fra 68% e 78%;
+- tesi di almeno **5 punti** rispetto ai numeri di stagione; per lato, quella con la tesi più grande.
+
+Si giudica con gli stessi tre controlli delle giocate scelte (almeno 150, vincono quanto stima la rosa meno 3 punti,
+vincono più dei numeri di stagione anche nel caso peggiore). **Non cambia il giudizio sulla statistica**: dice solo se
+queste linee si possono usare come gambe. Si riporta anche in quante partite ce ne sono almeno due.
+
+In questa versione le gambe sono solo tiri e tiri in porta. Cartellini e angoli, che l'utente vuole nelle combo,
+restano sul modello di oggi finché non hanno un loro esame.
+
+## Quante giocate
+
+Nessun numero da raggiungere. Regola dell'utente (08/12/2026): «l'obiettivo è avere le partite giuste, non un numero
+di partite giuste»; dieci al giorno sono già tante. La soglia della tesi non si abbassa per averne di più. Il minimo
+di 150 giocate serve solo a poter giudicare l'esame, non è un obiettivo: se sono meno, la regola resta non giudicata.
+L'esame riporta quante giocate scelte escono in media al giorno.
+
 ## Cosa succede dopo
 
 - Se una statistica passa: si propone all'utente una sezione «colpi scelti» con quella regola e il motivo scritto di
@@ -123,4 +145,5 @@ soglie a 5 e a 12 punti.
 
 ## Registro delle modifiche
 
-Nessuna.
+- 08/12/2026, prima del lancio e prima di qualunque numero: aggiunte le gambe da combo (giudicate a parte) e la regola
+  «nessun numero di giocate da raggiungere», su indicazione dell'utente arrivata mentre si scriveva il codice.
