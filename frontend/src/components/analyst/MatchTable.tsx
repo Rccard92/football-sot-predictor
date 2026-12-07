@@ -19,7 +19,7 @@ import { getCecchinoTodayDetail, type CecchinoTodayDetailResponse } from '../../
 import { CecchinoTodayKpiPanel } from '../cecchino/CecchinoTodayKpiPanel'
 import { todayCard, todayCardPadding } from '../cecchino/cecchinoTodayStyles'
 import { JournalDialog } from './AddToJournalButton'
-import { ClassPill, ContextSection, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, PhaseLine, SaveButton, SignsTable } from './DiarioScheda'
+import { ClassPill, ContextSection, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, PhaseLine, SaveButton, SignsTable, StickySave } from './DiarioScheda'
 import { C, OUTCOME_FILL, matchTypeTitle } from './diarioFormat'
 import { FormVerdictBadge } from './FormVerdictBadge'
 import { LateSaveButton } from './LateSave'
@@ -999,6 +999,9 @@ function MatchDetail({
       <div id={`sez-note-${row.today_fixture_id}`} className="scroll-mt-2">
         <NoteEditor key={row.today_fixture_id} row={row} canWrite={canWrite} onSaved={onNoteSaved} />
       </div>
+
+      {/* 07/12/2026: scelto un segno, la barra per salvare sale dal fondo e segue lo scorrimento */}
+      {sign && !disabled && !saving ? <StickySave sign={sign} onSave={() => setSaving(true)} onClear={() => setPicked(null)} /> : null}
 
       {saving && sign ? <JournalDialog todayFixtureId={row.today_fixture_id} source="tabella" marketKey={sign.key} onClose={() => setSaving(false)} /> : null}
     </div>
