@@ -51,6 +51,7 @@ from app.services.cecchino_v5.constants import (
     CONS_QUALITY_MIN,
     CONS_SHORT_HISTORY,
     CONS_Z,
+    COLPI_PREFIXES,
     STATUS_CONS_SHOWN,
     VALID_LINES,
 )
@@ -337,7 +338,7 @@ def load_rows(db: Session) -> list[dict[str, Any]]:
     out = []
     cons_ids = []
     for pid, fid, spec, key, p, q, bk, res, legs, day in rows:
-        if not counts_for_trial(key, day):
+        if not counts_for_trial(key, day) or spec.startswith(COLPI_PREFIXES):  # i colpi scelti hanno la loro prova
             continue
         is_cons = spec.startswith(CONS_PREFIX)
         if is_cons:
@@ -529,7 +530,8 @@ def save_found_quota(db: Session, principal: Any, play_id: int, quota: float, *,
     if not (1.01 <= quota <= 100.0):
         raise FoundQuoteError(422, "Quota non valida.")
     play = db.get(CecchinoV5Play, play_id)
-    if play is None or not play.specialist.startswith(CONS_PREFIX) or play.status != STATUS_CONS_SHOWN:
+    shown_advice = play is not None and play.specialist.startswith(CONS_PREFIX) and play.status == STATUS_CONS_SHOWN
+    if play is None or not (shown_advice or play.specialist.startswith(COLPI_PREFIXES)):
         raise FoundQuoteError(404, "Consiglio della scheda non trovato.")
     f = db.get(CecchinoV4Fixture, play.fixture_id)
     now = now or datetime.now(timezone.utc)

@@ -381,6 +381,12 @@ def build_plays(db: Session, *, now: datetime | None = None, history: History | 
         except Exception as exc:  # noqa: BLE001 - la scheda non deve fermare il resto della lista
             logger.exception("scheda V5 non sigillata")
             report.errors.append(f"scheda: {exc.__class__.__name__}: {exc}"[:300])
+        # colpi scelti, in prova (08/12/2026): poche linee dove il modello si allontana dalle medie di stagione
+        try:
+            _place_colpi(db, fixtures, hist, taken, report, now)
+        except Exception as exc:  # noqa: BLE001 - i colpi non devono fermare il resto della lista
+            logger.exception("colpi scelti V5 non sigillati")
+            report.errors.append(f"colpi: {exc.__class__.__name__}: {exc}"[:300])
 
     best_valore: list[Candidate] = []
     for f in fixtures:
@@ -593,6 +599,32 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
             }
             label = f"{c.label} ({c.detail['team']})" if c.detail.get("team") else c.label
             _insert(db, key, STATUS_CONS_SHOWN if shown else STATUS_CONS_HIDDEN, cand, now, legs, label=label)
+            taken.add((key, f.id))
+            report.created[key] = report.created.get(key, 0) + 1
+
+
+def _place_colpi(db: Session, fixtures, hist: History, taken, report: V5Report, now: datetime) -> None:
+    """Colpi scelti e gambe da combo (colpi.py): una volta sola per partita, lato e tipo. Nessun minimo: se nessuna
+    linea passa la regola, per quella partita non si sigilla niente."""
+    from app.services.cecchino_v5.colpi import RULES, fixture_colpi, season_state, specialist_key
+
+    status_of = {kind: status for kind, _prefix, status, _band, _minimum in RULES}
+    todo = [f for f in fixtures if f.home_team_history and f.away_team_history]
+    if not todo:
+        return
+    state = season_state(db, min(f.match_date for f in todo))
+    for f in todo:
+        try:
+            colpi = fixture_colpi(hist, state, f)
+        except Exception as exc:  # noqa: BLE001 - una partita sbagliata non ferma la lista
+            report.errors.append(f"colpi {f.id}: {exc.__class__.__name__}: {exc}"[:300])
+            continue
+        for c in colpi:
+            key = specialist_key(c.kind, c.side)
+            if (key, f.id) in taken:
+                continue
+            cand = Candidate(f, c.market_key, round(c.expected, 3), c.probability, c.probability, c.min_quota, -1, None)
+            _insert(db, key, status_of[c.kind], cand, now, c.legs())
             taken.add((key, f.id))
             report.created[key] = report.created.get(key, 0) + 1
 

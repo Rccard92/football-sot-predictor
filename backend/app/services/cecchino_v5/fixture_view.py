@@ -203,6 +203,20 @@ def _scheda_block(db: Session, hist: History, f: CecchinoV4Fixture, books: dict,
     return scheda_block(db, hist, f, books, player_rows, sealed)
 
 
+def _colpi_block(db: Session, plays: list[CecchinoV5Play]) -> dict[str, Any] | None:
+    """Colpi scelti e gambe da combo gia' sigillati (colpi.py), in prova; None se la partita non ne ha."""
+    try:
+        from app.services.cecchino_v5.colpi import fixture_block, is_colpo
+
+        if not any(is_colpo(p.specialist) for p in plays):
+            return None
+        with db.begin_nested():  # un errore qui non deve rovinare la transazione della card
+            return fixture_block(db, plays)
+    except Exception:  # noqa: BLE001 - senza colpi resta il resto della card
+        logger.exception("colpi scelti V5 non letti")
+        return None
+
+
 def _official_ids(f: CecchinoV4Fixture | None) -> set[int] | None:
     """Id dei titolari ufficiali delle due squadre; None senza formazione ufficiale."""
     from app.services.cecchino_v4.live.normalize import LINEUPS_OFFICIAL
@@ -435,6 +449,7 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
         "specialist_labels": SPECIALIST_LABELS,
         "verdict": verdict_block,
         "scheda": scheda,
+        "colpi": _colpi_block(db, plays),
         "lineup": _lineup_block(db, f),
         "dynamic": _dynamic_block(hist, f, odds),
         "combos": _combos_block(hist, f, goals),

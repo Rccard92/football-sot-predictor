@@ -194,6 +194,14 @@ def get_v53_exam(start: bool = Query(default=False)) -> JSONResponse:
     return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
 
 
+@router.get("/v5/colpi")
+def get_v5_colpi(date_: str | None = Query(default=None, alias="date"), db: Session = Depends(readonly_session)) -> JSONResponse:
+    """Colpi scelti e gambe da combo del giorno, in prova (docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md)."""
+    from app.services.cecchino_v5.colpi import day_list
+
+    return JSONResponse(content=jsonable_encoder(day_list(db, _parse_date(date_))))
+
+
 @router.get("/v5/rosa-exam")
 def get_rosa_exam(start: bool = Query(default=False)) -> JSONResponse:
     """Esame V5 dalla rosa (docs/v5/esami/ROSA_V1_PREREGISTRAZIONE.md): `start=true` lo avvia in sottofondo, una volta sola."""

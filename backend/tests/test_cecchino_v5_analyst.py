@@ -324,7 +324,7 @@ def test_fixture_reasons_need_a_shown_pick_and_list_every_canon():
         play_ns(12, "tiri_giocatore", "PLAYER:shots:1:7", player_api_id=7),
     ]
     reasons = x.fixture_reasons(f, plays, ctx)
-    assert {r["key"] for r in reasons} == set(x.EXPOSURE_KEYS)
+    assert {r["key"] for r in reasons} == set(x.EXPOSURE_KEYS) - {x.E_COLPO}
     texts = " | ".join(r["text"] for r in reasons)
     assert "50% dei tiri" in texts and "3 giorni prima (Coppa)" in texts and "storico corto" in texts and "formazione probabile" not in texts
     assert "ospite: ultima partita nello storico 37 giorni fa" in texts
@@ -333,6 +333,14 @@ def test_fixture_reasons_need_a_shown_pick_and_list_every_canon():
     assert x.fixture_reasons(f, [play_ns(11, "angoli", "STAT:corners:total:over:9.5", status="nascosta", quality=["storico corto"])], ctx) == []
     # partita tranquilla: nessun canone
     assert x.fixture_reasons(f, [play_ns(11, "tiri_squadra", "STAT:shots:total:over:22.5")], x.Context()) == []
+    # un colpo scelto espone la partita da solo, anche senza consigli mostrati della scheda
+    colpo = SimpleNamespace(id=31, specialist="colpo_porta_casa", status="colpo_prova", market_key="STAT:sot:home:under:4.5",
+                            label="Casa under 4,5 tiri in porta", probability=0.59, legs_json={"p_season": 0.47})
+    only = x.fixture_reasons(f, [colpo], x.Context())
+    assert only == [{"key": "colpo", "text": "colpo scelto: Casa under 4,5 tiri in porta (modello 59%, medie 47%)"}]
+    gamba = SimpleNamespace(id=32, specialist="gamba_porta_casa", status="gamba_prova", market_key="STAT:sot:home:under:5.5",
+                            label="x", probability=0.72, legs_json={})
+    assert x.fixture_reasons(f, [gamba], x.Context()) == []  # una gamba da sola non espone
 
 
 def test_choose_keeps_the_most_fragile_under_the_cap():

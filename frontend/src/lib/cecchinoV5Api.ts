@@ -373,6 +373,42 @@ export type V5SchedaRow = {
   sealed: boolean
 }
 
+/** Colpi scelti e gambe da combo, in prova (docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md) */
+export type V5Colpo = {
+  play_id: number
+  kind: 'colpo' | 'gamba'
+  label: string
+  market_key: string
+  /** stima del modello, senza taratura a fasce */
+  probability: number
+  /** cosa dicono le medie di stagione sulla stessa linea */
+  p_season: number | null
+  thesis: number | null
+  expected: number | null
+  expected_season: number | null
+  min_quota: number | null
+  reasons: string[]
+  result: string | null
+  found: V5FoundQuote | null
+  analyst: V5AnalystVerdict | null
+}
+
+export type V5ColpiTrialSide = {
+  state: 'in_prova' | 'reggono' | 'non_reggono'
+  n: number
+  needed: number
+  won: number
+  hit: number | null
+  p_model: number | null
+  p_season: number | null
+}
+
+export type V5Colpi = {
+  colpi: V5Colpo[]
+  gambe: V5Colpo[]
+  trial: { colpi: V5ColpiTrialSide; gambe: V5ColpiTrialSide }
+}
+
 export type V5Scheda = {
   rows: V5SchedaRow[]
   rules: { min_p: number; min_quota: number; edge: number; gate_n: number; early_n: number; gate_tol: number; gate_from: string }
@@ -427,6 +463,7 @@ export type V5FixtureView = {
   combos?: V5Combo[]
   verdict?: V5Verdict
   scheda?: V5Scheda | null
+  colpi?: V5Colpi | null
   lineup?: V5Lineup | null
   dynamic?: V5Dynamic
   plays?: V5FixturePlay[]
