@@ -61,3 +61,42 @@ class CecchinoV5FoundQuote(Base):
     quota: Mapped[float] = mapped_column(Float, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CecchinoV5AnalystReport(Base):
+    """Analista AI della V5 (08/12/2026, docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md): i sei controlli, la sintesi e
+    le fonti di una partita. Una riga per partita; vale l'ultimo invio prima del calcio d'inizio."""
+
+    __tablename__ = "cecchino_v5_analyst_reports"
+
+    id: Mapped[int] = mapped_column(PkInteger, primary_key=True, autoincrement=True)
+    fixture_id: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True)  # cecchino_v4_fixtures.id
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    checks_json: Mapped[dict] = mapped_column(JSON, nullable=False)  # controllo -> niente | segnalo | non_trovato
+    summary: Mapped[str] = mapped_column(String(1000), nullable=False)
+    sources_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # canoni di esposizione che la partita soddisfaceva al momento del giudizio: [{key, text}]
+    exposure_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    author: Mapped[str] = mapped_column(String(64), nullable=False)
+    revisions: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CecchinoV5AnalystVerdict(Base):
+    """Giudizio dell'analista AI su una giocata sigillata della scheda V5: confermo, dubbio o scarto, con il motivo.
+    Una riga per giocata; non tocca la giocata ne' la sua probabilita'."""
+
+    __tablename__ = "cecchino_v5_analyst_verdicts"
+
+    id: Mapped[int] = mapped_column(PkInteger, primary_key=True, autoincrement=True)
+    play_id: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True)  # cecchino_v5_plays.id
+    fixture_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    verdict: Mapped[str] = mapped_column(String(16), nullable=False)  # confermo | dubbio | scarto
+    reason: Mapped[str] = mapped_column(String(16), nullable=False)  # nessuno | assenze | turnover | ...
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    author: Mapped[str] = mapped_column(String(64), nullable=False)
+    revisions: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

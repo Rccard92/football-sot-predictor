@@ -21,6 +21,7 @@ cosi' il mercato si misura sempre e nei Risultati si vede il profitto di quello 
 
 from __future__ import annotations
 
+import logging
 import math
 import threading
 import time
@@ -53,6 +54,8 @@ from app.services.cecchino_v5.constants import (
     STATUS_CONS_SHOWN,
     VALID_LINES,
 )
+
+logger = logging.getLogger(__name__)
 
 STATE_OK = "affidabile"  # promosso a 300
 STATE_TRIAL = "in_prova"
@@ -362,6 +365,23 @@ def found_quotes(db: Session, play_ids: list[int]) -> dict[int, dict[str, Any]]:
     return out
 
 
+def analyst_verdicts(db: Session, play_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Giudizi dell'analista AI per giocata; vuoto se la prova dell'analista e' bocciata o la lettura fallisce (la scheda
+    non dipende dall'analista)."""
+    if not play_ids:
+        return {}
+    try:
+        from app.services.cecchino_v5 import analyst
+
+        with db.begin_nested():  # un errore qui non deve rovinare la transazione della card
+            if analyst.trial(db)["summary"]["state"] == analyst.STATE_FAILED:
+                return {}
+            return analyst.verdicts_for(db, play_ids)
+    except Exception:  # noqa: BLE001 - senza giudizi la scheda resta com'e'
+        logger.exception("giudizi dell'analista V5 non letti")
+        return {}
+
+
 def track_record(db: Session, *, fresh: bool = False) -> dict[str, dict[str, Any]]:
     """Prova di ogni mercato (stato e numeri), in memoria per 10 minuti."""
     global _track
@@ -415,6 +435,7 @@ def _pick_dict(c: Cand) -> dict[str, Any]:
         "quality": c.detail.get("quality") or [],
         "found": None,
         "result": None,
+        "analyst": None,
     }
 
 
@@ -430,7 +451,10 @@ def live_row(market: str, label: str, kind: str, cands: list[Cand] | None, g: di
     }
 
 
-def sealed_row(market: str, label: str, kind: str, play: Any, g: dict[str, Any], found: dict[str, Any] | None = None) -> dict[str, Any]:
+def sealed_row(
+    market: str, label: str, kind: str, play: Any, g: dict[str, Any], found: dict[str, Any] | None = None,
+    analyst: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Riga della scheda dal consiglio gia' sigillato: si mostra quello che si misura."""
     legs = play.legs_json if isinstance(play.legs_json, dict) else {}
     shown = play.status == STATUS_CONS_SHOWN
@@ -448,6 +472,8 @@ def sealed_row(market: str, label: str, kind: str, play: Any, g: dict[str, Any],
         "quality": legs.get("quality") or [],
         "found": found,
         "result": play.result,
+        # giudizio dell'analista AI (in prova, docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md): solo informazione
+        "analyst": analyst,
     }
     return {
         "market": market, "label": label, "kind": kind, "state": g["state"], "track": g,
@@ -460,12 +486,13 @@ def scheda_block(
 ) -> dict[str, Any]:
     track = track_record(db)
     found = found_quotes(db, [p.id for p in sealed.values()])
+    analyst = analyst_verdicts(db, [p.id for p in sealed.values()])
     rows = []
     for market, label, kind, stat in CONS_MARKETS:
         g = gate(track, market)
         play = sealed.get(cons_key(market))
         if play is not None:
-            rows.append(sealed_row(market, label, kind, play, g, found.get(play.id)))
+            rows.append(sealed_row(market, label, kind, play, g, found.get(play.id), analyst.get(play.id)))
             continue
         if kind == "team":
             cands = team_candidates(hist, f, books, stat) if hist is not None else None

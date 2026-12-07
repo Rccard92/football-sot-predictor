@@ -1,4 +1,5 @@
-"""Server MCP del Cecchino (dal 20/10/2026): accesso in SOLA LETTURA a dati e dashboard per gli audit.
+"""Server MCP del Cecchino (dal 20/10/2026): accesso in SOLA LETTURA a dati e dashboard per gli audit; dal 08/12/2026
+anche l'analista AI della V5 (dossier del giorno e giudizio sulle giocate della scheda, unica scrittura).
 
 Gira come servizio Railway separato. Espone strumenti MCP su HTTP (streamable HTTP, endpoint /mcp) e
 chiama il backend:
@@ -9,7 +10,8 @@ Accesso al server protetto da MCP_ACCESS_TOKEN (header `Authorization: Bearer <t
 controllata sul backend). Con la chiave personale: niente SQL libero (vedrebbe anche la tabella degli
 account) e le letture della dashboard passano con la chiave stessa, quindi con i permessi di quell'account.
 Nessuno strumento puo' scrivere: niente POST/PUT/DELETE verso il backend, a parte la lettura SQL di
-audit che il backend esegue in sola lettura.
+audit che il backend esegue in sola lettura e, dal 08/12/2026, cecchino_v5_giudica: salva il giudizio dell'analista
+AI nelle sue due tabelle (docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md), solo con MCP_ACCESS_TOKEN.
 """
 
 from __future__ import annotations
@@ -43,7 +45,11 @@ MAX_CHARS = 150_000  # oltre, la risposta viene tagliata (con avviso) per non sa
 _INSTRUCTIONS = (
     "Strumenti in sola lettura sul progetto Cecchino (pronostici calcio): dashboard, modelli, risultati, "
     "database, consumo API e job. Per domande sui numeri usa prima gli strumenti dedicati, poi "
-    "cecchino_sql per analisi libere (solo SELECT). Date in formato YYYY-MM-DD, fuso Europe/Rome."
+    "cecchino_sql per analisi libere (solo SELECT). Date in formato YYYY-MM-DD, fuso Europe/Rome. "
+    "Analista AI della V5 (richieste come 'analizza le partite di oggi'): cecchino_v5_dossier senza partite da' "
+    "l'elenco del giorno e il protocollo; con fixture_ids il dossier completo; cerca le notizie sul web e salva il "
+    "giudizio di ogni giocata con cecchino_v5_giudica prima del calcio d'inizio; cecchino_v5_analista_prova per lo "
+    "stato della prova e per rivedere i giudizi dopo le partite."
 )
 
 
@@ -168,6 +174,82 @@ def cecchino_get(path: str, query: dict[str, Any] | None = None) -> str:
         return _shape({"errore": r.status_code, "dettaglio": _safe_json(r)})
     if "application/json" not in r.headers.get("content-type", ""):
         return _shape({"content_type": r.headers.get("content-type"), "bytes": len(r.content)})
+    return _shape(r.json())
+
+
+@mcp.tool()
+def cecchino_v5_dossier(
+    date: str | None = None,
+    fixture_ids: list[int] | None = None,
+    only_open: bool = True,
+    include_all: bool = False,
+    cap: int | None = None,
+) -> str:
+    """Analista AI della V5. Senza fixture_ids: elenco delle partite ESPOSTE del giorno (di base oggi): quelle con un
+    consiglio mostrato della scheda dove il modello e' piu' fragile (canoni: assenze pesanti, calendario fitto, dati
+    scarsi, linea contro le ultime partite, giocatore a rischio rotazione), al massimo `cap` (di base 15), con il
+    motivo dell'esposizione, calcio d'inizio, quante giocate e quante gia' giudicate, piu' il protocollo (i sei
+    controlli, i giudizi ammessi, le regole). include_all=true mostra anche le non esposte. Con fixture_ids (al massimo 8 per volta): il dossier completo di
+    quelle partite: giocate con play_id, probabilita' e attesa; da dove viene ogni attesa (media del campionato, forza
+    delle squadre, arbitro); ultime 5 partite vere di ogni squadra e dei giocatori; formazione e assenti; segnali sui
+    dati. only_open=false mostra anche le partite gia' iniziate (per rivederle)."""
+    query: dict[str, Any] = {"only_open": str(bool(only_open)).lower(), "include_all": str(bool(include_all)).lower()}
+    if cap:
+        query["cap"] = int(cap)
+    if date:
+        query["date"] = date
+    if fixture_ids:
+        query["fixture_ids"] = ",".join(str(int(x)) for x in fixture_ids)
+    with _client() as c:
+        token = _caller_key.get() or AUDIT_API_TOKEN
+        r = c.get("/api/cecchino/v5/analista/dossier", params=query, headers={"Authorization": f"Bearer {token}"})
+    if r.status_code >= 400:
+        return _shape({"errore": r.status_code, "dettaglio": _safe_json(r)})
+    return _shape(r.json())
+
+
+@mcp.tool()
+def cecchino_v5_giudica(
+    fixture_id: int,
+    checks: dict[str, str],
+    summary: str,
+    verdicts: list[dict[str, Any]],
+    sources: list[str] | None = None,
+) -> str:
+    """Analista AI della V5: salva il giudizio su UNA partita, solo prima del calcio d'inizio (dopo il server rifiuta).
+    Un secondo invio sostituisce il primo. E' l'unica scrittura di questo server e tocca solo le tabelle dell'analista:
+    non cambia giocate, probabilita' o prova della scheda.
+    - checks: i sei controlli assenze, turnover, motivazione, meteo, allenatore, dati; ognuno niente | segnalo | non_trovato.
+    - summary: due o tre frasi su cosa hai trovato per la partita.
+    - verdicts: UNO per ogni giocata sigillata della partita (tutte), {play_id, verdict, reason, note}; verdict =
+      confermo | dubbio | scarto; con dubbio o scarto servono reason (assenze, turnover, motivazione, meteo,
+      allenatore, dati, formazione, altro) e note con il fatto; se il motivo e' uno dei sei controlli, quel controllo
+      deve essere 'segnalo'.
+    - sources: indirizzi o nomi delle fonti consultate (al massimo 8)."""
+    if _caller_key.get() != "":
+        return _shape({"errore": "il giudizio dell'analista si salva solo con l'accesso del proprietario"})
+    body = {"fixture_id": fixture_id, "checks": checks, "summary": summary, "verdicts": verdicts, "sources": sources or [],
+            "author": "claude via mcp"}
+    with _client() as c:
+        r = c.post("/api/audit/v5-analista/giudizi", json=body, headers={"Authorization": f"Bearer {AUDIT_API_TOKEN}"})
+    if r.status_code >= 400:
+        return _shape({"errore": r.status_code, "dettaglio": _safe_json(r)})
+    return _shape(r.json())
+
+
+@mcp.tool()
+def cecchino_v5_analista_prova(date_from: str | None = None, date_to: str | None = None) -> str:
+    """Analista AI della V5: stato della prova (giocate confermate contro scartate, giudizio a 300 con almeno 40
+    scarti). Con date_from (e date_to) anche i giudizi di quel periodo con l'esito di ogni giocata e la sintesi per
+    partita: serve per rivedere dopo le partite dove il modello e l'analista hanno visto giusto o sbagliato."""
+    path, query = "/api/cecchino/v5/analista/prova", None
+    if date_from:
+        path, query = "/api/cecchino/v5/analista/giudizi", {"date_from": date_from, "date_to": date_to or date_from}
+    with _client() as c:
+        token = _caller_key.get() or AUDIT_API_TOKEN
+        r = c.get(path, params=query, headers={"Authorization": f"Bearer {token}"})
+    if r.status_code >= 400:
+        return _shape({"errore": r.status_code, "dettaglio": _safe_json(r)})
     return _shape(r.json())
 
 
