@@ -1,0 +1,58 @@
+{
+  "exam": "v5_rosa_exam_20261208",
+  "preregistration": "docs/v5/esami/ROSA_V1_PREREGISTRAZIONE.md",
+  "note": "Numeri principali copiati dalla risposta del server il 08/12/2026 (griglia di sviluppo ed esempi non riportati).",
+  "period": {"dev": ["2026-08-01", "2026-10-31"], "exam": ["2026-11-01", "2026-12-07"]},
+  "matches": 2380,
+  "matches_with_players": 2380,
+  "seconds": 5.5,
+  "passed": {"sot": false, "shots": false},
+  "stats": {
+    "sot": {
+      "dev_matches": 629, "exam_matches": 627, "r": [36.4, 99.0],
+      "chosen": {"h": 4.0, "k": 5.0, "w": 0.5, "scale": 0.9047, "dev_logloss": 0.671989},
+      "exam": {
+        "logloss": {"live": 0.611566, "season": 0.620066, "squad": 0.617663},
+        "live_minus_squad": {"n": 627, "mean": -0.006097, "lo90": -0.013671, "hi90": 0.001477},
+        "season_minus_squad": {"n": 627, "mean": 0.002403, "lo90": -0.002167, "hi90": 0.006973},
+        "live_minus_season_info": {"n": 627, "mean": -0.0085, "lo90": -0.01669, "hi90": -0.00031}
+      },
+      "picks": {"n": 191, "won": 113, "hit": 0.5916, "p_squad": 0.5992, "p_season": 0.4935, "p_live": 0.5723, "hit_low": 0.5454},
+      "picks_info": {
+        "0.05": {"n": 448, "won": 270, "hit": 0.6027, "p_squad": 0.5995, "p_season": 0.5176, "p_live": 0.5813, "hit_low": 0.5727},
+        "0.08": {"n": 191, "won": 113, "hit": 0.5916, "p_squad": 0.5992, "p_season": 0.4935, "p_live": 0.5723, "hit_low": 0.5454},
+        "0.12": {"n": 42, "won": 24, "hit": 0.5714, "p_squad": 0.5974, "p_season": 0.4528, "p_live": 0.5583, "hit_low": 0.4727}
+      },
+      "picks_per_day": 5.16,
+      "picks_status": "reggono",
+      "combo_legs": {"n": 423, "won": 301, "hit": 0.7116, "p_squad": 0.7296, "p_season": 0.6523, "p_live": 0.7038, "hit_low": 0.6826,
+                     "status": "reggono", "matches": 273, "matches_with_2_or_more": 138},
+      "checks": {"beats_live": false, "beats_season": false, "picks_enough": true, "picks_calibrated": true, "picks_beats_season": true},
+      "season_alone_beats_live": false,
+      "passed": false
+    },
+    "shots": {
+      "dev_matches": 629, "exam_matches": 627, "r": [20.41, 85.91],
+      "chosen": {"h": 8.0, "k": 5.0, "w": 0.75, "scale": 0.9246, "dev_logloss": 0.642392},
+      "exam": {
+        "logloss": {"live": 0.568468, "season": 0.572336, "squad": 0.574167},
+        "live_minus_squad": {"n": 627, "mean": -0.005699, "lo90": -0.01441, "hi90": 0.003011},
+        "season_minus_squad": {"n": 627, "mean": -0.001831, "lo90": -0.00798, "hi90": 0.004317},
+        "live_minus_season_info": {"n": 627, "mean": -0.003868, "lo90": -0.011737, "hi90": 0.004001}
+      },
+      "picks": {"n": 566, "won": 290, "hit": 0.5124, "p_squad": 0.5933, "p_season": 0.4698, "p_live": 0.5035, "hit_low": 0.4854},
+      "picks_info": {
+        "0.05": {"n": 966, "won": 518, "hit": 0.5362, "p_squad": 0.5914, "p_season": 0.4924, "p_live": 0.5196, "hit_low": 0.5156},
+        "0.08": {"n": 566, "won": 290, "hit": 0.5124, "p_squad": 0.5933, "p_season": 0.4698, "p_live": 0.5035, "hit_low": 0.4854},
+        "0.12": {"n": 235, "won": 120, "hit": 0.5106, "p_squad": 0.6005, "p_season": 0.4399, "p_live": 0.4782, "hit_low": 0.4689}
+      },
+      "picks_per_day": 15.3,
+      "picks_status": "non_reggono",
+      "combo_legs": {"n": 830, "won": 541, "hit": 0.6518, "p_squad": 0.7128, "p_season": 0.6165, "p_live": 0.6358, "hit_low": 0.6303,
+                     "status": "non_reggono", "matches": 454, "matches_with_2_or_more": 307},
+      "checks": {"beats_live": false, "beats_season": false, "picks_enough": true, "picks_calibrated": false, "picks_beats_season": true},
+      "season_alone_beats_live": false,
+      "passed": false
+    }
+  }
+}
