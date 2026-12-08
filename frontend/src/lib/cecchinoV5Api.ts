@@ -480,6 +480,10 @@ export function fetchV5Fixture(v4FixtureId: number): Promise<V5FixtureView> {
 
 // --- Pagina «Cecchino V5»: le partite dei 16 campionati con le giocate mostrate (08/12/2026) ----------------
 export type V5BoardKind = 'singola' | 'multipla' | 'scheda'
+/** statistica del mercato, per l'icona */
+export type V5BoardStat = 'sot' | 'shots' | 'corners' | 'cards' | 'fouls' | 'saves'
+/** quanto il modello ci crede (non quanto ha avuto ragione): prudente dal 70%, media dal 62%, sotto rischiosa */
+export type V5BoardLevel = 'prudente' | 'media' | 'rischiosa'
 
 export type V5BoardPlay = {
   play_id: number
@@ -487,7 +491,10 @@ export type V5BoardPlay = {
   market: string
   label: string
   market_key: string
+  stat: V5BoardStat | null
+  scope: 'team' | 'player'
   probability: number | null
+  level: V5BoardLevel | null
   /** probabilità secondo le medie di stagione (solo singole e multiple) */
   p_season: number | null
   /** quota del book al sigillo, quando c'era */
@@ -507,6 +514,9 @@ export type V5BoardFixture = {
   competition: string
   home_team: string
   away_team: string
+  home_logo: string | null
+  away_logo: string | null
+  league_logo: string | null
   kickoff_at: string | null
   status: string
   score: [number, number] | null
@@ -522,6 +532,7 @@ export type V5Board = {
   leagues_total: number
   summary: { fixtures: number; with_play: number } & Record<V5BoardKind, { fixtures: number; plays: number }>
   leagues: { code: string; name: string; fixtures: number }[]
+  levels: { prudente: number; media: number }
   days: { day: string; fixtures: number }[]
   fixtures: V5BoardFixture[]
 }

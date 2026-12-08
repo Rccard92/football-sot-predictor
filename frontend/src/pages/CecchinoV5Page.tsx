@@ -1,27 +1,42 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CecchinoV5Panel } from '../components/cecchino/CecchinoV5Panel'
+import { CecchinoV5Panel, Reticle, type ReticleMark } from '../components/cecchino/CecchinoV5Panel'
 import { todayCard, todaySectionTitle, todaySkeleton } from '../components/cecchino/cecchinoTodayStyles'
-import { fetchV5Board, type V5Board, type V5BoardFixture, type V5BoardKind, type V5BoardPlay } from '../lib/cecchinoV5Api'
+import { MARKET_LABEL, V5MarketIcon } from '../components/cecchino/V5MarketIcon'
+import {
+  fetchV5Board,
+  type V5Board,
+  type V5BoardFixture,
+  type V5BoardKind,
+  type V5BoardLevel,
+  type V5BoardPlay,
+  type V5BoardStat,
+} from '../lib/cecchinoV5Api'
 
-// Pagina «Cecchino V5» (08/12/2026): solo i 16 campionati su cui lavora la V5, con le giocate già sigillate.
-// Cecchino Today resta com'è. Niente è obbligatorio: una partita senza giocate resta in elenco, in grigio.
+// Pagina «Cecchino V5» (08/12/2026): solo i 16 campionati su cui lavora la V5, una card per partita con stemmi,
+// icona del mercato, mirino della probabilità e livello di rischio. Cecchino Today resta com'è.
+// Niente è obbligatorio: una partita senza giocate resta in elenco.
 
-type Filter = 'tutte' | 'giocata' | V5BoardKind
+type KindFilter = 'tutte' | 'giocata' | 'singola' | 'multipla'
 type Sort = 'quota' | 'orario' | 'prob'
 
 const LABEL = 'text-[13px] text-slate-500'
 const CHIP = 'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide'
-const KIND_CHIP: Record<V5BoardKind, string> = {
-  singola: `${CHIP} bg-cta text-cta-ink`,
-  multipla: `${CHIP} bg-brand-tint text-brand`,
-  scheda: `${CHIP} bg-slate-100 text-slate-600`,
+const KIND_LABEL: Record<V5BoardKind, string> = { singola: 'Singola', multipla: 'Multipla', scheda: 'Scheda' }
+const LEVEL_LABEL: Record<V5BoardLevel, string> = { prudente: 'Prudente', media: 'Media', rischiosa: 'Rischiosa' }
+const LEVEL_PLURAL: Record<V5BoardLevel, string> = { prudente: 'Prudenti', media: 'Medie', rischiosa: 'Rischiose' }
+const LEVEL_CHIP: Record<V5BoardLevel, string> = {
+  prudente: `${CHIP} bg-win-bg text-win`,
+  media: `${CHIP} bg-warn-bg text-warn`,
+  rischiosa: `${CHIP} bg-loss-bg text-loss`,
 }
+const LEVELS: V5BoardLevel[] = ['prudente', 'media', 'rischiosa']
+const STATS: V5BoardStat[] = ['sot', 'shots', 'corners', 'cards', 'fouls', 'saves']
 const FILTER_BASE =
-  'rounded-full border px-3 py-1.5 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
+  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
 const FILTER_ON = `${FILTER_BASE} border-brand bg-brand-tint text-brand`
 const FILTER_OFF = `${FILTER_BASE} border-slate-200 bg-white text-slate-600 hover:border-slate-300`
 const SELECT =
-  'min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
+  'w-full min-w-0 sm:w-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
 const ARROW =
   'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-lg font-semibold text-slate-700 hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
 
@@ -60,12 +75,44 @@ function quotaOf(p: V5BoardPlay): { text: string; caption: string } {
   return { text: `≥ ${num(p.min_quota)}`, caption: 'quota minima' }
 }
 
+function initials(name: string): string {
+  const words = name.replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean)
+  const text = words.length >= 2 ? words[0][0] + words[1][0] + (words[2]?.[0] ?? '') : (words[0] ?? '?').slice(0, 3)
+  return text.toUpperCase()
+}
+
+/** Stemma della squadra; se l'immagine manca o non si carica, un cerchio con le iniziali. */
+function Crest({ src, name, size }: { src: string | null; name: string; size: number }) {
+  const [broken, setBroken] = useState(false)
+  if (!src || broken) {
+    return (
+      <span
+        className="flex shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-500"
+        style={{ width: size, height: size }}
+        aria-hidden="true"
+      >
+        {size >= 32 ? initials(name) : ''}
+      </span>
+    )
+  }
+  return <img src={src} alt="" width={size} height={size} loading="lazy" className="shrink-0 object-contain" style={{ width: size, height: size }} onError={() => setBroken(true)} />
+}
+
+function Team({ name, logo }: { name: string; logo: string | null }) {
+  return (
+    <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
+      <Crest src={logo} name={name} size={44} />
+      <span className="max-w-full break-words text-sm font-semibold leading-tight text-slate-900">{name}</span>
+    </div>
+  )
+}
+
 function Tile({ label, value, hint }: { label: string; value: number; hint?: string }) {
   return (
-    <div className="rounded-xl bg-slate-100/80 px-3 py-2.5">
-      <div className={LABEL}>{label}</div>
-      <div className="text-2xl font-semibold tabular-nums text-slate-900">{value}</div>
-      {hint ? <div className="text-[11px] text-slate-500">{hint}</div> : null}
+    <div className="min-w-0 rounded-xl bg-slate-100/80 px-2.5 py-2 sm:px-3 sm:py-2.5">
+      <div className="text-[11px] leading-tight text-slate-500 sm:text-[13px]">{label}</div>
+      <div className="text-xl font-semibold tabular-nums text-slate-900 sm:text-2xl">{value}</div>
+      {hint ? <div className="hidden text-[11px] text-slate-500 sm:block">{hint}</div> : null}
     </div>
   )
 }
@@ -76,41 +123,130 @@ function ResultChip({ result }: { result: string | null }) {
   return null
 }
 
-/** La giocata messa in evidenza segue filtro e ordinamento: con «Multipla» si vede la multipla, con «Quota più alta»
- *  quella che paga di più, con «Probabilità» la più probabile; altrimenti prima la singola, poi la multipla, poi la scheda. */
-function featured(f: V5BoardFixture, filter: Filter, sort: Sort): V5BoardPlay | null {
-  const pool = filter === 'singola' || filter === 'multipla' ? f.plays.filter((p) => p.kind === filter) : f.plays
-  if (!pool.length) return f.top
-  if (sort === 'orario') return pool[0]
-  const key = (p: V5BoardPlay) => (sort === 'quota' ? p.best_quota : p.probability) ?? -1
-  return pool.reduce((best, p) => (key(p) > key(best) ? p : best), pool[0])
+function markOf(p: V5BoardPlay): ReticleMark {
+  if (p.result === 'vinta') return 'won'
+  if (p.result === 'persa') return 'lost'
+  return 'aim'
 }
 
-function FixtureRow({ f, top, open, onToggle }: { f: V5BoardFixture; top: V5BoardPlay | null; open: boolean; onToggle: () => void }) {
+type Filters = { kind: KindFilter; level: V5BoardLevel | null; stat: V5BoardStat | null }
+
+/** Le giocate della partita che passano i filtri (tipo, rischio, mercato). */
+function pool(f: V5BoardFixture, flt: Filters): V5BoardPlay[] {
+  return f.plays.filter(
+    (p) =>
+      (flt.kind === 'singola' || flt.kind === 'multipla' ? p.kind === flt.kind : true) &&
+      (flt.level ? p.level === flt.level : true) &&
+      (flt.stat ? p.stat === flt.stat : true),
+  )
+}
+
+/** La giocata in evidenza segue filtri e ordinamento: con «Quota più alta» quella che paga di più, con «Probabilità»
+ *  la più probabile; altrimenti prima la singola, poi la multipla, poi la scheda. */
+function featured(f: V5BoardFixture, flt: Filters, sort: Sort): V5BoardPlay | null {
+  const plays = pool(f, flt)
+  if (!plays.length) return null
+  if (sort === 'orario') return plays[0]
+  const key = (p: V5BoardPlay) => (sort === 'quota' ? p.best_quota : p.probability) ?? -1
+  return plays.reduce((best, p) => (key(p) > key(best) ? p : best), plays[0])
+}
+
+function matches(f: V5BoardFixture, flt: Filters, league: string): boolean {
+  if (league && f.league_code !== league) return false
+  if (flt.kind === 'tutte' && !flt.level && !flt.stat) return true
+  return pool(f, flt).length > 0
+}
+
+function ordered(rows: V5BoardFixture[], flt: Filters, sort: Sort): V5BoardFixture[] {
+  const byTime = (a: V5BoardFixture, b: V5BoardFixture) => (a.kickoff_at ?? '').localeCompare(b.kickoff_at ?? '') || a.fixture_id - b.fixture_id
+  if (sort === 'orario') return [...rows].sort(byTime)
+  // si ordina sulla giocata in evidenza, così il numero in grande spiega la posizione della card
+  const key = (f: V5BoardFixture) => {
+    const p = featured(f, flt, sort)
+    return (p ? (sort === 'quota' ? p.best_quota : p.probability) : null) ?? -1
+  }
+  return [...rows].sort((a, b) => key(b) - key(a) || byTime(a, b))
+}
+
+/** Le altre giocate della partita, raggruppate per mercato: icona e quante sono. */
+function others(f: V5BoardFixture, top: V5BoardPlay | null): { stat: V5BoardStat | null; n: number }[] {
+  const counts = new Map<V5BoardStat | null, number>()
+  for (const p of f.plays) if (!top || p.play_id !== top.play_id) counts.set(p.stat, (counts.get(p.stat) ?? 0) + 1)
+  return [...counts.entries()].map(([stat, n]) => ({ stat, n }))
+}
+
+function FixtureCard({ f, top, open, onToggle }: { f: V5BoardFixture; top: V5BoardPlay | null; open: boolean; onToggle: () => void }) {
   const quota = top ? quotaOf(top) : null
-  const others = f.plays.length - 1
+  const rest = others(f, top)
   return (
-    <li className={`${todayCard} overflow-hidden`} data-testid="v5-board-row">
+    <li className={`${todayCard} overflow-hidden ${open ? 'md:col-span-2' : ''}`} data-testid="v5-board-card">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
         className="block w-full p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 sm:p-5"
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className={`${LABEL} break-words`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className={`${LABEL} flex min-w-0 items-center gap-1.5`}>
+            {f.league_logo ? <Crest src={f.league_logo} name={f.competition} size={16} /> : null}
+            <span className="min-w-0 break-words">
               {f.competition} · {hour(f.kickoff_at)}
-              {f.score ? (
-                <>
-                  {' '}
-                  · finita <b className="text-slate-700">{f.score[0]}-{f.score[1]}</b>
-                </>
-              ) : null}
+            </span>
+          </div>
+          {top?.level ? <span className={`${LEVEL_CHIP[top.level]} shrink-0`}>{LEVEL_LABEL[top.level]}</span> : null}
+        </div>
+
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2">
+          <Team name={f.home_team} logo={f.home_logo} />
+          <div className="flex h-11 items-center justify-center px-1">
+            {f.score ? (
+              <span className="text-base font-semibold tabular-nums text-slate-900">
+                {f.score[0]}-{f.score[1]}
+              </span>
+            ) : (
+              <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">vs</span>
+            )}
+          </div>
+          <Team name={f.away_team} logo={f.away_logo} />
+        </div>
+
+        {top ? (
+          <div className="mt-3 flex items-center gap-3 rounded-xl bg-slate-100/80 p-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-tint text-brand">
+              <V5MarketIcon stat={top.stat} size={26} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                {KIND_LABEL[top.kind]}
+                {top.stat ? ` · ${MARKET_LABEL[top.stat]}` : ''}
+              </div>
+              <div className="break-words text-[15px] font-semibold leading-snug text-slate-900">{top.label}</div>
+              {top.p_season != null ? <div className="text-[12px] text-slate-500">medie di stagione {pct(top.p_season)}</div> : null}
             </div>
-            <div className="break-words text-[15px] font-semibold leading-snug text-slate-900">
-              {f.home_team} – {f.away_team}
+            <div className="flex shrink-0 flex-col items-center gap-0.5">
+              <Reticle p={top.probability} mark={markOf(top)} size={46} label={`Stima del modello ${pct(top.probability)}`} />
+              <span className="text-[13px] font-semibold tabular-nums text-slate-900">{pct(top.probability)}</span>
             </div>
+          </div>
+        ) : (
+          <p className="mt-3 rounded-xl bg-slate-100/80 p-3 text-sm text-slate-500">Nessuna giocata per questa partita.</p>
+        )}
+
+        <div className="mt-3 flex items-end justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {rest.map((o) => (
+              <span
+                key={o.stat ?? 'altro'}
+                className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[12px] font-medium text-slate-600"
+                title={`${o.stat ? MARKET_LABEL[o.stat] : 'Altro'}: ${o.n}`}
+              >
+                <V5MarketIcon stat={o.stat} size={15} />
+                {o.n}
+              </span>
+            ))}
+            {top ? <ResultChip result={top.result} /> : null}
+            {top?.analyst ? <span className={`${CHIP} bg-wait-bg text-wait`}>analista: {top.analyst.verdict}</span> : null}
+            <span className="text-[12px] text-slate-500">{open ? 'Chiudi' : 'Apri la scheda'}</span>
           </div>
           {quota ? (
             <div className="shrink-0 text-right">
@@ -118,32 +254,6 @@ function FixtureRow({ f, top, open, onToggle }: { f: V5BoardFixture; top: V5Boar
               <div className="text-[11px] text-slate-500">{quota.caption}</div>
             </div>
           ) : null}
-        </div>
-        {top ? (
-          <p className="mt-1.5 break-words text-sm leading-snug text-slate-800">
-            {top.label}{' '}
-            <span className="text-slate-500">
-              · modello {pct(top.probability)}
-              {top.p_season != null ? `, medie ${pct(top.p_season)}` : ''}
-            </span>
-          </p>
-        ) : (
-          <p className="mt-1.5 text-sm text-slate-500">Nessuna giocata per questa partita.</p>
-        )}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {f.counts.singola ? <span className={KIND_CHIP.singola}>Singola{f.counts.singola > 1 ? ` · ${f.counts.singola}` : ''}</span> : null}
-          {f.counts.multipla ? <span className={KIND_CHIP.multipla}>Multipla{f.counts.multipla > 1 ? ` · ${f.counts.multipla}` : ''}</span> : null}
-          {f.counts.scheda ? (
-            <span className={KIND_CHIP.scheda}>
-              Scheda · {f.counts.scheda} {f.counts.scheda === 1 ? 'mercato' : 'mercati'}
-            </span>
-          ) : null}
-          {top && top.kind === 'scheda' && (f.counts.singola || f.counts.multipla) ? <span className={LABEL}>in evidenza: scheda</span> : null}
-          {top ? <ResultChip result={top.result} /> : null}
-          {top?.analyst ? <span className={`${CHIP} bg-wait-bg text-wait`}>analista: {top.analyst.verdict}</span> : null}
-          <span className="ml-auto text-[12px] text-slate-500">
-            {open ? 'Chiudi' : others > 0 ? `Apri · altre ${others}` : 'Apri la scheda'}
-          </span>
         </div>
       </button>
       {open ? (
@@ -155,30 +265,14 @@ function FixtureRow({ f, top, open, onToggle }: { f: V5BoardFixture; top: V5Boar
   )
 }
 
-function matches(f: V5BoardFixture, filter: Filter, league: string): boolean {
-  if (league && f.league_code !== league) return false
-  if (filter === 'tutte') return true
-  if (filter === 'giocata') return f.plays.length > 0
-  return f.counts[filter] > 0
-}
-
-function ordered(rows: V5BoardFixture[], filter: Filter, sort: Sort): V5BoardFixture[] {
-  const byTime = (a: V5BoardFixture, b: V5BoardFixture) => (a.kickoff_at ?? '').localeCompare(b.kickoff_at ?? '') || a.fixture_id - b.fixture_id
-  if (sort === 'orario') return [...rows].sort(byTime)
-  // si ordina sulla giocata in evidenza, così il numero in grande spiega la posizione della riga
-  const key = (f: V5BoardFixture) => {
-    const p = featured(f, filter, sort)
-    return (p ? (sort === 'quota' ? p.best_quota : p.probability) : null) ?? -1
-  }
-  return [...rows].sort((a, b) => key(b) - key(a) || byTime(a, b))
-}
-
 export function CecchinoV5Page() {
   const today = romeToday()
   const [day, setDay] = useState(today)
   const [board, setBoard] = useState<V5Board | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState<Filter>('tutte')
+  const [kind, setKind] = useState<KindFilter>('tutte')
+  const [level, setLevel] = useState<V5BoardLevel | null>(null)
+  const [stat, setStat] = useState<V5BoardStat | null>(null)
   const [league, setLeague] = useState('')
   const [sort, setSort] = useState<Sort>('orario')
   const [openId, setOpenId] = useState<number | null>(null)
@@ -189,6 +283,7 @@ export function CecchinoV5Page() {
     setError(null)
     setOpenId(null)
     setLeague('')
+    setStat(null)
     fetchV5Board(day)
       .then((b) => alive && setBoard(b))
       .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)))
@@ -197,9 +292,23 @@ export function CecchinoV5Page() {
     }
   }, [day])
 
-  const rows = useMemo(() => (board ? ordered(board.fixtures.filter((f) => matches(f, filter, league)), filter, sort) : []), [board, filter, league, sort])
+  const flt = useMemo<Filters>(() => ({ kind, level, stat }), [kind, level, stat])
+  const plain = kind === 'tutte' && !level && !stat
+  const rows = useMemo(() => (board ? ordered(board.fixtures.filter((f) => matches(f, flt, league)), flt, sort) : []), [board, flt, league, sort])
   const s = board?.summary
-  const filters: { key: Filter; label: string; n: number | null }[] = [
+  // quante giocate per livello e per mercato nel giorno: i filtri mostrano solo ciò che esiste
+  const tally = useMemo(() => {
+    const levels: Record<V5BoardLevel, number> = { prudente: 0, media: 0, rischiosa: 0 }
+    const stats = new Map<V5BoardStat, number>()
+    for (const f of board?.fixtures ?? []) {
+      for (const p of f.plays) {
+        if (p.level) levels[p.level] += 1
+        if (p.stat) stats.set(p.stat, (stats.get(p.stat) ?? 0) + 1)
+      }
+    }
+    return { levels, stats }
+  }, [board])
+  const kinds: { key: KindFilter; label: string; n: number | null }[] = [
     { key: 'tutte', label: 'Tutte', n: s?.fixtures ?? null },
     { key: 'giocata', label: 'Con giocata', n: s?.with_play ?? null },
     { key: 'singola', label: 'Singola', n: s?.singola.fixtures ?? null },
@@ -207,7 +316,7 @@ export function CecchinoV5Page() {
   ]
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4">
+    <div className="mx-auto w-full max-w-5xl space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold text-slate-900">Cecchino V5</h1>
@@ -238,14 +347,16 @@ export function CecchinoV5Page() {
       {!board && !error ? (
         <div className="space-y-3" aria-busy="true">
           <div className={`${todaySkeleton} h-20`} />
-          <div className={`${todaySkeleton} h-28`} />
-          <div className={`${todaySkeleton} h-28`} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className={`${todaySkeleton} h-56`} />
+            <div className={`${todaySkeleton} h-56`} />
+          </div>
         </div>
       ) : null}
 
       {board && s ? (
         <>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
             <Tile label="Partite" value={s.fixtures} />
             <Tile label="Con giocata" value={s.with_play} />
             <Tile label="Singole" value={s.singola.plays} hint={s.singola.plays ? `in ${s.singola.fixtures} ${s.singola.fixtures === 1 ? 'partita' : 'partite'}` : undefined} />
@@ -253,16 +364,35 @@ export function CecchinoV5Page() {
           </div>
 
           <div className="space-y-2.5">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Filtra le partite">
-              {filters.map((x) => (
-                <button key={x.key} type="button" className={filter === x.key ? FILTER_ON : FILTER_OFF} aria-pressed={filter === x.key} onClick={() => setFilter(x.key)}>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo di giocata">
+              {kinds.map((x) => (
+                <button key={x.key} type="button" className={kind === x.key ? FILTER_ON : FILTER_OFF} aria-pressed={kind === x.key} onClick={() => setKind(x.key)}>
                   {x.label}
-                  {x.n != null ? <span className="ml-1.5 tabular-nums opacity-70">{x.n}</span> : null}
+                  {x.n != null ? <span className="tabular-nums opacity-70">{x.n}</span> : null}
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex min-w-0 items-center gap-1.5">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Livello di rischio">
+              {LEVELS.map((lv) => (
+                <button key={lv} type="button" className={level === lv ? FILTER_ON : FILTER_OFF} aria-pressed={level === lv} onClick={() => setLevel(level === lv ? null : lv)}>
+                  {LEVEL_PLURAL[lv]}
+                  <span className="tabular-nums opacity-70">{tally.levels[lv]}</span>
+                </button>
+              ))}
+            </div>
+            {tally.stats.size ? (
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Mercato">
+                {STATS.filter((st) => tally.stats.has(st)).map((st) => (
+                  <button key={st} type="button" className={stat === st ? FILTER_ON : FILTER_OFF} aria-pressed={stat === st} onClick={() => setStat(stat === st ? null : st)}>
+                    <V5MarketIcon stat={st} size={16} />
+                    {MARKET_LABEL[st]}
+                    <span className="tabular-nums opacity-70">{tally.stats.get(st)}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+              <label className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-1.5">
                 <span className={LABEL}>Campionato</span>
                 <select className={SELECT} value={league} onChange={(e) => setLeague(e.target.value)}>
                   <option value="">Tutti</option>
@@ -273,7 +403,7 @@ export function CecchinoV5Page() {
                   ))}
                 </select>
               </label>
-              <label className="flex min-w-0 items-center gap-1.5">
+              <label className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-1.5">
                 <span className={LABEL}>Ordina per</span>
                 <select className={SELECT} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
                   <option value="orario">Orario</option>
@@ -291,19 +421,26 @@ export function CecchinoV5Page() {
             </div>
           ) : rows.length === 0 ? (
             <div className={`${todayCard} p-5 text-sm text-slate-600`}>
-              Nessuna partita con questo filtro. È una risposta valida: niente è obbligatorio.
+              Nessuna partita con questi filtri. È una risposta valida: niente è obbligatorio.
             </div>
           ) : (
-            <ul className="space-y-3">
+            <ul className="grid items-start gap-3 md:grid-cols-2">
               {rows.map((f) => (
-                <FixtureRow key={f.fixture_id} f={f} top={featured(f, filter, sort)} open={openId === f.fixture_id} onToggle={() => setOpenId(openId === f.fixture_id ? null : f.fixture_id)} />
+                <FixtureCard
+                  key={f.fixture_id}
+                  f={f}
+                  top={featured(f, flt, sort) ?? (plain ? f.top : null)}
+                  open={openId === f.fixture_id}
+                  onToggle={() => setOpenId(openId === f.fixture_id ? null : f.fixture_id)}
+                />
               ))}
             </ul>
           )}
 
           <p className="text-[12px] leading-snug text-slate-500">
-            La quota in grande è quella trovata da te, se l'hai inserita; altrimenti quella del book al sigillo, o la quota minima sotto cui la
-            giocata non conviene. Singole e multiple sono in prova.
+            Il livello dice quanto il modello ci crede (prudente dal {pct(board.levels.prudente)}, media dal {pct(board.levels.media)}, sotto
+            rischiosa), non quanto ha avuto ragione: i mercati sono ancora in prova. La quota in grande è quella trovata da te, se l'hai
+            inserita; altrimenti quella del book al sigillo, o la quota minima sotto cui la giocata non conviene.
           </p>
         </>
       ) : null}
