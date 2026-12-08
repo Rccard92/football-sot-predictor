@@ -50,3 +50,16 @@ def test_passwords():
     assert len(pw) == 12 and password_problem(pw + "xx") is None
     assert password_problem("corta1") is not None
     assert password_problem("senzanumeri") is not None
+
+
+def test_cecchino_v5_tab_reads_only_its_pages():
+    """08/12/2026: la scheda dei 16 campionati legge la giornata e la scheda partita, non Cecchino Today ne' gli esami."""
+    tabs = frozenset({"cecchino-v5"})
+    assert is_path_allowed(tabs, "GET", "/api/cecchino/v5/giornata")
+    assert is_path_allowed(tabs, "GET", "/api/cecchino/v5/fixture/12")
+    assert is_path_allowed(tabs, "GET", "/api/cecchino/v5/colpi")
+    assert is_path_allowed(tabs, "POST", "/api/cecchino/v5/scheda/quota")
+    assert not is_path_allowed(tabs, "GET", "/api/cecchino/today")
+    assert not is_path_allowed(tabs, "GET", "/api/cecchino/v5/rosa-exam")
+    assert not is_path_allowed(tabs, "POST", "/api/cecchino/v5/giornata")
+    assert not is_path_allowed(frozenset({"cecchino-today"}), "GET", "/api/cecchino/v5/giornata")

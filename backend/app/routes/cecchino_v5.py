@@ -53,6 +53,22 @@ def get_v5_today_fixture(today_fixture_id: int, db: Session = Depends(readonly_s
     return JSONResponse(content=jsonable_encoder(fixture_view(db, today_fixture_id)))
 
 
+@router.get("/v5/fixture/{v4_fixture_id}")
+def get_v5_fixture(v4_fixture_id: int, db: Session = Depends(readonly_session)) -> JSONResponse:
+    """La scheda V5 di una partita dei 16 campionati, aperta dalla pagina «Cecchino V5»."""
+    from app.services.cecchino_v5.fixture_view import fixture_view_v4
+
+    return JSONResponse(content=jsonable_encoder(fixture_view_v4(db, v4_fixture_id)))
+
+
+@router.get("/v5/giornata")
+def get_v5_giornata(date_: str | None = Query(default=None, alias="date"), db: Session = Depends(readonly_session)) -> JSONResponse:
+    """Partite dei 16 campionati del giorno con le giocate mostrate (scheda, singole, multiple). Sola lettura."""
+    from app.services.cecchino_v5.giornata import day_board
+
+    return JSONResponse(content=jsonable_encoder(day_board(db, _parse_date(date_))))
+
+
 class FoundQuoteIn(BaseModel):
     play_id: int
     quota: float
