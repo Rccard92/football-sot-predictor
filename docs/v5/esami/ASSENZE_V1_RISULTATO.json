@@ -1,0 +1,111 @@
+{
+  "exam_version": "v5_assenze_exam_20261208",
+  "preregistration": "docs/v5/esami/ASSENZE_V1_PREREGISTRAZIONE.md",
+  "run_at": "2026-12-08",
+  "seconds": 15.6,
+  "seasons": {"dev": ["2022/2023", "2023/2024", "2024/2025"], "exam": "2025/2026", "confirm": "2026/2027", "confirm_before": "2026-12-08"},
+  "counts": {
+    "2022/2023": {"partite": 6346, "indice_non_calcolabile": 1058, "formazione_incompleta": 1, "valutate": 5259, "senza_dati_giocatori": 28},
+    "2023/2024": {"partite": 6299, "indice_non_calcolabile": 1067, "senza_dati_giocatori": 9, "valutate": 5218, "formazione_incompleta": 3, "senza_attesa_del_modello": 2},
+    "2024/2025": {"partite": 6188, "indice_non_calcolabile": 1039, "valutate": 5145, "senza_dati_giocatori": 3, "formazione_incompleta": 1},
+    "2025/2026": {"partite": 6145, "indice_non_calcolabile": 1063, "valutate": 5080, "formazione_incompleta": 2},
+    "2026/2027": {"partite": 2380, "indice_non_calcolabile": 895, "formazione_incompleta": 381, "valutate": 1104}
+  },
+  "dev_sides": 31244,
+  "exam_sides": 10160,
+  "confirm_sides": 2208,
+  "r": [36.4, 99.0],
+  "m0": 0.1681,
+  "d0": 0.2401,
+  "chosen": {"gamma": 0.15, "delta": 0.0},
+  "dev_grid": [
+    {"gamma": 0.0, "delta": 0.0, "dev_logloss": 0.620645},
+    {"gamma": 0.0, "delta": 0.15, "dev_logloss": 0.620917},
+    {"gamma": 0.15, "delta": 0.0, "dev_logloss": 0.620344},
+    {"gamma": 0.0, "delta": 0.3, "dev_logloss": 0.623386},
+    {"gamma": 0.15, "delta": 0.15, "dev_logloss": 0.620603},
+    {"gamma": 0.3, "delta": 0.0, "dev_logloss": 0.620867},
+    {"gamma": 0.15, "delta": 0.3, "dev_logloss": 0.623031},
+    {"gamma": 0.3, "delta": 0.15, "dev_logloss": 0.621113},
+    {"gamma": 0.0, "delta": 0.45, "dev_logloss": 0.627505},
+    {"gamma": 0.45, "delta": 0.0, "dev_logloss": 0.622199},
+    {"gamma": 0.0, "delta": 0.6, "dev_logloss": 0.632576},
+    {"gamma": 0.15, "delta": 0.45, "dev_logloss": 0.627136},
+    {"gamma": 0.3, "delta": 0.3, "dev_logloss": 0.623488},
+    {"gamma": 0.45, "delta": 0.15, "dev_logloss": 0.622432},
+    {"gamma": 0.6, "delta": 0.0, "dev_logloss": 0.624323},
+    {"gamma": 0.15, "delta": 0.6, "dev_logloss": 0.632188},
+    {"gamma": 0.3, "delta": 0.45, "dev_logloss": 0.627514},
+    {"gamma": 0.45, "delta": 0.3, "dev_logloss": 0.624744},
+    {"gamma": 0.6, "delta": 0.15, "dev_logloss": 0.624542},
+    {"gamma": 0.3, "delta": 0.6, "dev_logloss": 0.632459},
+    {"gamma": 0.6, "delta": 0.3, "dev_logloss": 0.626736},
+    {"gamma": 0.45, "delta": 0.45, "dev_logloss": 0.628616},
+    {"gamma": 0.45, "delta": 0.6, "dev_logloss": 0.633355},
+    {"gamma": 0.6, "delta": 0.45, "dev_logloss": 0.630312},
+    {"gamma": 0.6, "delta": 0.6, "dev_logloss": 0.634631}
+  ],
+  "exam": {
+    "all": {"n": 10160, "mean": 0.000125, "lo95": -0.000376, "hi95": 0.000625, "bias_model": 0.0496, "bias_corrected": 0.0468},
+    "heavy": {"n": 2594, "mean": -0.000186, "lo95": -0.001668, "hi95": 0.001297, "bias_model": 0.1009, "bias_corrected": 0.1746}
+  },
+  "confirm": {
+    "all": {"n": 2208, "mean": 0.000046, "lo95": -0.001003, "hi95": 0.001094, "bias_model": -0.099, "bias_corrected": -0.1113},
+    "heavy": {"n": 528, "mean": 0.000332, "lo95": -0.002701, "hi95": 0.003365, "bias_model": -0.0182, "bias_corrected": 0.0501}
+  },
+  "verdict": "non_passa",
+  "passed": false,
+  "all_checks": {"peso_maggiore_di_zero": true, "esame_sopra_zero": false, "conferma_non_negativa": true},
+  "heavy_checks": {"peso_maggiore_di_zero": true, "abbastanza_casi": true, "esame_sopra_zero": false, "scarto_piu_vicino_a_zero": false, "conferma_non_negativa": true},
+  "heavy_status": "giudicabile",
+  "live_parts": {"attacco": false, "difesa": false},
+  "info": {
+    "heavy_share": {"dev": 0.265, "exam": 0.2553},
+    "heavy_attack": {"n": 1593, "mean": -0.00109, "lo95": -0.003385, "hi95": 0.001204, "bias_model": 0.0653, "bias_corrected": 0.2027},
+    "heavy_defence": {"n": 1216, "mean": -0.000077, "lo95": -0.001544, "hi95": 0.00139, "bias_model": 0.1888, "bias_corrected": 0.1903},
+    "by_m": {
+      "dev": [
+        {"fascia": "0", "n": 3410, "reale": 4.244, "atteso": 4.243, "rapporto": 1.0003},
+        {"fascia": "sotto 0,10", "n": 7882, "reale": 4.318, "atteso": 4.296, "rapporto": 1.0051},
+        {"fascia": "0,10-0,20", "n": 8539, "reale": 4.325, "atteso": 4.283, "rapporto": 1.0098},
+        {"fascia": "0,20-0,30", "n": 6196, "reale": 4.2, "atteso": 4.243, "rapporto": 0.99},
+        {"fascia": "0,30-0,40", "n": 3225, "reale": 4.06, "atteso": 4.188, "rapporto": 0.9694},
+        {"fascia": "da 0,40", "n": 1992, "reale": 3.869, "atteso": 4.13, "rapporto": 0.9368}
+      ],
+      "exam": [
+        {"fascia": "0", "n": 1133, "reale": 4.282, "atteso": 4.177, "rapporto": 1.025},
+        {"fascia": "sotto 0,10", "n": 2583, "reale": 4.328, "atteso": 4.26, "rapporto": 1.0159},
+        {"fascia": "0,10-0,20", "n": 2801, "reale": 4.321, "atteso": 4.249, "rapporto": 1.0169},
+        {"fascia": "0,20-0,30", "n": 2050, "reale": 4.176, "atteso": 4.222, "rapporto": 0.989},
+        {"fascia": "0,30-0,40", "n": 982, "reale": 4.398, "atteso": 4.199, "rapporto": 1.0475},
+        {"fascia": "da 0,40", "n": 611, "reale": 3.98, "atteso": 4.131, "rapporto": 0.9636}
+      ]
+    },
+    "by_d": {
+      "dev": [
+        {"fascia": "0", "n": 10193, "reale": 4.194, "atteso": 4.249, "rapporto": 0.987},
+        {"fascia": "sotto 0,25", "n": 6725, "reale": 4.175, "atteso": 4.263, "rapporto": 0.9795},
+        {"fascia": "0,25-0,50", "n": 10622, "reale": 4.257, "atteso": 4.246, "rapporto": 1.0026},
+        {"fascia": "0,50-0,67", "n": 2499, "reale": 4.333, "atteso": 4.265, "rapporto": 1.0157},
+        {"fascia": "da 0,67", "n": 1205, "reale": 4.47, "atteso": 4.302, "rapporto": 1.0389}
+      ],
+      "exam": [
+        {"fascia": "0", "n": 3463, "reale": 4.241, "atteso": 4.214, "rapporto": 1.0063},
+        {"fascia": "sotto 0,25", "n": 2126, "reale": 4.248, "atteso": 4.262, "rapporto": 0.9966},
+        {"fascia": "0,25-0,50", "n": 3355, "reale": 4.27, "atteso": 4.206, "rapporto": 1.0151},
+        {"fascia": "0,50-0,67", "n": 797, "reale": 4.463, "atteso": 4.266, "rapporto": 1.0463},
+        {"fascia": "da 0,67", "n": 419, "reale": 4.401, "atteso": 4.228, "rapporto": 1.0408}
+      ]
+    },
+    "parts_alone_exam": {
+      "only_gamma": {"n": 10160, "mean": 0.000125, "lo95": -0.000376, "hi95": 0.000625, "bias_model": 0.0496, "bias_corrected": 0.0468},
+      "only_delta": {"n": 10160, "mean": 0.0, "lo95": 0.0, "hi95": 0.0, "bias_model": 0.0496, "bias_corrected": 0.0496}
+    },
+    "chosen_by_dev_season": {"2022/2023": {"gamma": 0.15, "delta": 0.0}, "2023/2024": {"gamma": 0.15, "delta": 0.0}, "2024/2025": {"gamma": 0.15, "delta": 0.15}},
+    "total_exam": {"n": 5080, "mean": 0.000229, "lo95": -0.000526, "hi95": 0.000983},
+    "band_changes_exam": {
+      "all": {"lines": 28013, "changed": 3984, "share": 0.1422, "mean_shift": 0.011},
+      "heavy": {"lines": 7112, "changed": 1606, "share": 0.2258, "mean_shift": 0.0175}
+    }
+  }
+}
