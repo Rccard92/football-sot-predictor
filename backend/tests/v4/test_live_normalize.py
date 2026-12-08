@@ -295,3 +295,63 @@ def test_player_names_link_only_when_unique():
     assert link_player_name("Marco Krstovic", cands) is None  # due Krstović, iniziale diversa: non si indovina
     assert link_player_name("Scott McTominay", cands, "away") is None  # lato sbagliato
     assert link_player_name("", cands) is None
+
+
+# --- titolari dalla formazione finale (08/12/2026) ------------------------------------------------------------
+def test_same_player_recognises_two_spellings():
+    from app.services.cecchino_v4.live.normalize import same_player
+
+    assert same_player("J. Schaken", "Jerayno Schaken") and same_player("Ángel Recio", "A. Recio")
+    assert same_player("Adrián Rodríguez", "Adrian Rodriguez del Rosario")
+    assert not same_player("Jack Hunt", "Alex Hunt") and not same_player("Rafita", "Rafael Sanchez")
+    assert not same_player("", "Rafita") and same_player("Rafita", "rafita")
+
+
+def test_normalize_players_keeps_every_player_without_code():
+    from app.services.cecchino_v4.live.normalize import synthetic_player_id
+
+    items = [{"team": {"id": 9}, "players": [
+        {"player": {"id": 0, "name": "Primo Ignoto"}, "statistics": [{"games": {"minutes": 90, "substitute": False}}]},
+        {"player": {"id": None, "name": "Secondo Ignoto"}, "statistics": [{}]},
+        {"player": {"id": 0, "name": ""}, "statistics": [{}]},
+    ]}]
+    rows = normalize_players(items)
+    assert [r["player_name"] for r in rows] == ["Primo Ignoto", "Secondo Ignoto"]
+    assert rows[0]["player_api_id"] == synthetic_player_id(9, "primo ignoto") < 0  # stabile: stesso nome, stesso codice
+    assert rows[1]["player_api_id"] < 0 and rows[1]["player_api_id"] != rows[0]["player_api_id"]
+    assert synthetic_player_id(8, "Primo Ignoto") != rows[0]["player_api_id"]
+
+
+def test_reconcile_roster_marks_exactly_eleven_starters():
+    from app.services.cecchino_v4.live.normalize import reconcile_roster, synthetic_player_id
+
+    def xi(team, entries):
+        return {"team": {"id": team}, "startXI": [{"player": {"id": i, "name": n, "pos": "M"}} for i, n in entries]}
+
+    def row(team, pid, name, minutes=90):
+        # appena finita la partita il fornitore segna tutti come titolari
+        return {"team_api_id": team, "player_api_id": pid, "player_name": name, "minutes": minutes, "started": True}
+
+    home = [(i, f"Casa {i}") for i in range(1, 12)]
+    away = [(100 + i, f"Ospite {i}") for i in range(1, 9)] + [(None, "Jerayno Schaken"), (500, "A. Recio"), (600, "B. Lawal")]
+    players = [row(1, i, f"Casa {i}") for i in range(1, 12)] + [row(1, 50, "Riserva Casa", 20)]
+    players += [row(2, 100 + i, f"Ospite {i}") for i in range(1, 9)]
+    players += [
+        row(2, synthetic_player_id(2, "Jerayno Schaken"), "Jerayno Schaken"),  # senza codice anche nelle statistiche
+        row(2, synthetic_player_id(2, "Ángel Recio"), "Ángel Recio"),  # codice solo nella formazione
+        row(2, 700, "Riserva Ospite", 30),
+    ]
+    out, ok = reconcile_roster([xi(1, home), xi(2, away)], players)
+    assert ok
+    assert [sum(1 for p in out if p["team_api_id"] == team and p["started"]) for team in (1, 2)] == [11, 11]
+    by = {p["player_name"]: p for p in out}
+    assert not by["Riserva Casa"]["started"] and not by["Riserva Ospite"]["started"]
+    assert by["Jerayno Schaken"]["started"] and by["Jerayno Schaken"]["player_api_id"] < 0
+    assert by["Ángel Recio"]["started"] and by["Ángel Recio"]["player_api_id"] == 500
+    lawal = by["B. Lawal"]  # titolare che manca dalle statistiche: riga dalla formazione, solo il segno titolare
+    assert lawal["lineup_only"] and lawal["started"] and (lawal["player_api_id"], lawal["position"], lawal["minutes"]) == (600, "M", 0)
+    assert all(p["started"] for p in players) and len(out) == len(players) + 1  # le righe in ingresso non si toccano
+    # formazione finale senza undici titolari per squadra: si lascia tutto com'e'
+    same, ok = reconcile_roster([xi(1, home[:10]), xi(2, away)], players)
+    assert not ok and same is players
+    assert reconcile_roster([xi(1, home)], players)[1] is False and reconcile_roster([], players)[1] is False
