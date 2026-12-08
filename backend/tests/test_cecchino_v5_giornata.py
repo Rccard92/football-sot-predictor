@@ -56,3 +56,19 @@ def test_day_board_lists_every_fixture_with_its_shown_plays(db):  # noqa: F811
 
 def test_fixture_view_by_v4_id_needs_an_existing_fixture(db):  # noqa: F811
     assert fixture_view_v4(db, 999)["status"] == "not_found"
+
+
+def test_the_v5_tab_reads_only_its_own_pages():
+    """Il permesso della scheda «Cecchino V5» (lo stesso controllo e' in test_access_control.py, che qui non gira)."""
+    from app.core.access_control import TAB_KEYS, TAB_RULES, is_path_allowed
+
+    assert "cecchino-v5" in TAB_KEYS and set(TAB_RULES) == set(TAB_KEYS)
+    tabs = frozenset({"cecchino-v5"})
+    assert is_path_allowed(tabs, "GET", "/api/cecchino/v5/giornata")
+    assert is_path_allowed(tabs, "GET", "/api/cecchino/v5/fixture/12")
+    assert is_path_allowed(tabs, "GET", "/api/cecchino/v5/colpi")
+    assert is_path_allowed(tabs, "POST", "/api/cecchino/v5/scheda/quota")
+    assert not is_path_allowed(tabs, "GET", "/api/cecchino/today")
+    assert not is_path_allowed(tabs, "GET", "/api/cecchino/v5/rosa-exam")
+    assert not is_path_allowed(tabs, "POST", "/api/cecchino/v5/giornata")
+    assert not is_path_allowed(frozenset({"cecchino-today"}), "GET", "/api/cecchino/v5/giornata")
