@@ -223,3 +223,7 @@ Swansea-Bolton.
 - **Linee**: in «Bet Builder Max» i tiri totali della partita hanno linee a passo 2 (Wrexham-Charlton: 19,5, 21,5 …
   33,5), mentre la scheda sceglie la linea senza conoscere la griglia del sito (nella stessa partita proponeva 28,5).
   Una linea che manca non è un mercato che manca: non entra in `MISSING`.
+- **Riga «Su Bet365: …»** (chiesta dall'utente il 08/12/2026): per i mercati in `PRESENT` la card della pagina
+  «Cecchino V5» e la scheda della partita mostrano, sotto i pulsanti, il punto del sito dove si trova la giocata
+  (campo `bet365_where`; per le linee di una sola squadra si aggiunge «scegli la squadra dal menu»). Solo
+  informazione: non cambia la giocata e sparisce a giocata chiusa.

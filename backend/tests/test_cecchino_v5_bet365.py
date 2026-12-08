@@ -58,6 +58,18 @@ def test_summary_tells_reviewed_reports_from_new_ones(db):  # noqa: F811
     assert rows[("E1", "falli_giocatore")]["already_excluded"] is True and rows[("E1", "falli_giocatore")]["verified_present"] is None
     assert rows[("E1", "angoli")]["already_excluded"] is False and rows[("E1", "angoli")]["verified_present"] is None
     assert summary["to_review"] == 1 and summary["reports"][0]["market"] == "angoli"  # da guardare resta solo il nuovo
+    # la riga «dove si trova su Bet365» arriva alla pagina del giorno e alla scheda solo per il mercato verificato
+    board = {p["play_id"]: p["bet365_where"] for p in g.day_board(db, DAY)["fixtures"][0]["plays"]}
+    team_line = "Bet Builder Max › Totale tiri in porta › scegli la squadra dal menu"  # la 21 e' una linea di squadra
+    assert board == {21: team_line, 22: None, 23: None}
+    plays = {p.id: p for p in db.query(CecchinoV5Play).filter(CecchinoV5Play.fixture_id == 2)}
+    track = {"state": s.STATE_TRIAL, "reason": None}
+    assert s.sealed_row("porta_squadra", "Tiri in porta di squadra", "team", plays[21], track)["pick"]["bet365_where"] == team_line
+    assert s.sealed_row("angoli", "Angoli", "team", plays[23], track)["pick"]["bet365_where"] is None
+    assert c.play_dict(plays[21])["bet365_where"] == team_line and c.play_dict(plays[22])["bet365_where"] is None
+    # sul totale della partita non serve scegliere la squadra
+    total = SimpleNamespace(market_key="STAT:sot:total:over:5.5", league_code="E1")
+    assert b.where_of_play(total) == "Bet Builder Max › Totale tiri in porta" and b.where_of_play(total, "I1") is None
     assert [x["league_code"] for x in summary["excluded"]] == ["E1", "I2"]
     assert summary["present"] == [{"league_code": "E1", "competition": "Championship", "markets": [
         {"market": "porta_squadra", "label": "Tiri in porta di squadra", "where": b.PRESENT["E1"]["porta_squadra"]}]}]

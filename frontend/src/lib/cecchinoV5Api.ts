@@ -342,6 +342,8 @@ export type V5SchedaPick = {
   result: string | null
   analyst?: V5AnalystVerdict | null
   bet365_report?: V5MissingReport | null
+  /** dove si trova su Bet365, per i mercati verificati presenti in un punto del sito diverso da quello atteso */
+  bet365_where?: string | null
 }
 
 /** Prova del mercato (docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md) */
@@ -396,6 +398,7 @@ export type V5Colpo = {
   found: V5FoundQuote | null
   analyst: V5AnalystVerdict | null
   bet365_report?: V5MissingReport | null
+  bet365_where?: string | null
 }
 
 export type V5ColpiTrialSide = {
@@ -519,6 +522,7 @@ export type V5BoardPlay = {
   analyst: V5AnalystVerdict | null
   result: string | null
   bet365_report?: V5MissingReport | null
+  bet365_where?: string | null
   /** quota trovata, poi del book, poi la minima: quella con cui si ordina */
   best_quota: number | null
 }

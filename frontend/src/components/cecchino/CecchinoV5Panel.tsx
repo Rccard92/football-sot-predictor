@@ -639,7 +639,7 @@ export function FoundQuote({
   quotaClosed = false,
   onChange,
 }: {
-  pick: Pick<V5SchedaPick, 'play_id' | 'result' | 'found' | 'min_quota' | 'bet365_report'>
+  pick: Pick<V5SchedaPick, 'play_id' | 'result' | 'found' | 'min_quota' | 'bet365_report' | 'bet365_where'>
   cta?: boolean
   /** partita già iniziata: la quota non si registra più, resta solo «Non c'è su Bet365» */
   quotaClosed?: boolean
@@ -706,6 +706,11 @@ export function FoundQuote({
         </button>
         )}
         <MissingMarket playId={playId} initial={pick.bet365_report ?? null} block={!buttons && cta && !found} buttons={buttons} onChange={onChange} />
+        {pick.bet365_where ? (
+          <span className={buttons ? 'basis-full text-[13px] text-slate-500' : 'mt-1 block text-[13px] text-slate-500'} data-testid="v5-bet365-where">
+            Su Bet365: <span className="font-medium text-slate-700">{pick.bet365_where}</span>
+          </span>
+        ) : null}
       </div>
     )
   }
