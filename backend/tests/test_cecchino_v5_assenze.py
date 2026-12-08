@@ -85,8 +85,8 @@ def test_build_sides_uses_only_earlier_days() -> None:
 
 def test_factor_is_limited_and_centred() -> None:
     assert x.factor(0.2, 0.3, 0.2, 0.3, 0.6, 0.6) == 1.0
-    assert x.factor(0.5, 0.3, 0.2, 0.3, 0.6, 0.0) == math.exp(-0.18)
-    assert x.factor(0.2, 0.8, 0.2, 0.3, 0.0, 0.3) == math.exp(0.15)
+    assert math.isclose(x.factor(0.5, 0.3, 0.2, 0.3, 0.6, 0.0), math.exp(-0.18))
+    assert math.isclose(x.factor(0.2, 0.8, 0.2, 0.3, 0.0, 0.3), math.exp(0.15))
     assert x.factor(1.0, 0.0, 0.0, 1.0, 0.6, 0.6) == x.F_MIN and x.factor(0.0, 1.0, 1.0, 0.0, 0.6, 0.6) == x.F_MAX
     s = x.Side(1, x.EXAM, True, 4.0, 3.0, 0.5, 0.3)
     assert x.corrected(s, 0.2, 0.3, 0.0, 0.0) == 4.0 and x.corrected(s, 0.2, 0.3, 0.6, 0.0) < 4.0
@@ -97,7 +97,7 @@ def synthetic(seed: int, gamma: float, delta: float) -> list[x.Side]:
     rng = random.Random(seed)
     out = []
     fid = 0
-    for season, n in ((x.DEV[0], 3000), (x.DEV[1], 3000), (x.DEV[2], 3000), (x.EXAM, 6000), (x.CONFIRM, 3000)):
+    for season, n in ((x.DEV[0], 2000), (x.DEV[1], 2000), (x.DEV[2], 2000), (x.EXAM, 4000), (x.CONFIRM, 1500)):
         for _ in range(n):
             fid += 1
             for home in (True, False):
@@ -115,12 +115,15 @@ def test_examine_finds_a_planted_effect() -> None:
     assert res["passed"] and res["verdict"] == "passa_per_tutte_le_partite"
     assert res["live_parts"] == {"attacco": True, "difesa": True}
     assert res["exam"]["all"]["lo95"] > 0 and res["exam"]["heavy"]["n"] >= x.HEAVY_MIN
-    assert abs(res["exam"]["heavy"]["bias_corrected"]) < abs(res["exam"]["heavy"]["bias_model"])
+    for part, sign in (("heavy_attack", -1), ("heavy_defence", 1)):  # attacco decimato: meno del previsto; difesa avversaria: di piu'
+        c = res["info"][part]
+        assert c["bias_model"] * sign > 0 and abs(c["bias_corrected"]) < abs(c["bias_model"])
+    assert res["heavy_checks"]["scarto_piu_vicino_a_zero"]
     # dove le assenze sono pesanti la squadra fa meno del previsto dal modello; con la difesa avversaria decimata di piu'
     by_m, by_d = res["info"]["by_m"]["exam"], res["info"]["by_d"]["exam"]
     assert by_m[-1]["rapporto"] < by_m[0]["rapporto"] and by_d[-1]["rapporto"] > by_d[0]["rapporto"]
-    assert sum(b["n"] for b in by_m) == res["exam_sides"] == 12000
-    assert res["info"]["total_exam"]["n"] == 6000 and res["info"]["band_changes_exam"]["all"]["changed"] > 0
+    assert sum(b["n"] for b in by_m) == res["exam_sides"] == 8000
+    assert res["info"]["total_exam"]["n"] == 4000 and res["info"]["band_changes_exam"]["all"]["changed"] > 0
     assert len(res["dev_grid"]) == 25 and set(res["info"]["chosen_by_dev_season"]) == set(x.DEV)
 
 
@@ -135,14 +138,18 @@ def test_examine_does_not_pass_without_effect() -> None:
 def test_judge_two_ways() -> None:
     good = {"n": 900, "mean": 0.002, "lo95": 0.0005, "hi95": 0.003, "bias_model": -0.4, "bias_corrected": -0.1}
     flat = {"n": 9000, "mean": 0.0001, "lo95": -0.0002, "hi95": 0.0004, "bias_model": 0.0, "bias_corrected": 0.0}
-    assert x.judge(0.3, 0.0, good, good, good, good)["verdict"] == "passa_per_tutte_le_partite"
-    only_heavy = x.judge(0.3, 0.15, flat, flat, good, good)
+    worse = {**good, "bias_corrected": -0.5}
+    assert x.judge(0.3, 0.0, good, good, good, good, good, good)["verdict"] == "passa_per_tutte_le_partite"
+    only_heavy = x.judge(0.3, 0.15, flat, flat, good, good, good, good)
     assert only_heavy["verdict"] == "passa_solo_per_le_assenze_pesanti" and only_heavy["live_parts"] == {"attacco": True, "difesa": True}
-    assert x.judge(0.0, 0.0, good, good, good, good)["verdict"] == "non_passa"  # nessun peso scelto
-    assert x.judge(0.3, 0.0, flat, flat, {**good, "n": 499}, good)["heavy_status"] == "non_giudicabile"
-    assert x.judge(0.3, 0.0, flat, flat, good, {**good, "mean": -0.001})["verdict"] == "non_passa"  # conferma negativa
-    assert x.judge(0.3, 0.0, flat, flat, {**good, "bias_corrected": -0.5}, good)["verdict"] == "non_passa"  # scarto peggiore
-    assert x.judge(0.3, 0.0, good, {**good, "mean": None}, flat, flat)["verdict"] == "non_passa"  # conferma senza partite
+    assert x.judge(0.0, 0.0, good, good, good, good, good, good)["verdict"] == "non_passa"  # nessun peso scelto
+    assert x.judge(0.3, 0.0, flat, flat, {**good, "n": 499}, good, good, good)["heavy_status"] == "non_giudicabile"
+    assert x.judge(0.3, 0.0, flat, flat, good, {**good, "mean": -0.001}, good, good)["verdict"] == "non_passa"  # conferma negativa
+    # lo scarto si guarda solo nelle parti con peso: la difesa senza peso non conta, l'attacco si'
+    assert x.judge(0.3, 0.0, flat, flat, good, good, good, worse)["verdict"] == "passa_solo_per_le_assenze_pesanti"
+    assert x.judge(0.3, 0.0, flat, flat, good, good, worse, good)["verdict"] == "non_passa"
+    assert x.judge(0.3, 0.15, flat, flat, good, good, good, worse)["verdict"] == "non_passa"
+    assert x.judge(0.3, 0.0, good, {**good, "mean": None}, flat, flat, good, good)["verdict"] == "non_passa"  # conferma senza partite
 
 
 def test_exam_does_not_start_by_itself() -> None:

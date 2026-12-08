@@ -281,16 +281,20 @@ def band_changes(sides: list[Side], m0: float, d0: float, gamma: float, delta: f
     return {"lines": n, "changed": changed, "share": round(changed / n, 4) if n else None, "mean_shift": round(shift / n, 4) if n else None}
 
 
-def judge(gamma: float, delta: float, exam_all: dict[str, Any], confirm_all: dict[str, Any], exam_heavy: dict[str, Any], confirm_heavy: dict[str, Any]) -> dict[str, Any]:
-    """Le due strade per passare, come nella preregistrazione."""
+def judge(
+    gamma: float, delta: float, exam_all: dict[str, Any], confirm_all: dict[str, Any], exam_heavy: dict[str, Any],
+    confirm_heavy: dict[str, Any], exam_attack: dict[str, Any], exam_defence: dict[str, Any],
+) -> dict[str, Any]:
+    """Le due strade per passare, come nella preregistrazione. `exam_attack` e `exam_defence`: le squadre-partita
+    dell'esame con M pesante e con D pesante, per lo scarto fra reale e atteso (attacco e difesa spingono in versi
+    opposti, quindi si guardano separati e solo per le parti con peso maggiore di zero)."""
     active = gamma > 0 or delta > 0
     above = lambda c: c.get("lo95") is not None and c["lo95"] > 0  # noqa: E731
     not_negative = lambda c: c.get("mean") is not None and c["mean"] >= 0  # noqa: E731
     all_checks = {"peso_maggiore_di_zero": active, "esame_sopra_zero": above(exam_all), "conferma_non_negativa": not_negative(confirm_all)}
     enough = exam_heavy.get("n", 0) >= HEAVY_MIN
-    closer = (
-        exam_heavy.get("bias_model") is not None and abs(exam_heavy["bias_corrected"]) < abs(exam_heavy["bias_model"])
-    )
+    parts = [c for c, weight in ((exam_attack, gamma), (exam_defence, delta)) if weight > 0]
+    closer = bool(parts) and all(c.get("bias_model") is not None and abs(c["bias_corrected"]) < abs(c["bias_model"]) for c in parts)
     heavy_checks = {"peso_maggiore_di_zero": active, "abbastanza_casi": enough, "esame_sopra_zero": above(exam_heavy),
                     "scarto_piu_vicino_a_zero": bool(closer), "conferma_non_negativa": not_negative(confirm_heavy)}
     passed_all = all(all_checks.values())
@@ -322,6 +326,7 @@ def examine(sides: list[Side], r: tuple[float, float]) -> dict[str, Any]:
     cmp = lambda group, g=gamma, dl=delta: compare(group, m0, d0, g, dl, r_team)  # noqa: E731
     heavy = lambda group: [s for s in group if is_heavy(s)]  # noqa: E731
     exam_all, confirm_all, exam_heavy, confirm_heavy = cmp(exam), cmp(confirm), cmp(heavy(exam)), cmp(heavy(confirm))
+    exam_attack, exam_defence = cmp([s for s in exam if s.m >= HEAVY_M]), cmp([s for s in exam if s.d >= HEAVY_D])
     by_season = {}
     for season in DEV:
         g, dl, _ = choose([s for s in dev if s.season == season], m0, d0, r_team)
@@ -333,12 +338,12 @@ def examine(sides: list[Side], r: tuple[float, float]) -> dict[str, Any]:
         "dev_grid": grid,
         "exam": {"all": exam_all, "heavy": exam_heavy},
         "confirm": {"all": confirm_all, "heavy": confirm_heavy},
-        **judge(gamma, delta, exam_all, confirm_all, exam_heavy, confirm_heavy),
+        **judge(gamma, delta, exam_all, confirm_all, exam_heavy, confirm_heavy, exam_attack, exam_defence),
         # solo misura, non criterio
         "info": {
             "heavy_share": {"dev": round(len(heavy(dev)) / len(dev), 4), "exam": round(len(heavy(exam)) / len(exam), 4)},
-            "heavy_attack_only": cmp([s for s in exam if s.m >= HEAVY_M]),
-            "heavy_defence_only": cmp([s for s in exam if s.d >= HEAVY_D]),
+            "heavy_attack": exam_attack,
+            "heavy_defence": exam_defence,
             "by_m": {"dev": buckets(dev, "m", M_BUCKETS), "exam": buckets(exam, "m", M_BUCKETS)},
             "by_d": {"dev": buckets(dev, "d", D_BUCKETS), "exam": buckets(exam, "d", D_BUCKETS)},
             "parts_alone_exam": {"only_gamma": cmp(exam, gamma, 0.0), "only_delta": cmp(exam, 0.0, delta)},

@@ -108,7 +108,8 @@ errori standard): più severa del solito 90% perché ci sono due modi di passare
 1. almeno uno fra γ e δ è maggiore di 0;
 2. sulle squadre-partita dell'esame con assenza pesante (M ≥ 0,30 **oppure** D dell'avversaria ≥ 0,50) la differenza
    media ha il limite inferiore sopra zero, e sono almeno 500;
-3. su quelle stesse, lo scarto medio fra tiri in porta reali e attesi è più vicino a zero con la correzione che senza;
+3. lo scarto medio fra tiri in porta reali e attesi è più vicino a zero con la correzione che senza, misurato
+   separatamente dove pesa l'attacco (M ≥ 0,30) e dove pesa la difesa (D ≥ 0,50), per ogni parte con peso maggiore di 0;
 4. conferma 2026/27 sulle squadre-partita con assenza pesante: la differenza media non è negativa.
 
 Altrimenti **non passa**. Se le squadre-partita con assenza pesante sono meno di 500, quella parte è **non
@@ -163,3 +164,6 @@ dell'analista. Si decide con l'utente dopo aver visto il risultato.
      fattore passa da 0,75–1,15 a 0,75–1,25;
   2. **doppio controllo** scritto in «Cosa succede dopo»: prima giocata sulla formazione probabile, controllo alla
      formazione ufficiale con tre esiti. Prima era solo «si propone una prova in avanti».
+- 08/12/2026, scrivendo i test e senza aver visto nessun risultato: la regola 3 delle assenze pesanti guardava lo scarto
+  medio su tutte le assenze pesanti insieme. Ma assenze proprie (meno tiri in porta) e assenze dell'avversaria (più tiri
+  in porta) spingono in versi opposti e nella media si annullano: lo scarto si guarda separato per attacco e per difesa.
