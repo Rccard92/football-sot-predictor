@@ -66,4 +66,6 @@ stesso valore.
 
 ## Registro delle modifiche
 
-(nessuna)
+- 08/12/2026, prima di scrivere il codice del controllo e senza nessun risultato: precisato che la taratura continua,
+  dove passa, vale per tutto ciò che usa quella probabilità (scheda, giocabili in osservazione, verdetto della
+  partita), non solo per la scheda. Ai bordi delle soglie qualche linea in osservazione può entrare o uscire.

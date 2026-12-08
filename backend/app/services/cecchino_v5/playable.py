@@ -14,6 +14,7 @@ from typing import Any
 
 from app.services.cecchino_v5.constants import (
     BOOKMAKERS,
+    CALIBRATION_CONTINUOUS,
     MIN_EDGE,
     PLAYABLE_CALIBRATION,
     PLAYABLE_MIN_QUOTA,
@@ -58,12 +59,41 @@ def _on_v53(stat: str, model: str) -> bool:
     return model == MODEL_V53 and stat in V53_R
 
 
-def calibrate(stat: str, side: str, p: float, model: str = MODEL_FASE2) -> float:
-    """Probabilita' tarata con le fasce del modello che ha prodotto l'attesa (fase 2 oppure V5.3)."""
-    b = min(19, max(0, int(p / 0.05)))
+def _bins_of(stat: str, side: str, model: str) -> dict[int, tuple[int, int]]:
     table = V53_CALIBRATION if _on_v53(stat, model) else PLAYABLE_CALIBRATION
-    n, w = table.get(stat, {}).get(side, {}).get(b, (0, 0))
+    return table.get(stat, {}).get(side, {})
+
+
+def _bin_value(bins: dict[int, tuple[int, int]], b: int) -> float:
+    n, w = bins.get(b, (0, 0))
     return (w + PLAYABLE_SMOOTH * (0.05 * b + 0.025)) / (n + PLAYABLE_SMOOTH)
+
+
+def calibrate_step(stat: str, side: str, p: float, model: str = MODEL_FASE2) -> float:
+    """Taratura a gradini: tutta la fascia di 5 punti prende lo stesso valore."""
+    return _bin_value(_bins_of(stat, side, model), min(19, max(0, int(p / 0.05))))
+
+
+def calibrate_continuous(stat: str, side: str, p: float, model: str = MODEL_FASE2) -> float:
+    """Taratura continua (08/12/2026): il valore della fascia vale al suo centro, fra due centri si passa in linea
+    retta; sotto il primo centro e sopra l'ultimo vale la fascia estrema. Stesse tabelle, nessun parametro nuovo."""
+    bins = _bins_of(stat, side, model)
+    x = p / 0.05 - 0.5  # posizione rispetto ai centri delle fasce
+    if x <= 0:
+        return _bin_value(bins, 0)
+    if x >= 19:
+        return _bin_value(bins, 19)
+    b = int(x)
+    t = x - b
+    return _bin_value(bins, b) * (1.0 - t) + _bin_value(bins, b + 1) * t
+
+
+def calibrate(stat: str, side: str, p: float, model: str = MODEL_FASE2) -> float:
+    """Probabilita' tarata con le fasce del modello che ha prodotto l'attesa (fase 2 oppure V5.3): continua per le
+    statistiche che hanno passato il controllo, a gradini per le altre."""
+    if stat in CALIBRATION_CONTINUOUS:
+        return calibrate_continuous(stat, side, p, model)
+    return calibrate_step(stat, side, p, model)
 
 
 @dataclass
