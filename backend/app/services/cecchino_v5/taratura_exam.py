@@ -27,6 +27,10 @@ logger = logging.getLogger(__name__)
 EXAM_VERSION = "v5_taratura_exam_20261208"
 PREREGISTRATION = "docs/v5/esami/TARATURA_CONTINUA_PREREGISTRAZIONE.md"
 STATS = ("sot", "shots", "corners", "cards")
+# 08/12/2026: il primo lancio ha valutato solo i tiri (risultato in TARATURA_CONTINUA_RISULTATO.json). Per le tre
+# statistiche della V5.3 l'elenco delle partite era vuoto: dal vivo il modello V5.3 lo lascia andare per non occupare
+# memoria (`V53Model.freeze`). Corretto solo il caricamento; il rilancio riguarda solo quelle tre, i tiri non si rifanno.
+JUDGED_IN_FIRST_RUN = ("shots",)
 EXAM, CONFIRM = 2025, 2026
 PICK_MIN, PICK_MAX = CONS_MIN_P, CONS_EDGE / CONS_MIN_QUOTA  # la regola della scheda senza quota del book
 PICKS_MIN_N = 200
@@ -162,7 +166,8 @@ def evaluate(rows: list[Row], step: Cal, cont: Cal) -> dict[str, Any]:
 
 def run_exam(today: date | None = None) -> dict[str, Any]:
     from app.services.audit.readonly import readonly_session
-    from app.services.cecchino_v5.constants import V53_R
+    from app.services.cecchino_v5.constants import HISTORY_WITH_V4, V53_R, V53_SINCE
+    from app.services.cecchino_v5.model import load_history
     from app.services.cecchino_v5.playable import calibrate_continuous, calibrate_step, playable_spec, team_breakdown
     from app.services.cecchino_v5.v53_live import MODEL_FASE2, MODEL_V53, load_live_history, uses_v53
 
@@ -172,26 +177,33 @@ def run_exam(today: date | None = None) -> dict[str, Any]:
     db = next(gen)
     try:
         hist = load_live_history(db)
+        # le partite dello storico V5.3 (dal 2021/22, arbitri V4 compresi): lo stesso caricamento del modello dal vivo,
+        # che pero' dopo aver preparato le forze non tiene piu' l'elenco
+        v53_matches = load_history(db, since=V53_SINCE, with_v4=HISTORY_WITH_V4, referees_from_v4=True).matches
     finally:
         gen.close()
     stats: dict[str, Any] = {}
     for stat in STATS:
+        if stat in JUDGED_IN_FIRST_RUN:
+            continue
         on_v53 = uses_v53(hist, stat)
         if stat in V53_R and not on_v53:
             stats[stat] = {"passed": False, "reason": f"modello V5.3 non caricato: {getattr(hist, 'v53_error', None)}"}
             continue
         model = MODEL_V53 if on_v53 else MODEL_FASE2
-        source = hist.v53.hist if on_v53 else hist
+        matches = v53_matches if on_v53 else hist.matches
         spec = playable_spec(stat)
         r = tuple(V53_R[stat]) if on_v53 else (spec.r_team, spec.r_total)
         rows: list[Row] = []
-        for m in f2.eligible(source.matches, (EXAM, CONFIRM)):
+        for m in f2.eligible(matches, (EXAM, CONFIRM)):
             if stat not in m.values or m.day >= today:
                 continue
             b = team_breakdown(hist, stat, division=m.division, day=m.day, home=m.home, away=m.away, referee=m.referee)
             if b is None or b.home <= 0 or b.away <= 0:
                 continue
             rows.append(Row(m.season, match_lines((b.home, b.away), m.values[stat], stat, r)))  # type: ignore[arg-type]
+        if not rows:  # senza partite non e' un esito: e' un errore di caricamento, e si vede
+            raise RuntimeError(f"nessuna partita valutabile per {stat}: {len(matches)} nello storico")
         stats[stat] = {
             "model": model, "r": list(r),
             **evaluate(
@@ -205,6 +217,7 @@ def run_exam(today: date | None = None) -> dict[str, Any]:
         "preregistration": PREREGISTRATION,
         "seasons": {"exam": EXAM, "confirm": CONFIRM, "confirm_before": today.isoformat()},
         "stats": stats,
+        "judged_in_first_run": list(JUDGED_IN_FIRST_RUN),
         "passed": {stat: bool(res.get("passed")) for stat, res in stats.items()},
         "seconds": round(time.time() - t0, 1),
     }

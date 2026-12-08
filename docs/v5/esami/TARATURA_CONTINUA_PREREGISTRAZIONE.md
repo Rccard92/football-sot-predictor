@@ -69,3 +69,10 @@ stesso valore.
 - 08/12/2026, prima di scrivere il codice del controllo e senza nessun risultato: precisato che la taratura continua,
   dove passa, vale per tutto ciò che usa quella probabilità (scheda, giocabili in osservazione, verdetto della
   partita), non solo per la scheda. Ai bordi delle soglie qualche linea in osservazione può entrare o uscire.
+- 08/12/2026, dopo il primo lancio. Il controllo ha prodotto numeri **solo per i tiri** (passa, risultato salvato in
+  `TARATURA_CONTINUA_RISULTATO.json`). Per tiri in porta, angoli e cartellini ha trovato **0 partite**: non è un esito,
+  è un errore di programma. Dal vivo il modello V5.3 prepara le forze e poi lascia andare l'elenco delle partite per
+  non occupare memoria; il controllo leggeva quell'elenco vuoto. Corretto **solo il caricamento** (le partite si
+  rileggono dallo stesso storico del modello). Regole, soglie, stagioni e tabelle non cambiano. Si rilancia **solo per
+  quelle tre statistiche**; i tiri non si rifanno. Nessun numero su tiri in porta, angoli e cartellini è stato visto
+  prima del rilancio.
