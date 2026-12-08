@@ -205,3 +205,21 @@ Richiesta dell'utente: il Cecchino deve proporre solo ciò che si può giocare s
 - **Limite**: l'archivio contiene ciò che il fornitore passa di Bet365 (una linea per mercato, niente mercati presenti
   solo nel Bet Builder); il sito apre alcuni mercati solo vicino alla partita. Per questo una voce entra in lista solo
   dopo una verifica, non per un singolo «non risulta».
+
+### Prima lettura delle segnalazioni (08/12/2026, sera)
+
+Undici segnalazioni dell'utente: 3 in Serie B (mercati già esclusi; le giocate erano state sigillate prima della regola)
+e 8 nel Championship. Sito letto lo stesso giorno, senza accesso, su Millwall-Sheffield Utd, Wrexham-Charlton e
+Swansea-Bolton.
+
+- **Championship, falli del giocatore (3 segnalazioni) e parate**: assenti da «Bet Builder Max», «Rapide giocatori»
+  (solo goal, tiri in porta, tiri) e «Cartellini/falli» (solo cartellini). Entrano in `MISSING`. Sulle parate il
+  fornitore passa una quota Bet365 (Swansea-Bolton), ma sul sito italiano la sezione non c'è: conta il sito.
+- **Championship, tiri in porta di squadra (5 segnalazioni)**: ci sono, ma solo in «Bet Builder Max» › «Totale tiri in
+  porta», con il menu per scegliere la squadra (linee 1,5-6,5 di squadra e 4,5-9,5 totali, più di e meno di). Le schede
+  «Tiri» e «Altro» sono vuote. Non si escludono: entrano in `PRESENT` con il punto del sito dove si trovano, e
+  l'elenco delle segnalazioni le mostra come verificate. Resta da chiarire con l'utente se in «Bet Builder Max» si
+  gioca anche la selezione singola (il sito, senza accesso, non lo mostra).
+- **Linee**: in «Bet Builder Max» i tiri totali della partita hanno linee a passo 2 (Wrexham-Charlton: 19,5, 21,5 …
+  33,5), mentre la scheda sceglie la linea senza conoscere la griglia del sito (nella stessa partita proponeva 28,5).
+  Una linea che manca non è un mercato che manca: non entra in `MISSING`.
