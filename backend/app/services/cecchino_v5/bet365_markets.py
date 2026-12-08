@@ -26,6 +26,18 @@ MISSING: dict[str, frozenset[str]] = {
     # Serie B: sito letto il 08/12/2026 (Sampdoria-Modena, tutte le schede della partita) e nessuna quota Bet365 su
     # tiri e tiri in porta di squadra in 110 partite dal 01/10/2026; falli e parate assenti da sito e archivio.
     "I2": frozenset({"tiri_squadra", "porta_squadra", "falli_giocatore", "parate"}),
+    # Championship: 3 segnalazioni dell'utente sui falli (08/12/2026) e sito letto lo stesso giorno su Millwall-Sheff Utd,
+    # Wrexham-Charlton e Swansea-Bolton: in «Bet Builder Max», «Rapide giocatori» e «Cartellini/falli» non ci sono ne'
+    # i falli del giocatore ne' le parate. Il fornitore passa una quota Bet365 sulle parate (Swansea-Bolton), ma sul
+    # sito italiano la sezione non c'e': conta il sito, perche' e' li' che si gioca.
+    "E1": frozenset({"falli_giocatore", "parate"}),
+}
+# campionato -> mercati segnalati dall'utente ma che sul sito ci sono: dove si trovano. Non si escludono.
+PRESENT: dict[str, dict[str, str]] = {
+    # Championship, 5 segnalazioni del 08/12/2026: le schede «Tiri» e «Altro» sono vuote, ma le linee ci sono in
+    # «Bet Builder Max» (Millwall 1,5-6,5 e totale 4,5-9,5, piu' di e meno di). Da chiarire con l'utente se li' si
+    # gioca anche la selezione singola: senza accesso il sito non lo mostra.
+    "E1": {"porta_squadra": "Bet Builder Max › Totale tiri in porta › menu «entrambe le squadre in totale» per scegliere la squadra"},
 }
 REASON = "Su Bet365 questo mercato non c'è in questo campionato."
 MARKET_LABELS: dict[str, str] = {key: label for key, label, _kind, _stat in CONS_MARKETS}
@@ -34,6 +46,11 @@ COLPI_MARKET = "porta_squadra"  # singole e multiple sono linee sui tiri in port
 
 def missing(league_code: str | None, market: str | None) -> bool:
     return bool(league_code and market and market in MISSING.get(league_code, frozenset()))
+
+
+def present(league_code: str | None, market: str | None) -> str | None:
+    """Dove si trova sul sito un mercato segnalato come assente ma verificato presente; None se non e' stato verificato."""
+    return PRESENT.get(league_code or "", {}).get(market or "")
 
 
 def market_of_play(play: Any) -> str | None:
@@ -130,6 +147,7 @@ def summary(db: Session) -> dict[str, Any]:
             "market": r.market, "market_label": MARKET_LABELS.get(r.market, r.market),
             "reports": 0, "fixtures": set(), "users": set(), "first": None, "last": None, "examples": [],
             "already_excluded": missing(r.league_code, r.market),
+            "verified_present": present(r.league_code, r.market),
         })
         g["reports"] += 1
         g["fixtures"].add(int(r.fixture_id))
@@ -141,16 +159,22 @@ def summary(db: Session) -> dict[str, Any]:
             g["examples"].append(r.label)
     rows = [
         {**g, "fixtures": len(g["fixtures"]), "users": sorted(g["users"])}
-        for g in sorted(groups.values(), key=lambda g: (g["already_excluded"], g["competition"], g["market"]))
+        for g in sorted(groups.values(), key=lambda g: (g["already_excluded"] or bool(g["verified_present"]), g["competition"], g["market"]))
     ]
     return {
         "reports": rows,
-        "to_review": sum(1 for g in rows if not g["already_excluded"]),
+        "to_review": sum(1 for g in rows if not g["already_excluded"] and not g["verified_present"]),
         "cancelled": cancelled,
         "excluded": [
             {"league_code": code, "competition": LEAGUE_BY_CODE[code].competition if code in LEAGUE_BY_CODE else code,
              "markets": [{"market": m, "label": MARKET_LABELS.get(m, m)} for m in sorted(markets)]}
             for code, markets in sorted(MISSING.items())
         ],
-        "note": "Una segnalazione non esclude da sola il mercato: si verifica e si aggiorna MISSING in bet365_markets.py.",
+        "present": [
+            {"league_code": code, "competition": LEAGUE_BY_CODE[code].competition if code in LEAGUE_BY_CODE else code,
+             "markets": [{"market": m, "label": MARKET_LABELS.get(m, m), "where": where} for m, where in sorted(markets.items())]}
+            for code, markets in sorted(PRESENT.items())
+        ],
+        "note": "Una segnalazione non esclude da sola il mercato: si verifica e si aggiorna MISSING (assente) o PRESENT "
+                "(c'e', con il punto del sito dove si trova) in bet365_markets.py.",
     }

@@ -23,10 +23,44 @@ def test_only_verified_markets_are_excluded():
     assert b.missing("I2", "porta_squadra") and b.missing("I2", "tiri_squadra") and b.missing("I2", "falli_giocatore") and b.missing("I2", "parate")
     assert not b.missing("I2", "angoli") and not b.missing("I2", "cartellini") and not b.missing("I2", "tiri_giocatore") and not b.missing("I2", "porta_giocatore")
     # dove c'e' un dubbio non si esclude niente: lo dira' l'utente con il pulsante
-    for league in ("I1", "E0", "E1", "E2", "E3", "SP1", "SP2", "D1", "D2", "F1", "F2", "N1", "B1", "P1", "T1"):
+    for league in ("I1", "E0", "E2", "E3", "SP1", "SP2", "D1", "D2", "F1", "F2", "N1", "B1", "P1", "T1"):
         assert not any(b.missing(league, market) for market in b.MARKET_LABELS), league
     assert not b.missing(None, "angoli") and not b.missing("I2", None)
-    assert set(b.MISSING["I2"]) <= set(b.MARKET_LABELS)  # solo mercati che la scheda conosce
+    for markets in b.MISSING.values():
+        assert set(markets) <= set(b.MARKET_LABELS)  # solo mercati che la scheda conosce
+
+
+def test_championship_after_the_first_reports():
+    # 08/12/2026: falli del giocatore segnalati 3 volte e assenti dal sito, come le parate (tre partite lette)
+    assert b.missing("E1", "falli_giocatore") and b.missing("E1", "parate")
+    # i tiri in porta di squadra sono stati segnalati 5 volte ma ci sono, dentro Bet Builder Max: restano proposti
+    assert not b.missing("E1", "porta_squadra") and "Bet Builder Max" in b.present("E1", "porta_squadra")
+    for market in ("tiri_squadra", "angoli", "cartellini", "tiri_giocatore", "porta_giocatore"):
+        assert not b.missing("E1", market) and b.present("E1", market) is None
+    assert b.present(None, "porta_squadra") is None and b.present("E1", None) is None and b.present("I2", "porta_squadra") is None
+    # un mercato non puo' essere insieme assente e presente
+    for league, markets in b.PRESENT.items():
+        assert not set(markets) & set(b.MISSING.get(league, ())) and set(markets) <= set(b.MARKET_LABELS)
+
+
+def test_summary_tells_reviewed_reports_from_new_ones(db):  # noqa: F811
+    fixture = add_fixture(db, 2, NOW + timedelta(hours=4))
+    fixture.league_code, fixture.competition = "E1", "Championship"
+    db.commit()
+    add_play(db, 21, 2, "cons_porta_squadra", "consiglio", "STAT:sot:home:under:5.5", 0.73, None, {"kind": "scheda"})
+    add_play(db, 22, 2, "cons_falli_giocatore", "consiglio", "PLAYER:fouls:1:99", 0.73, None, {"kind": "scheda"})
+    add_play(db, 23, 2, "cons_angoli", "consiglio", "STAT:corners:total:over:8.5", 0.71, None, {"kind": "scheda"})
+    for play_id in (21, 22, 23):
+        b.save_report(db, USER, play_id, now=NOW)
+    summary = b.summary(db)
+    rows = {(r["league_code"], r["market"]): r for r in summary["reports"]}
+    assert rows[("E1", "porta_squadra")]["already_excluded"] is False and "Bet Builder Max" in rows[("E1", "porta_squadra")]["verified_present"]
+    assert rows[("E1", "falli_giocatore")]["already_excluded"] is True and rows[("E1", "falli_giocatore")]["verified_present"] is None
+    assert rows[("E1", "angoli")]["already_excluded"] is False and rows[("E1", "angoli")]["verified_present"] is None
+    assert summary["to_review"] == 1 and summary["reports"][0]["market"] == "angoli"  # da guardare resta solo il nuovo
+    assert [x["league_code"] for x in summary["excluded"]] == ["E1", "I2"]
+    assert summary["present"] == [{"league_code": "E1", "competition": "Championship", "markets": [
+        {"market": "porta_squadra", "label": "Tiri in porta di squadra", "where": b.PRESENT["E1"]["porta_squadra"]}]}]
 
 
 def test_scheda_row_is_blocked_where_bet365_has_no_market():
@@ -85,7 +119,8 @@ def test_report_is_saved_listed_and_cancelled_without_deleting(db):  # noqa: F81
     assert sot["already_excluded"] is True and sot["competition"] == "Serie B" and sot["market_label"] == "Tiri in porta di squadra"
     corners = rows[("I2", "angoli")]
     assert corners["already_excluded"] is False and corners["reports"] == 1 and corners["examples"] == ["STAT:corners:total:over:8.5"]
-    assert summary["excluded"][0]["league_code"] == "I2" and len(summary["excluded"][0]["markets"]) == 4
+    serie_b = next(x for x in summary["excluded"] if x["league_code"] == "I2")
+    assert len(serie_b["markets"]) == 4
 
     # la segnalazione arriva alla scheda partita, alla card dei colpi e alla pagina del giorno
     plays = list(db.query(CecchinoV5Play).filter(CecchinoV5Play.fixture_id == 1))
