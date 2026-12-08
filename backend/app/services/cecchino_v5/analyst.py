@@ -116,7 +116,7 @@ def _started(kickoff: datetime | None, now: datetime) -> bool:
     return kickoff is None or now >= kickoff
 
 
-def judged(specialist: str) -> bool:
+def is_judged(specialist: str) -> bool:
     """Giocate che l'analista giudica: i consigli della scheda e, dal 08/12/2026, colpi scelti e gambe da combo."""
     return specialist.startswith(CONS_PREFIX) or specialist.startswith(COLPI_PREFIXES)
 
@@ -223,7 +223,7 @@ def save_report(
         raise AnalystError(409, "La partita e' gia' iniziata: il giudizio si salva solo prima del calcio d'inizio.")
     plays = [
         p for p in db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id == fixture_id)).scalars()
-        if judged(p.specialist)
+        if is_judged(p.specialist)
     ]
     if not plays:
         raise AnalystError(409, "La partita non ha ancora giocate sigillate della scheda.")
@@ -493,7 +493,7 @@ def dossier(
     ids = [int(f.id) for f in fixtures]
     if ids:
         for p in db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id.in_(ids)).order_by(CecchinoV5Play.id)).scalars():
-            if judged(p.specialist):
+            if is_judged(p.specialist):
                 by_fixture.setdefault(int(p.fixture_id), []).append(p)
     fixtures = [f for f in fixtures if by_fixture.get(int(f.id))]
     verdicts = verdicts_for(db, [int(p.id) for plays in by_fixture.values() for p in plays])
