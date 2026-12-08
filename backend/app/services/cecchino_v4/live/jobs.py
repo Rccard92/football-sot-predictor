@@ -1089,10 +1089,16 @@ def _repair_starters(ctx: JobContext, counts: dict[str, int]) -> None:
     for n, fx in enumerate(todo, start=1):
         full = ctx.db.get(CecchinoV4FixtureFull, fx.id)
         item = full.payload_json if full is not None and isinstance(full.payload_json, dict) else None
-        if item is not None and repair_starters_item(ctx, fx, item):
-            counts["starters_repaired"] += 1
-        else:
-            counts["starters_unresolved"] += 1
+        ok = False
+        if item is not None:
+            try:  # una partita che non si lascia riparare non deve fermare il job: si annulla solo lei
+                with ctx.db.begin_nested():
+                    ok = repair_starters_item(ctx, fx, item)
+                    ctx.db.flush()
+            except Exception:  # noqa: BLE001
+                logger.exception("titolari: riparazione fallita per la partita %s", fx.id)
+                ok = False
+        counts["starters_repaired" if ok else "starters_unresolved"] += 1
         if n % 50 == 0:
             ctx.db.commit()
             ctx.heartbeat(f"titolari {FULL_SEASON_LABEL}: {n}/{len(todo)}", None)
