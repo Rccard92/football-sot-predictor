@@ -63,6 +63,27 @@ class CecchinoV5FoundQuote(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class CecchinoV5MarketReport(Base):
+    """Segnalazione «non c'è su Bet365» di una giocata mostrata della V5 (08/12/2026,
+    app/services/cecchino_v5/bet365_markets.py): una per giocata e utente. Annullare non cancella la riga."""
+
+    __tablename__ = "cecchino_v5_market_reports"
+    __table_args__ = (UniqueConstraint("play_id", "user_key", name="uq_cecchino_v5_market_reports_play_user"),)
+
+    id: Mapped[int] = mapped_column(PkInteger, primary_key=True, autoincrement=True)
+    play_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)  # cecchino_v5_plays.id
+    fixture_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    league_code: Mapped[str] = mapped_column(String(8), nullable=False)
+    market: Mapped[str] = mapped_column(String(24), nullable=False)  # mercato della scheda, es. porta_squadra
+    market_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    user_key: Mapped[str] = mapped_column(String(32), nullable=False)  # u<id> oppure admin
+    user_label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class CecchinoV5AnalystReport(Base):
     """Analista AI della V5 (08/12/2026, docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md): i sei controlli, la sintesi e
     le fonti di una partita. Una riga per partita; vale l'ultimo invio prima del calcio d'inizio."""

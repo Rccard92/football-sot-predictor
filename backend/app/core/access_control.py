@@ -86,20 +86,23 @@ TAB_RULES: dict[str, list[Rule]] = {
         "/api/cecchino/v5/today-fixture",
         "/api/cecchino/v5/analista",  # 08/12/2026: dossier e giudizi dell'analista AI della V5 (solo lettura)
         "/api/cecchino/v5/colpi",  # 08/12/2026: colpi scelti del giorno, in prova (solo lettura)
+        "/api/cecchino/v5/mercati-assenti",  # 08/12/2026: segnalazioni «non c'è su Bet365» (solo lettura)
         "/api/admin/cecchino/today/scan-jobs",
         "/api/admin/cecchino/today/excluded",
         "/api/admin/cecchino/today/debug-search",
     )
     # 07/12/2026: quota trovata per un consiglio della scheda V5 (solo prima del calcio d'inizio, controllato nella rotta)
-    + [Rule(_POST, prefix="/api/cecchino/v5/scheda/quota")],
+    # 08/12/2026: segnalazione «non c'è su Bet365» di una giocata mostrata
+    + [Rule(_POST, prefix="/api/cecchino/v5/scheda/quota"), Rule(_POST, prefix="/api/cecchino/v5/scheda/mercato-assente")],
     # 08/12/2026: solo i 16 campionati della V5, con i filtri per tipo di giocata; la scheda della partita e' la stessa
     "cecchino-v5": _get(
         "/api/cecchino/v5/giornata",
         "/api/cecchino/v5/fixture",
         "/api/cecchino/v5/analista",
         "/api/cecchino/v5/colpi",
+        "/api/cecchino/v5/mercati-assenti",
     )
-    + [Rule(_POST, prefix="/api/cecchino/v5/scheda/quota")],
+    + [Rule(_POST, prefix="/api/cecchino/v5/scheda/quota"), Rule(_POST, prefix="/api/cecchino/v5/scheda/mercato-assente")],
     "cecchino-v4": _get("/api/cecchino/v4"),
     "confronto-motori": _get("/api/cecchino/engines", "/api/cecchino/v5/plays"),
     "bet-builder": _get(

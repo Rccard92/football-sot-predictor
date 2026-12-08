@@ -1,0 +1,119 @@
+"""Mercati che su Bet365 non ci sono e segnalazioni «non c'è su Bet365» (app/services/cecchino_v5/bet365_markets.py)."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from app.models.cecchino_v5 import CecchinoV5MarketReport, CecchinoV5Play
+from app.services.cecchino_v5 import bet365_markets as b
+from app.services.cecchino_v5 import colpi as c
+from app.services.cecchino_v5 import giornata as g
+from app.services.cecchino_v5 import scheda as s
+from tests.test_cecchino_v5_colpi import COLPO_LEGS, DAY, NOW, add_fixture, add_play, db  # noqa: F401
+
+USER = SimpleNamespace(user=SimpleNamespace(id=7, first_name="Antonio", last_name="Riccardi"))
+OTHER = SimpleNamespace(user=SimpleNamespace(id=9, first_name="Giovanni", last_name="Verdi"))
+
+
+def test_only_verified_markets_are_excluded():
+    # Serie B, letta sul sito il 08/12/2026: niente tiri e tiri in porta di squadra, falli, parate
+    assert b.missing("I2", "porta_squadra") and b.missing("I2", "tiri_squadra") and b.missing("I2", "falli_giocatore") and b.missing("I2", "parate")
+    assert not b.missing("I2", "angoli") and not b.missing("I2", "cartellini") and not b.missing("I2", "tiri_giocatore") and not b.missing("I2", "porta_giocatore")
+    # dove c'e' un dubbio non si esclude niente: lo dira' l'utente con il pulsante
+    for league in ("I1", "E0", "E1", "E2", "E3", "SP1", "SP2", "D1", "D2", "F1", "F2", "N1", "B1", "P1", "T1"):
+        assert not any(b.missing(league, market) for market in b.MARKET_LABELS), league
+    assert not b.missing(None, "angoli") and not b.missing("I2", None)
+    assert set(b.MISSING["I2"]) <= set(b.MARKET_LABELS)  # solo mercati che la scheda conosce
+
+
+def test_scheda_row_is_blocked_where_bet365_has_no_market():
+    cand = s.Cand("STAT:sot:home:over:2.5", "Casa over 2,5 tiri in porta", 0.72, None, -1)
+    gate_ok = {"state": s.STATE_TRIAL, "reason": None}
+    open_row = s.live_row("porta_squadra", "Tiri in porta di squadra", "team", [cand], gate_ok)
+    assert open_row["pick"] is not None and open_row["reason"] is None
+    blocked = s.live_row("porta_squadra", "Tiri in porta di squadra", "team", [cand], gate_ok, b.REASON)
+    assert blocked["pick"] is None and blocked["reason"] == b.REASON
+    # senza una giocata che passa la regola il motivo resta quello di sempre
+    assert s.live_row("porta_squadra", "Tiri in porta di squadra", "team", [], gate_ok, b.REASON)["reason"] != b.REASON
+
+
+def test_colpi_stay_observed_where_bet365_has_no_team_shots(monkeypatch):
+    from app.services.cecchino_v5 import pipeline
+    from app.services.cecchino_v5.rosa_exam import State
+
+    added = []
+    fake_db = SimpleNamespace(add=added.append)
+    serie_b = SimpleNamespace(id=1, match_date=DAY, league_code="I2", home_team="Monza", away_team="Como", home_team_history="a", away_team_history="b")
+    champ = SimpleNamespace(id=2, match_date=DAY, league_code="E1", home_team="Leeds", away_team="Hull", home_team_history="c", away_team_history="d")
+    pick = c.Colpo(c.KIND_COLPO, "away", 6.5, "under", 0.59, 0.45, 6.12, 6.95, ["motivo"])
+    assert pick.shown
+    monkeypatch.setattr(c, "season_state", lambda db, before: State())
+    monkeypatch.setattr(c, "fixture_colpi", lambda hist, st, f: [pick])
+    pipeline._place_colpi(fake_db, [serie_b, champ], None, set(), SimpleNamespace(created={}, errors=[]), NOW)
+    by_fixture = {p.fixture_id: p for p in added}
+    assert by_fixture[1].status == "colpo_oss" and by_fixture[1].legs_json["shown"] is False and by_fixture[1].legs_json["reason"] == b.REASON
+    assert by_fixture[2].status == "colpo_prova" and by_fixture[2].legs_json["shown"] is True  # in Championship si gioca
+
+
+def test_report_is_saved_listed_and_cancelled_without_deleting(db):  # noqa: F811
+    add_fixture(db, 1, NOW + timedelta(hours=4))
+    add_play(db, 11, 1, "colpo_porta_osp", "colpo_prova", "STAT:sot:away:under:6.5", 0.59, None, COLPO_LEGS)
+    add_play(db, 12, 1, "cons_angoli", "consiglio", "STAT:corners:total:over:8.5", 0.71, None, {"kind": "scheda"})
+    add_play(db, 13, 1, "cons_falli_giocatore", "nascosta", "PLAYER:fouls:1:99", 0.70, None, {"kind": "scheda"})
+    add_play(db, 14, 1, "colpo_porta_casa", "colpo_oss", "STAT:sot:home:over:3.5", 0.60, None, COLPO_LEGS)
+
+    out = b.save_report(db, USER, 11, now=NOW)
+    assert out["play_id"] == 11 and out["report"]["by"] == "Antonio Riccardi" and out["report"]["at"].startswith("2026-12-08T09:00:00")
+    b.save_report(db, OTHER, 11, now=NOW + timedelta(minutes=5))
+    b.save_report(db, USER, 12, now=NOW + timedelta(minutes=6))
+    # solo le giocate mostrate si possono segnalare
+    for hidden in (13, 14, 999):
+        with pytest.raises(b.ReportError) as e:
+            b.save_report(db, USER, hidden, now=NOW)
+        assert e.value.status == 404
+    with pytest.raises(b.ReportError):
+        b.save_report(db, OTHER, 12, cancel=True, now=NOW)  # niente da annullare
+
+    summary = b.summary(db)
+    assert summary["to_review"] == 1 and summary["cancelled"] == 0
+    rows = {(r["league_code"], r["market"]): r for r in summary["reports"]}
+    sot = rows[("I2", "porta_squadra")]  # singole e multiple sono tiri in porta di squadra
+    assert sot["reports"] == 2 and sot["fixtures"] == 1 and sot["users"] == ["Antonio Riccardi", "Giovanni Verdi"]
+    assert sot["already_excluded"] is True and sot["competition"] == "Serie B" and sot["market_label"] == "Tiri in porta di squadra"
+    corners = rows[("I2", "angoli")]
+    assert corners["already_excluded"] is False and corners["reports"] == 1 and corners["examples"] == ["STAT:corners:total:over:8.5"]
+    assert summary["excluded"][0]["league_code"] == "I2" and len(summary["excluded"][0]["markets"]) == 4
+
+    # la segnalazione arriva alla scheda partita, alla card dei colpi e alla pagina del giorno
+    plays = list(db.query(CecchinoV5Play).filter(CecchinoV5Play.fixture_id == 1))
+    assert c.fixture_block(db, plays)["colpi"][0]["bet365_report"]["by"] == "Giovanni Verdi"  # l'ultima
+    board = g.day_board(db, DAY)["fixtures"][0]["plays"]
+    assert {p["play_id"]: bool(p["bet365_report"]) for p in board} == {11: True, 12: True}
+
+    # annullare non cancella la riga; rifarla la riattiva
+    assert b.save_report(db, USER, 12, cancel=True, now=NOW + timedelta(minutes=9))["report"] is None
+    assert db.query(CecchinoV5MarketReport).count() == 3 and b.summary(db)["cancelled"] == 1 and b.summary(db)["to_review"] == 0
+    assert b.save_report(db, USER, 12, now=NOW + timedelta(minutes=10))["report"]["by"] == "Antonio Riccardi"
+    assert db.query(CecchinoV5MarketReport).count() == 3 and b.reports_for(db, []) == {}
+
+
+def test_reading_reports_never_breaks_the_card():
+    class Broken:
+        def begin_nested(self):
+            raise RuntimeError("tabella assente")
+
+    assert b.safe_reports(Broken(), [1, 2]) == {} and b.safe_reports(Broken(), []) == {}
+
+
+def test_tabs_may_report_and_read():
+    from app.core.access_control import is_path_allowed
+
+    for tab in ("cecchino-today", "cecchino-v5"):
+        tabs = frozenset({tab})
+        assert is_path_allowed(tabs, "POST", "/api/cecchino/v5/scheda/mercato-assente")
+        assert is_path_allowed(tabs, "GET", "/api/cecchino/v5/mercati-assenti")
+        assert not is_path_allowed(tabs, "POST", "/api/cecchino/v5/mercati-assenti")
+    assert not is_path_allowed(frozenset({"diario-analisi"}), "POST", "/api/cecchino/v5/scheda/mercato-assente")

@@ -441,10 +441,13 @@ def _pick_dict(c: Cand) -> dict[str, Any]:
     }
 
 
-def live_row(market: str, label: str, kind: str, cands: list[Cand] | None, g: dict[str, Any]) -> dict[str, Any]:
-    """Riga della scheda calcolata ora (consiglio non ancora sigillato)."""
+def live_row(
+    market: str, label: str, kind: str, cands: list[Cand] | None, g: dict[str, Any], blocked: str | None = None
+) -> dict[str, Any]:
+    """Riga della scheda calcolata ora (consiglio non ancora sigillato). `blocked`: motivo per cui il mercato non si
+    mostra in questo campionato (su Bet365 non c'e')."""
     c = pick(cands)
-    hidden = hidden_reason(g, c) if c is not None else None
+    hidden = (blocked or hidden_reason(g, c)) if c is not None else None
     shown = c is not None and hidden is None
     reason = no_pick_reason(kind, cands) if c is None else hidden
     return {
@@ -455,7 +458,7 @@ def live_row(market: str, label: str, kind: str, cands: list[Cand] | None, g: di
 
 def sealed_row(
     market: str, label: str, kind: str, play: Any, g: dict[str, Any], found: dict[str, Any] | None = None,
-    analyst: dict[str, Any] | None = None,
+    analyst: dict[str, Any] | None = None, report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Riga della scheda dal consiglio gia' sigillato: si mostra quello che si misura."""
     legs = play.legs_json if isinstance(play.legs_json, dict) else {}
@@ -476,6 +479,8 @@ def sealed_row(
         "result": play.result,
         # giudizio dell'analista AI (in prova, docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md): solo informazione
         "analyst": analyst,
+        # segnalazione «non c'è su Bet365» (bet365_markets.py): l'utente l'ha cercata e il mercato non c'era
+        "bet365_report": report,
     }
     return {
         "market": market, "label": label, "kind": kind, "state": g["state"], "track": g,
@@ -486,21 +491,25 @@ def sealed_row(
 def scheda_block(
     db: Session, hist: Any, f: Any, books: dict, player_rows: list[tuple[dict[str, Any], datetime | None]], sealed: dict[str, Any]
 ) -> dict[str, Any]:
+    from app.services.cecchino_v5 import bet365_markets as b365
+
     track = track_record(db)
     found = found_quotes(db, [p.id for p in sealed.values()])
     analyst = analyst_verdicts(db, [p.id for p in sealed.values()])
+    reports = b365.safe_reports(db, [p.id for p in sealed.values()])
+    league = getattr(f, "league_code", None)
     rows = []
     for market, label, kind, stat in CONS_MARKETS:
         g = gate(track, market)
         play = sealed.get(cons_key(market))
         if play is not None:
-            rows.append(sealed_row(market, label, kind, play, g, found.get(play.id), analyst.get(play.id)))
+            rows.append(sealed_row(market, label, kind, play, g, found.get(play.id), analyst.get(play.id), reports.get(play.id)))
             continue
         if kind == "team":
             cands = team_candidates(hist, f, books, stat) if hist is not None else None
         else:
             cands = player_candidates(player_rows, stat) if player_rows else None
-        rows.append(live_row(market, label, kind, cands, g))
+        rows.append(live_row(market, label, kind, cands, g, b365.REASON if b365.missing(league, market) else None))
     return {
         "rows": rows,
         "rules": {

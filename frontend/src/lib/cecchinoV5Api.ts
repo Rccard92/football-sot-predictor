@@ -313,6 +313,9 @@ export type V5SchedaState = 'affidabile' | 'in_prova' | 'non_affidabile' | 'escl
 
 export type V5FoundQuote = { quota: number; by: string | null; at: string | null }
 
+/** Segnalazione «non c'è su Bet365»: chi l'ha fatta e quando (null = nessuna). */
+export type V5MissingReport = { by: string | null; at: string | null }
+
 /** Giudizio dell'analista AI sulla giocata (in prova, docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md) */
 export type V5AnalystVerdict = {
   verdict: 'confermo' | 'dubbio' | 'scarto'
@@ -338,6 +341,7 @@ export type V5SchedaPick = {
   found: V5FoundQuote | null
   result: string | null
   analyst?: V5AnalystVerdict | null
+  bet365_report?: V5MissingReport | null
 }
 
 /** Prova del mercato (docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md) */
@@ -391,6 +395,7 @@ export type V5Colpo = {
   result: string | null
   found: V5FoundQuote | null
   analyst: V5AnalystVerdict | null
+  bet365_report?: V5MissingReport | null
 }
 
 export type V5ColpiTrialSide = {
@@ -412,6 +417,15 @@ export type V5Colpi = {
 export type V5Scheda = {
   rows: V5SchedaRow[]
   rules: { min_p: number; min_quota: number; edge: number; gate_n: number; early_n: number; gate_tol: number; gate_from: string }
+}
+
+/** «Non c'è su Bet365»: segnala (o annulla) che il mercato della giocata non si può giocare. Non cambia la giocata. */
+export function reportV5MissingMarket(playId: number, cancel = false): Promise<{ play_id: number; report: V5MissingReport | null }> {
+  return requestJson(`/api/cecchino/v5/scheda/mercato-assente`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ play_id: playId, cancel }),
+  })
 }
 
 export function saveV5FoundQuote(playId: number, quota: number): Promise<{ play_id: number; found: V5FoundQuote | null }> {
@@ -504,6 +518,7 @@ export type V5BoardPlay = {
   found: V5FoundQuote | null
   analyst: V5AnalystVerdict | null
   result: string | null
+  bet365_report?: V5MissingReport | null
   /** quota trovata, poi del book, poi la minima: quella con cui si ordina */
   best_quota: number | null
 }

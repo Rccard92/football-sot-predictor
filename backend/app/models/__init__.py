@@ -158,6 +158,7 @@ from app.models.cecchino_v5 import (  # Cecchino V5: giocate degli specialisti, 
     CecchinoV5AnalystReport,
     CecchinoV5AnalystVerdict,
     CecchinoV5FoundQuote,
+    CecchinoV5MarketReport,
     CecchinoV5Play,
 )
 
@@ -303,5 +304,6 @@ __all__ = [
     "CecchinoV5AnalystReport",
     "CecchinoV5AnalystVerdict",
     "CecchinoV5FoundQuote",
+    "CecchinoV5MarketReport",
     "CecchinoV5Play",
 ]

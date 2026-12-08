@@ -15,7 +15,13 @@ from sqlalchemy.pool import StaticPool
 from app.models import Base
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
 from app.models.cecchino_v4 import V4_TABLES, CecchinoV4Fixture
-from app.models.cecchino_v5 import CecchinoV5AnalystReport, CecchinoV5AnalystVerdict, CecchinoV5FoundQuote, CecchinoV5Play
+from app.models.cecchino_v5 import (
+    CecchinoV5AnalystReport,
+    CecchinoV5AnalystVerdict,
+    CecchinoV5FoundQuote,
+    CecchinoV5MarketReport,
+    CecchinoV5Play,
+)
 from app.services.cecchino_v5 import analyst as a
 from app.services.cecchino_v5 import colpi as c
 from app.services.cecchino_v5 import scheda as s
@@ -126,7 +132,7 @@ def test_trial_waits_for_150_and_judges_like_the_rules():
 def db():
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     tables = list(V4_TABLES) + [CecchinoV5Play.__table__, CecchinoV5FoundQuote.__table__, CecchinoV5AnalystReport.__table__,
-                                CecchinoV5AnalystVerdict.__table__, CecchinoTodayFixture.__table__]
+                                CecchinoV5AnalystVerdict.__table__, CecchinoTodayFixture.__table__, CecchinoV5MarketReport.__table__]
     Base.metadata.create_all(engine, tables=tables)
     session = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)()
     try:
@@ -164,9 +170,10 @@ def test_place_colpi_seals_once_and_never_forces_a_pick(monkeypatch):
 
     added = []
     fake_db = SimpleNamespace(add=added.append)
-    f1 = SimpleNamespace(id=1, match_date=DAY, league_code="I2", home_team="Monza", away_team="Como", home_team_history="a", away_team_history="b")
-    f2 = SimpleNamespace(id=2, match_date=DAY, league_code="I2", home_team="Bari", away_team="Pisa", home_team_history="c", away_team_history="d")
-    f3 = SimpleNamespace(id=3, match_date=DAY, league_code="I2", home_team="X", away_team="Y", home_team_history=None, away_team_history="d")
+    # campionato dove Bet365 ha i tiri in porta di squadra (in Serie B i colpi restano osservati: test_cecchino_v5_bet365.py)
+    f1 = SimpleNamespace(id=1, match_date=DAY, league_code="E1", home_team="Monza", away_team="Como", home_team_history="a", away_team_history="b")
+    f2 = SimpleNamespace(id=2, match_date=DAY, league_code="E1", home_team="Bari", away_team="Pisa", home_team_history="c", away_team_history="d")
+    f3 = SimpleNamespace(id=3, match_date=DAY, league_code="E1", home_team="X", away_team="Y", home_team_history=None, away_team_history="d")
     pick = c.Colpo(c.KIND_COLPO, "away", 6.5, "under", 0.59, 0.45, 6.12, 6.95, ["motivo"])
     leg = c.Colpo(c.KIND_GAMBA, "away", 7.5, "under", 0.74, 0.64, 6.12, 6.95, ["motivo"])
     weak = c.Colpo(c.KIND_COLPO, "home", 3.5, "over", 0.60, 0.51, 4.1, 3.7, ["motivo"])  # 9 punti: solo osservato

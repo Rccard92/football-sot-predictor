@@ -551,6 +551,8 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
     """Scheda per mercato (scheda.py): per ogni partita e mercato la giocata della regola "In evidenza", sigillata una
     volta sola come cons_<mercato>. Stato "consiglio" se la scheda la mostra, "nascosta" se il mercato non e'
     affidabile o e' escluso: si sigilla lo stesso, cosi' il mercato si misura sempre."""
+    from app.services.cecchino_v5.bet365_markets import REASON as BET365_REASON
+    from app.services.cecchino_v5.bet365_markets import missing as bet365_missing
     from app.services.cecchino_v5.players_live import ALL_PREFIXES
     from app.services.cecchino_v5.scheda import (
         cons_key,
@@ -589,7 +591,8 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
             if c is None:
                 continue
             g = gate(track, market)
-            hidden = hidden_reason(g, c)
+            # su Bet365 quel mercato non c'e' in questo campionato: si sigilla nascosta, per continuare a misurare
+            hidden = BET365_REASON if bet365_missing(f.league_code, market) else hidden_reason(g, c)
             shown = hidden is None
             quota = c.quota if c.quota is not None else c.min_quota
             cand = Candidate(f, c.market_key, c.expected, c.p, c.p, quota, c.bookmaker_id, c.taken_at)
@@ -606,6 +609,7 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
 def _place_colpi(db: Session, fixtures, hist: History, taken, report: V5Report, now: datetime) -> None:
     """Colpi scelti e gambe da combo (colpi.py): una volta sola per partita, lato e tipo. Nessun minimo: se nessuna
     linea passa la regola, per quella partita non si sigilla niente."""
+    from app.services.cecchino_v5.bet365_markets import COLPI_MARKET, REASON, missing
     from app.services.cecchino_v5.colpi import OBSERVED_STATUS, RULES, fixture_colpi, season_state, specialist_key
 
     status_of = {kind: status for kind, _prefix, status, _band, _minimum in RULES}
@@ -624,7 +628,12 @@ def _place_colpi(db: Session, fixtures, hist: History, taken, report: V5Report, 
             if (key, f.id) in taken:
                 continue
             cand = Candidate(f, c.market_key, round(c.expected, 3), c.probability, c.probability, c.min_quota, -1, None)
-            _insert(db, key, status_of[c.kind] if c.shown else OBSERVED_STATUS[c.kind], cand, now, c.legs())
+            legs = c.legs()
+            shown = c.shown
+            if shown and missing(f.league_code, COLPI_MARKET):  # su Bet365 non si gioca: resta osservato, non si mostra
+                shown = False
+                legs = {**legs, "shown": False, "reason": REASON}
+            _insert(db, key, status_of[c.kind] if shown else OBSERVED_STATUS[c.kind], cand, now, legs)
             taken.add((key, f.id))
             report.created[key] = report.created.get(key, 0) + 1
 

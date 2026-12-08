@@ -1,0 +1,156 @@
+"""Mercati che su Bet365 non si possono giocare, campionato per campionato (08/12/2026).
+
+Richiesta dell'utente: il Cecchino deve proporre solo cio' che si gioca su Bet365. Si procede come se tutti i campionati
+avessero tutti i mercati, tranne dove l'assenza e' certa (`MISSING`). Per il resto l'utente, quando va a giocare e il
+mercato non c'e', lo segnala con il pulsante «Non c'è su Bet365» nella scheda della partita: la segnalazione si salva
+(`cecchino_v5_market_reports`) e, quando l'utente lo chiede dalla chat, si legge l'elenco (`summary`), si verifica e si
+aggiorna `MISSING`. Niente si cancella: una segnalazione annullata resta, con la data di annullamento.
+
+Un mercato in `MISSING` non si mostra piu' in quel campionato: la giocata si sigilla lo stesso come nascosta (o come
+osservata, per i colpi scelti), cosi' il mercato continua a misurarsi.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.services.cecchino_v4.constants import LEAGUE_BY_CODE
+from app.services.cecchino_v5.constants import COLPI_PREFIXES, COLPI_SHOWN_STATUSES, CONS_MARKETS, CONS_PREFIX, STATUS_CONS_SHOWN
+
+# campionato -> mercati della scheda assenti su Bet365. Entra qui solo cio' che e' stato verificato.
+MISSING: dict[str, frozenset[str]] = {
+    # Serie B: sito letto il 08/12/2026 (Sampdoria-Modena, tutte le schede della partita) e nessuna quota Bet365 su
+    # tiri e tiri in porta di squadra in 110 partite dal 01/10/2026; falli e parate assenti da sito e archivio.
+    "I2": frozenset({"tiri_squadra", "porta_squadra", "falli_giocatore", "parate"}),
+}
+REASON = "Su Bet365 questo mercato non c'è in questo campionato."
+MARKET_LABELS: dict[str, str] = {key: label for key, label, _kind, _stat in CONS_MARKETS}
+COLPI_MARKET = "porta_squadra"  # singole e multiple sono linee sui tiri in porta di squadra
+
+
+def missing(league_code: str | None, market: str | None) -> bool:
+    return bool(league_code and market and market in MISSING.get(league_code, frozenset()))
+
+
+def market_of_play(play: Any) -> str | None:
+    from app.services.cecchino_v5.scheda import market_of
+
+    return market_of(play.market_key or "")
+
+
+class ReportError(Exception):
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+def _who(principal: Any) -> tuple[str, str]:
+    user = getattr(principal, "user", None)
+    if user is None:
+        return "admin", "admin"
+    return f"u{user.id}", f"{user.first_name} {user.last_name}".strip()[:80]
+
+
+def reports_for(db: Session, play_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Segnalazione attiva per giocata (l'ultima non annullata, di qualunque utente)."""
+    if not play_ids:
+        return {}
+    from app.models.cecchino_v5 import CecchinoV5MarketReport as R
+
+    out: dict[int, dict[str, Any]] = {}
+    for r in db.execute(select(R).where(R.play_id.in_(play_ids), R.cancelled_at.is_(None)).order_by(R.updated_at)).scalars():
+        out[int(r.play_id)] = {"by": r.user_label, "at": r.updated_at.isoformat() if r.updated_at else None}
+    return out
+
+
+def safe_reports(db: Session, play_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """Come `reports_for`, ma un errore di lettura non rovina la card: senza segnalazioni la scheda resta com'e'."""
+    if not play_ids:
+        return {}
+    try:
+        with db.begin_nested():
+            return reports_for(db, play_ids)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def save_report(db: Session, principal: Any, play_id: int, *, cancel: bool = False, now: datetime | None = None) -> dict[str, Any]:
+    """Salva (o annulla) la segnalazione «non c'è su Bet365» di chi chiama per una giocata mostrata."""
+    from app.models.cecchino_v4 import CecchinoV4Fixture
+    from app.models.cecchino_v5 import CecchinoV5MarketReport as R
+    from app.models.cecchino_v5 import CecchinoV5Play
+
+    play = db.get(CecchinoV5Play, play_id)
+    shown = play is not None and (
+        (play.specialist.startswith(CONS_PREFIX) and play.status == STATUS_CONS_SHOWN)
+        or (play.specialist.startswith(COLPI_PREFIXES) and play.status in COLPI_SHOWN_STATUSES)
+    )
+    if play is None or not shown:
+        raise ReportError(404, "Giocata non trovata.")
+    market = market_of_play(play)
+    if market is None:
+        raise ReportError(422, "Mercato della giocata non riconosciuto.")
+    now = now or datetime.now(timezone.utc)
+    key, label = _who(principal)
+    row = db.execute(select(R).where(R.play_id == play_id, R.user_key == key)).scalars().first()
+    if row is None:
+        if cancel:
+            raise ReportError(404, "Nessuna segnalazione da annullare.")
+        f = db.get(CecchinoV4Fixture, play.fixture_id)
+        db.add(R(
+            play_id=play_id, fixture_id=play.fixture_id, league_code=(f.league_code if f is not None else play.league_code) or "?",
+            market=market, market_key=(play.market_key or "")[:80], label=(play.label or "")[:200],
+            user_key=key, user_label=label, created_at=now, updated_at=now, cancelled_at=None,
+        ))
+    else:
+        row.cancelled_at = now if cancel else None
+        row.updated_at = now
+    db.commit()
+    return {"play_id": play_id, "report": reports_for(db, [play_id]).get(play_id)}
+
+
+def summary(db: Session) -> dict[str, Any]:
+    """Elenco per la chat: segnalazioni attive per campionato e mercato, e cosa e' gia' escluso."""
+    from app.models.cecchino_v5 import CecchinoV5MarketReport as R
+
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    cancelled = 0
+    for r in db.execute(select(R).order_by(R.updated_at)).scalars():
+        if r.cancelled_at is not None:
+            cancelled += 1
+            continue
+        lg = LEAGUE_BY_CODE.get(r.league_code)
+        g = groups.setdefault((r.league_code, r.market), {
+            "league_code": r.league_code, "competition": lg.competition if lg else r.league_code,
+            "market": r.market, "market_label": MARKET_LABELS.get(r.market, r.market),
+            "reports": 0, "fixtures": set(), "users": set(), "first": None, "last": None, "examples": [],
+            "already_excluded": missing(r.league_code, r.market),
+        })
+        g["reports"] += 1
+        g["fixtures"].add(int(r.fixture_id))
+        g["users"].add(r.user_label or r.user_key)
+        when = r.updated_at.isoformat() if r.updated_at else None
+        g["first"] = g["first"] or when
+        g["last"] = when
+        if len(g["examples"]) < 3:
+            g["examples"].append(r.label)
+    rows = [
+        {**g, "fixtures": len(g["fixtures"]), "users": sorted(g["users"])}
+        for g in sorted(groups.values(), key=lambda g: (g["already_excluded"], g["competition"], g["market"]))
+    ]
+    return {
+        "reports": rows,
+        "to_review": sum(1 for g in rows if not g["already_excluded"]),
+        "cancelled": cancelled,
+        "excluded": [
+            {"league_code": code, "competition": LEAGUE_BY_CODE[code].competition if code in LEAGUE_BY_CODE else code,
+             "markets": [{"market": m, "label": MARKET_LABELS.get(m, m)} for m in sorted(markets)]}
+            for code, markets in sorted(MISSING.items())
+        ],
+        "note": "Una segnalazione non esclude da sola il mercato: si verifica e si aggiorna MISSING in bet365_markets.py.",
+    }
