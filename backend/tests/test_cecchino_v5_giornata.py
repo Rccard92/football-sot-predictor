@@ -37,7 +37,7 @@ def test_day_board_lists_every_fixture_with_its_shown_plays(db):  # noqa: F811
     assert first["counts"] == {"singola": 1, "multipla": 1, "scheda": 1}
     assert first["max_quota"] == 1.78 and first["max_probability"] == 0.74
     scheda = first["plays"][2]
-    assert scheda["label"] == "Over 22,5 tiri" and scheda["quota"] is None and scheda["min_quota"] == round(1.05 / 0.72, 2)
+    assert scheda["label"] == "STAT:shots:total:over:22.5" and scheda["quota"] is None and scheda["min_quota"] == round(1.05 / 0.72, 2)
     assert isinstance(scheda["market"], str) and scheda["market"]
     assert second["top"]["result"] == "vinta" and second["counts"] == {"singola": 0, "multipla": 0, "scheda": 1}
     # una partita senza giocate resta in elenco: niente e' obbligatorio

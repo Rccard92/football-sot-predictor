@@ -32,6 +32,7 @@ export type NavItem = {
 export const NAV_CECCHINO: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: 'home', section: 'cecchino' },
   { to: '/cecchino-today', label: 'Cecchino Today', icon: 'calendar', section: 'cecchino' },
+  { to: '/cecchino-v5', label: 'Cecchino V5', icon: 'crosshair', section: 'cecchino' },
   { to: '/confronto-motori', label: 'Confronto motori', icon: 'bar-chart', section: 'cecchino' },
   { to: '/diario-analisi', label: 'Diario analisi', icon: 'file-text', section: 'cecchino' },
   { to: '/progressioni', label: 'Progressioni', icon: 'trending-up', section: 'cecchino' },

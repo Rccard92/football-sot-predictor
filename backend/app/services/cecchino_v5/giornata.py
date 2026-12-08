@@ -38,7 +38,7 @@ def play_row(p: Any, found: dict[str, Any] | None, analyst: dict[str, Any] | Non
     if min_quota is None:
         min_quota = round(CONS_EDGE / p.probability, 2) if kind == KIND_SCHEDA and p.probability else p.quota
     return {
-        "play_id": int(p.id), "kind": kind, "market": market_text(p.specialist), "label": legs.get("pick_label") or p.label,
+        "play_id": int(p.id), "kind": kind, "market": market_text(p.specialist), "label": p.label or legs.get("pick_label"),
         "market_key": p.market_key, "probability": p.probability, "p_season": legs.get("p_season"),
         "quota": quota, "bookmaker": book, "min_quota": min_quota, "found": found, "analyst": analyst, "result": p.result,
         "best_quota": (found or {}).get("quota") or quota or min_quota,
