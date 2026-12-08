@@ -39,6 +39,15 @@ def test_day_board_lists_every_fixture_with_its_shown_plays(db):  # noqa: F811
     scheda = first["plays"][2]
     assert scheda["label"] == "STAT:shots:total:over:22.5" and scheda["quota"] is None and scheda["min_quota"] == round(1.05 / 0.72, 2)
     assert isinstance(scheda["market"], str) and scheda["market"]
+    # icona del mercato, livello di rischio e stemmi (08/12/2026)
+    assert [(p["stat"], p["scope"], p["level"]) for p in first["plays"]] == [
+        ("sot", "team", "rischiosa"), ("sot", "team", "prudente"), ("shots", "team", "prudente"),
+    ]
+    assert first["home_logo"] == "https://media.api-sports.io/football/teams/11.png" and first["away_logo"].endswith("/teams/12.png")
+    assert first["league_logo"].endswith("/leagues/136.png") and board["levels"] == {"prudente": 0.70, "media": 0.62}
+    assert g.level_of(0.70) == "prudente" and g.level_of(0.62) == "media" and g.level_of(0.6199) == "rischiosa" and g.level_of(None) is None
+    assert g.stat_of("PLAYER:fouls:1:32118") == "fouls" and g.stat_of("PLAYER:saves:2:5") == "saves" and g.stat_of("STAT:corners:total:over:8.5") == "corners"
+    assert g.stat_of("1X2:HOME") is None and g.stat_of(None) is None
     assert second["top"]["result"] == "vinta" and second["counts"] == {"singola": 0, "multipla": 0, "scheda": 1}
     # una partita senza giocate resta in elenco: niente e' obbligatorio
     assert third["plays"] == [] and third["top"] is None and third["max_quota"] is None and third["max_probability"] is None
