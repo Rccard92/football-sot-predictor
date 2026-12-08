@@ -76,4 +76,9 @@ tiri in porta del giocatore 13 su 19, falli 11 su 17, parate 15 su 22. Nessun me
 
 ## Registro delle modifiche
 
-(nessuna)
+- 08/12/2026 — **taratura continua delle linee di squadra** (versione `v5_live_v5_20261208`, controllo in
+  `TARATURA_CONTINUA_RISULTATO.md`: passano tiri in porta, tiri, angoli e cartellini). La probabilità dichiarata dei
+  consigli di squadra non è più il valore della fascia di 5 punti ma passa in linea retta fra i centri delle fasce.
+  Modello, regola del consiglio (la linea più probabile che paga ancora 1,41, con almeno il 65%) e soglie della prova
+  non cambiano. **La prova non riparte**: i consigli sigillati prima restano com'erano e si contano insieme ai nuovi; la
+  versione permette di separarli. Vale solo per i consigli sigillati dopo.
