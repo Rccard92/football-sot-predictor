@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { CecchinoV5Panel, Reticle, type ReticleMark } from '../components/cecchino/CecchinoV5Panel'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CecchinoV5Panel, FoundQuote, Reticle, type ReticleMark } from '../components/cecchino/CecchinoV5Panel'
 import { todayCard, todaySectionTitle, todaySkeleton } from '../components/cecchino/cecchinoTodayStyles'
 import { MARKET_LABEL, V5MarketIcon } from '../components/cecchino/V5MarketIcon'
 import {
@@ -32,11 +32,11 @@ const LEVEL_CHIP: Record<V5BoardLevel, string> = {
 const LEVELS: V5BoardLevel[] = ['prudente', 'media', 'rischiosa']
 const STATS: V5BoardStat[] = ['sot', 'shots', 'corners', 'cards', 'fouls', 'saves']
 const FILTER_BASE =
-  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
+  'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-1 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
 const FILTER_ON = `${FILTER_BASE} border-brand bg-brand-tint text-brand`
 const FILTER_OFF = `${FILTER_BASE} border-slate-200 bg-white text-slate-600 hover:border-slate-300`
 const SELECT =
-  'w-full min-w-0 sm:w-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
+  'w-full min-w-0 sm:w-auto rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[13px] text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
 const ARROW =
   'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-lg font-semibold text-slate-700 hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500'
 
@@ -175,22 +175,64 @@ function others(f: V5BoardFixture, top: V5BoardPlay | null): { stat: V5BoardStat
   return [...counts.entries()].map(([stat, n]) => ({ stat, n }))
 }
 
-function FixtureCard({ f, top, open, onToggle }: { f: V5BoardFixture; top: V5BoardPlay | null; open: boolean; onToggle: () => void }) {
+const FINISHED = ['FT', 'AET', 'PEN']
+const NOT_PLAYED = ['PST', 'CANC', 'ABD', 'AWD', 'WO', 'TBD']
+type Phase = 'prima' | 'in_corso' | 'vinta' | 'persa' | 'finita'
+
+/** Stato della partita per il contorno della card: in corso, oppure finita con la giocata in evidenza vinta o persa. */
+function phaseOf(f: V5BoardFixture, top: V5BoardPlay | null, now: number): Phase {
+  if (FINISHED.includes(f.status)) return top?.result === 'vinta' ? 'vinta' : top?.result === 'persa' ? 'persa' : 'finita'
+  if (NOT_PLAYED.includes(f.status)) return 'prima'
+  const kickoff = f.kickoff_at ? new Date(f.kickoff_at).getTime() : Number.POSITIVE_INFINITY
+  return f.status !== 'NS' || kickoff <= now ? 'in_corso' : 'prima'
+}
+
+// contorno: arancio = partita iniziata, verde = finita e vinta, rosso = finita e persa
+const PHASE_RING: Record<Phase, string> = {
+  prima: '',
+  in_corso: 'ring-2 ring-amber-400',
+  vinta: 'ring-2 ring-emerald-500',
+  persa: 'ring-2 ring-rose-500',
+  finita: '',
+}
+
+function FixtureCard({
+  f,
+  top,
+  open,
+  now,
+  onToggle,
+  onChanged,
+}: {
+  f: V5BoardFixture
+  top: V5BoardPlay | null
+  open: boolean
+  now: number
+  onToggle: () => void
+  onChanged: () => void
+}) {
   const quota = top ? quotaOf(top) : null
   const rest = others(f, top)
+  const phase = phaseOf(f, top, now)
   return (
-    <li className={`${todayCard} overflow-hidden ${open ? 'md:col-span-2' : ''}`} data-testid="v5-board-card">
+    <li
+      className={`${todayCard} overflow-hidden ${PHASE_RING[phase]} ${open ? 'md:col-span-2 xl:col-span-3' : ''}`}
+      data-testid="v5-board-card"
+      data-phase={phase}
+    >
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="block w-full p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 sm:p-5"
+        className="block w-full px-4 pt-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 sm:px-5 sm:pt-5"
       >
         <div className="flex items-center justify-between gap-2">
           <div className={`${LABEL} flex min-w-0 items-center gap-1.5`}>
             {f.league_logo ? <Crest src={f.league_logo} name={f.competition} size={16} /> : null}
             <span className="min-w-0 break-words">
               {f.competition} · {hour(f.kickoff_at)}
+              {phase === 'in_corso' ? <b className="font-semibold text-warn"> · in corso</b> : null}
+              {phase === 'vinta' || phase === 'persa' || phase === 'finita' ? ' · finita' : null}
             </span>
           </div>
           {top?.level ? <span className={`${LEVEL_CHIP[top.level]} shrink-0`}>{LEVEL_LABEL[top.level]}</span> : null}
@@ -232,6 +274,9 @@ function FixtureCard({ f, top, open, onToggle }: { f: V5BoardFixture; top: V5Boa
           <p className="mt-3 rounded-xl bg-slate-100/80 p-3 text-sm text-slate-500">Nessuna giocata per questa partita.</p>
         )}
 
+      </button>
+      <div className="px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
+        {top && !top.result && top.play_id != null ? <FoundQuote key={top.play_id} pick={top} buttons quotaClosed={phase !== 'prima'} onChange={onChanged} /> : null}
         <div className="mt-3 flex items-end justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {rest.map((o) => (
@@ -246,8 +291,13 @@ function FixtureCard({ f, top, open, onToggle }: { f: V5BoardFixture; top: V5Boa
             ))}
             {top ? <ResultChip result={top.result} /> : null}
             {top?.analyst ? <span className={`${CHIP} bg-wait-bg text-wait`}>analista: {top.analyst.verdict}</span> : null}
-            {top?.bet365_report ? <span className={`${CHIP} bg-warn-bg text-warn`}>segnalata: non c'è su Bet365</span> : null}
-            <span className="text-[12px] text-slate-500">{open ? 'Chiudi' : 'Apri la scheda'}</span>
+            <button
+              type="button"
+              onClick={onToggle}
+              className="text-[12px] font-medium text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              {open ? 'Chiudi' : 'Apri la scheda'}
+            </button>
           </div>
           {quota ? (
             <div className="shrink-0 text-right">
@@ -256,7 +306,7 @@ function FixtureCard({ f, top, open, onToggle }: { f: V5BoardFixture; top: V5Boa
             </div>
           ) : null}
         </div>
-      </button>
+      </div>
       {open ? (
         <div className="border-t border-slate-100 bg-slate-50/60 p-3 sm:p-4">
           <CecchinoV5Panel v4FixtureId={f.fixture_id} />
@@ -277,6 +327,22 @@ export function CecchinoV5Page() {
   const [league, setLeague] = useState('')
   const [sort, setSort] = useState<Sort>('orario')
   const [openId, setOpenId] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+
+  // ogni minuto si rivede quali partite sono iniziate; ogni cinque si rilegge il giorno (risultati e stato), senza svuotare
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(tick)
+  }, [])
+  const reload = useCallback(() => {
+    fetchV5Board(day)
+      .then((b) => setBoard(b))
+      .catch(() => undefined)
+  }, [day])
+  useEffect(() => {
+    const id = window.setInterval(reload, 300_000)
+    return () => window.clearInterval(id)
+  }, [reload])
 
   useEffect(() => {
     let alive = true
@@ -317,7 +383,7 @@ export function CecchinoV5Page() {
   ]
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
+    <div className="w-full space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold text-slate-900">Cecchino V5</h1>
@@ -348,9 +414,10 @@ export function CecchinoV5Page() {
       {!board && !error ? (
         <div className="space-y-3" aria-busy="true">
           <div className={`${todaySkeleton} h-20`} />
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             <div className={`${todaySkeleton} h-56`} />
             <div className={`${todaySkeleton} h-56`} />
+            <div className={`${todaySkeleton} hidden h-56 xl:block`} />
           </div>
         </div>
       ) : null}
@@ -364,8 +431,9 @@ export function CecchinoV5Page() {
             <Tile label="Multiple" value={s.multipla.plays} hint={s.multipla.plays ? `in ${s.multipla.fixtures} ${s.multipla.fixtures === 1 ? 'partita' : 'partite'}` : undefined} />
           </div>
 
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo di giocata">
+          {/* una riga sola sugli schermi larghi (scorre di lato se non ci sta); sotto va a capo */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 2xl:flex-nowrap 2xl:overflow-x-auto 2xl:pb-1">
+            <div className="flex flex-wrap gap-1.5 2xl:shrink-0 2xl:flex-nowrap" role="group" aria-label="Tipo di giocata">
               {kinds.map((x) => (
                 <button key={x.key} type="button" className={kind === x.key ? FILTER_ON : FILTER_OFF} aria-pressed={kind === x.key} onClick={() => setKind(x.key)}>
                   {x.label}
@@ -373,7 +441,7 @@ export function CecchinoV5Page() {
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Livello di rischio">
+            <div className="flex flex-wrap gap-1.5 2xl:shrink-0 2xl:flex-nowrap" role="group" aria-label="Livello di rischio">
               {LEVELS.map((lv) => (
                 <button key={lv} type="button" className={level === lv ? FILTER_ON : FILTER_OFF} aria-pressed={level === lv} onClick={() => setLevel(level === lv ? null : lv)}>
                   {LEVEL_PLURAL[lv]}
@@ -382,7 +450,7 @@ export function CecchinoV5Page() {
               ))}
             </div>
             {tally.stats.size ? (
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Mercato">
+              <div className="flex flex-wrap gap-1.5 2xl:shrink-0 2xl:flex-nowrap" role="group" aria-label="Mercato">
                 {STATS.filter((st) => tally.stats.has(st)).map((st) => (
                   <button key={st} type="button" className={stat === st ? FILTER_ON : FILTER_OFF} aria-pressed={stat === st} onClick={() => setStat(stat === st ? null : st)}>
                     <V5MarketIcon stat={st} size={16} />
@@ -392,11 +460,11 @@ export function CecchinoV5Page() {
                 ))}
               </div>
             ) : null}
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-              <label className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-1.5">
-                <span className={LABEL}>Campionato</span>
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center">
+              <label className="min-w-0">
+                <span className="sr-only">Campionato</span>
                 <select className={SELECT} value={league} onChange={(e) => setLeague(e.target.value)}>
-                  <option value="">Tutti</option>
+                  <option value="">Campionati: tutti</option>
                   {board.leagues.map((lg) => (
                     <option key={lg.code} value={lg.code}>
                       {lg.name} ({lg.fixtures})
@@ -404,12 +472,12 @@ export function CecchinoV5Page() {
                   ))}
                 </select>
               </label>
-              <label className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-1.5">
-                <span className={LABEL}>Ordina per</span>
+              <label className="min-w-0">
+                <span className="sr-only">Ordina per</span>
                 <select className={SELECT} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-                  <option value="orario">Orario</option>
-                  <option value="quota">Quota più alta</option>
-                  <option value="prob">Probabilità più alta</option>
+                  <option value="orario">Ordina: orario</option>
+                  <option value="quota">Ordina: quota più alta</option>
+                  <option value="prob">Ordina: probabilità più alta</option>
                 </select>
               </label>
             </div>
@@ -425,13 +493,15 @@ export function CecchinoV5Page() {
               Nessuna partita con questi filtri. È una risposta valida: niente è obbligatorio.
             </div>
           ) : (
-            <ul className="grid items-start gap-3 md:grid-cols-2">
+            <ul className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
               {rows.map((f) => (
                 <FixtureCard
                   key={f.fixture_id}
                   f={f}
                   top={featured(f, flt, sort) ?? (plain ? f.top : null)}
                   open={openId === f.fixture_id}
+                  now={now}
+                  onChanged={reload}
                   onToggle={() => setOpenId(openId === f.fixture_id ? null : f.fixture_id)}
                 />
               ))}

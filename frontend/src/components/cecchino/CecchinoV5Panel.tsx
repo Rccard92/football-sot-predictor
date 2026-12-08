@@ -574,7 +574,23 @@ function trackText(t: V5SchedaTrack): string | null {
 /** Quota trovata davvero sul proprio bookmaker: solo per i consigli sigillati e prima del calcio d'inizio. */
 /** «Non c'è su Bet365» (08/12/2026): quando vai a giocare e quel mercato non c'è, lo segnali qui. Non cambia la
  *  giocata: l'elenco delle segnalazioni serve a togliere quel mercato da quel campionato. Si può annullare. */
-function MissingMarket({ playId, initial, block }: { playId: number; initial: V5MissingReport | null; block: boolean }) {
+const PILL =
+  'inline-flex items-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[13px] font-medium text-slate-700 hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60'
+
+function MissingMarket({
+  playId,
+  initial,
+  block,
+  buttons = false,
+  onChange,
+}: {
+  playId: number
+  initial: V5MissingReport | null
+  block: boolean
+  /** sulla card della pagina «Cecchino V5»: pulsante pieno invece del collegamento di testo */
+  buttons?: boolean
+  onChange?: () => void
+}) {
   const [report, setReport] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -584,6 +600,7 @@ function MissingMarket({ playId, initial, block }: { playId: number; initial: V5
     try {
       const out = await reportV5MissingMarket(playId, cancel)
       setReport(out.report)
+      onChange?.()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Segnalazione non salvata.')
     } finally {
@@ -592,7 +609,7 @@ function MissingMarket({ playId, initial, block }: { playId: number; initial: V5
   }
   return (
     <span className={block ? 'mt-1.5 block' : ''} data-testid="v5-missing-market">
-      {block ? null : ' · '}
+      {block || buttons ? null : ' · '}
       {report ? (
         <>
           <span className="font-medium text-warn">Segnalata: non c'è su Bet365</span>{' '}
@@ -601,7 +618,12 @@ function MissingMarket({ playId, initial, block }: { playId: number; initial: V5
           </button>
         </>
       ) : (
-        <button type="button" disabled={busy} className="font-medium text-slate-600 underline-offset-2 hover:underline" onClick={() => send(false)}>
+        <button
+          type="button"
+          disabled={busy}
+          className={buttons ? PILL : 'font-medium text-slate-600 underline-offset-2 hover:underline'}
+          onClick={() => send(false)}
+        >
           Non c'è su Bet365
         </button>
       )}
@@ -610,12 +632,21 @@ function MissingMarket({ playId, initial, block }: { playId: number; initial: V5
   )
 }
 
-function FoundQuote({
+export function FoundQuote({
   pick,
   cta = false,
+  buttons = false,
+  quotaClosed = false,
+  onChange,
 }: {
   pick: Pick<V5SchedaPick, 'play_id' | 'result' | 'found' | 'min_quota' | 'bet365_report'>
   cta?: boolean
+  /** partita già iniziata: la quota non si registra più, resta solo «Non c'è su Bet365» */
+  quotaClosed?: boolean
+  /** sulla card della pagina «Cecchino V5»: i due comandi come pulsanti, in vista senza aprire la scheda */
+  buttons?: boolean
+  /** chiamata dopo un salvataggio riuscito (quota o segnalazione), per aggiornare chi mostra la giocata */
+  onChange?: () => void
 }) {
   const [found, setFound] = useState(pick.found)
   const [open, setOpen] = useState(false)
@@ -638,6 +669,7 @@ function FoundQuote({
       const out = await saveV5FoundQuote(playId, q)
       setFound(out.found)
       setOpen(false)
+      onChange?.()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Quota non salvata.')
     } finally {
@@ -646,18 +678,24 @@ function FoundQuote({
   }
   if (!open) {
     return (
-      <div className="mt-1 text-[13px] text-slate-500">
+      <div className={buttons ? 'flex flex-wrap items-center gap-2 text-[13px] text-slate-500' : 'mt-1 text-[13px] text-slate-500'}>
         {found ? (
           <>
-            Quota trovata <b className="text-slate-800">{num(found.quota)}</b> ·{' '}
+            Quota trovata <b className="text-slate-800">{num(found.quota)}</b>
+            {buttons ? null : <> ·{' '}</>}
           </>
         ) : null}
+        {quotaClosed ? null : (
         <button
           type="button"
           className={
-            cta && !found
-              ? 'mt-1 w-full rounded-lg bg-cta px-3 py-2 text-sm font-medium text-cta-ink sm:w-auto'
-              : 'font-medium text-blue-700 underline-offset-2 hover:underline'
+            buttons
+              ? found
+                ? PILL
+                : `${PILL} border-brand text-brand`
+              : cta && !found
+                ? 'mt-1 w-full rounded-lg bg-cta px-3 py-2 text-sm font-medium text-cta-ink sm:w-auto'
+                : 'font-medium text-blue-700 underline-offset-2 hover:underline'
           }
           onClick={() => {
             setValue(found ? String(found.quota).replace('.', ',') : '')
@@ -666,7 +704,8 @@ function FoundQuote({
         >
           {found ? 'modifica' : 'Ho trovato la quota'}
         </button>
-        <MissingMarket playId={playId} initial={pick.bet365_report ?? null} block={cta && !found} />
+        )}
+        <MissingMarket playId={playId} initial={pick.bet365_report ?? null} block={!buttons && cta && !found} buttons={buttons} onChange={onChange} />
       </div>
     )
   }
