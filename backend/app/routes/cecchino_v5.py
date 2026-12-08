@@ -88,6 +88,34 @@ def post_found_quota(
     return JSONResponse(content=jsonable_encoder(out))
 
 
+class MissingMarketIn(BaseModel):
+    play_id: int
+    cancel: bool = False
+
+
+@router.post("/v5/scheda/mercato-assente")
+def post_v5_missing_market(
+    body: MissingMarketIn, principal: Principal = Depends(require_principal), db: Session = Depends(get_db)
+) -> JSONResponse:
+    """«Non c'è su Bet365»: l'utente segnala che il mercato di una giocata mostrata non si puo' giocare (o annulla la
+    segnalazione). Non cambia la giocata: l'elenco si rilegge dalla chat e si aggiorna la lista dei mercati esclusi."""
+    from app.services.cecchino_v5.bet365_markets import ReportError, save_report
+
+    try:
+        out = save_report(db, principal, body.play_id, cancel=body.cancel)
+    except ReportError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+    return JSONResponse(content=jsonable_encoder(out))
+
+
+@router.get("/v5/mercati-assenti")
+def get_v5_missing_markets(db: Session = Depends(readonly_session)) -> JSONResponse:
+    """Segnalazioni «non c'è su Bet365» per campionato e mercato, e i mercati gia' esclusi. Sola lettura."""
+    from app.services.cecchino_v5.bet365_markets import summary
+
+    return JSONResponse(content=jsonable_encoder(summary(db)))
+
+
 @router.get("/v5/analista/dossier")
 def get_analyst_dossier(
     date_: str | None = Query(default=None, alias="date"),

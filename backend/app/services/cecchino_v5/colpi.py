@@ -225,9 +225,12 @@ def fixture_colpi(hist: Any, state: State, f: Any) -> list[Colpo]:
 
 
 # --- lettura: card della partita, elenco del giorno, prova -----------------------------------------------------------------
-def play_dict(p: Any, found: dict[str, Any] | None = None, analyst: dict[str, Any] | None = None) -> dict[str, Any]:
+def play_dict(
+    p: Any, found: dict[str, Any] | None = None, analyst: dict[str, Any] | None = None, report: dict[str, Any] | None = None
+) -> dict[str, Any]:
     legs = p.legs_json if isinstance(p.legs_json, dict) else {}
     return {
+        "bet365_report": report,
         "play_id": int(p.id), "kind": kind_of(p.specialist), "label": p.label, "market_key": p.market_key,
         "probability": p.probability, "p_season": legs.get("p_season"), "thesis": legs.get("thesis"),
         "expected": p.expected, "expected_season": legs.get("expected_season"), "min_quota": legs.get("min_quota") or p.quota,
@@ -240,11 +243,12 @@ def fixture_block(db: Session, plays: list[Any]) -> dict[str, Any] | None:
     mine = [p for p in plays if is_shown(p)]
     if not mine:
         return None
+    from app.services.cecchino_v5.bet365_markets import safe_reports
     from app.services.cecchino_v5.scheda import analyst_verdicts, found_quotes
 
     ids = [int(p.id) for p in mine]
-    found, analyst = found_quotes(db, ids), analyst_verdicts(db, ids)
-    rows = [play_dict(p, found.get(int(p.id)), analyst.get(int(p.id))) for p in mine]
+    found, analyst, reports = found_quotes(db, ids), analyst_verdicts(db, ids), safe_reports(db, ids)
+    rows = [play_dict(p, found.get(int(p.id)), analyst.get(int(p.id)), reports.get(int(p.id))) for p in mine]
     return {"colpi": [r for r in rows if r["kind"] == KIND_COLPO], "gambe": [r for r in rows if r["kind"] == KIND_GAMBA], "trial": trial(db)}
 
 

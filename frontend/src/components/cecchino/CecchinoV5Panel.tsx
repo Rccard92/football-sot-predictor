@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import {
   fetchV5Fixture,
   fetchV5TodayFixture,
+  reportV5MissingMarket,
   saveV5FoundQuote,
+  type V5MissingReport,
   type V5Candidate,
   type V5Combo,
   type V5Dynamic,
@@ -570,7 +572,51 @@ function trackText(t: V5SchedaTrack): string | null {
 }
 
 /** Quota trovata davvero sul proprio bookmaker: solo per i consigli sigillati e prima del calcio d'inizio. */
-function FoundQuote({ pick, cta = false }: { pick: Pick<V5SchedaPick, 'play_id' | 'result' | 'found' | 'min_quota'>; cta?: boolean }) {
+/** «Non c'è su Bet365» (08/12/2026): quando vai a giocare e quel mercato non c'è, lo segnali qui. Non cambia la
+ *  giocata: l'elenco delle segnalazioni serve a togliere quel mercato da quel campionato. Si può annullare. */
+function MissingMarket({ playId, initial, block }: { playId: number; initial: V5MissingReport | null; block: boolean }) {
+  const [report, setReport] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function send(cancel: boolean) {
+    setBusy(true)
+    setError(null)
+    try {
+      const out = await reportV5MissingMarket(playId, cancel)
+      setReport(out.report)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Segnalazione non salvata.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <span className={block ? 'mt-1.5 block' : ''} data-testid="v5-missing-market">
+      {block ? null : ' · '}
+      {report ? (
+        <>
+          <span className="font-medium text-warn">Segnalata: non c'è su Bet365</span>{' '}
+          <button type="button" disabled={busy} className="text-slate-500 underline underline-offset-2 hover:text-slate-700" onClick={() => send(true)}>
+            annulla
+          </button>
+        </>
+      ) : (
+        <button type="button" disabled={busy} className="font-medium text-slate-600 underline-offset-2 hover:underline" onClick={() => send(false)}>
+          Non c'è su Bet365
+        </button>
+      )}
+      {error ? <span className="ml-1 text-loss">{error}</span> : null}
+    </span>
+  )
+}
+
+function FoundQuote({
+  pick,
+  cta = false,
+}: {
+  pick: Pick<V5SchedaPick, 'play_id' | 'result' | 'found' | 'min_quota' | 'bet365_report'>
+  cta?: boolean
+}) {
   const [found, setFound] = useState(pick.found)
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState('')
@@ -620,6 +666,7 @@ function FoundQuote({ pick, cta = false }: { pick: Pick<V5SchedaPick, 'play_id' 
         >
           {found ? 'modifica' : 'Ho trovato la quota'}
         </button>
+        <MissingMarket playId={playId} initial={pick.bet365_report ?? null} block={cta && !found} />
       </div>
     )
   }

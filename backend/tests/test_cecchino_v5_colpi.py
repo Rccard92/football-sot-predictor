@@ -15,7 +15,13 @@ from sqlalchemy.pool import StaticPool
 from app.models import Base
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
 from app.models.cecchino_v4 import V4_TABLES, CecchinoV4Fixture
-from app.models.cecchino_v5 import CecchinoV5AnalystReport, CecchinoV5AnalystVerdict, CecchinoV5FoundQuote, CecchinoV5Play
+from app.models.cecchino_v5 import (
+    CecchinoV5AnalystReport,
+    CecchinoV5AnalystVerdict,
+    CecchinoV5FoundQuote,
+    CecchinoV5MarketReport,
+    CecchinoV5Play,
+)
 from app.services.cecchino_v5 import analyst as a
 from app.services.cecchino_v5 import colpi as c
 from app.services.cecchino_v5 import scheda as s
@@ -126,7 +132,7 @@ def test_trial_waits_for_150_and_judges_like_the_rules():
 def db():
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     tables = list(V4_TABLES) + [CecchinoV5Play.__table__, CecchinoV5FoundQuote.__table__, CecchinoV5AnalystReport.__table__,
-                                CecchinoV5AnalystVerdict.__table__, CecchinoTodayFixture.__table__]
+                                CecchinoV5AnalystVerdict.__table__, CecchinoTodayFixture.__table__, CecchinoV5MarketReport.__table__]
     Base.metadata.create_all(engine, tables=tables)
     session = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)()
     try:

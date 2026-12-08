@@ -89,6 +89,7 @@ def fixture_row(f: Any, plays: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def day_board(db: Session, day: date) -> dict[str, Any]:
+    from app.services.cecchino_v5.bet365_markets import safe_reports
     from app.services.cecchino_v5.scheda import analyst_verdicts, found_quotes
 
     fixtures = list(db.execute(
@@ -101,9 +102,12 @@ def day_board(db: Session, day: date) -> dict[str, Any]:
     ).scalars()) if ids else []
     play_ids = [int(p.id) for p in plays]
     found, analyst = found_quotes(db, play_ids), analyst_verdicts(db, play_ids)
+    reports = safe_reports(db, play_ids)
     by_fixture: dict[int, list[dict[str, Any]]] = {}
     for p in plays:
-        by_fixture.setdefault(int(p.fixture_id), []).append(play_row(p, found.get(int(p.id)), analyst.get(int(p.id))))
+        row = play_row(p, found.get(int(p.id)), analyst.get(int(p.id)))
+        row["bet365_report"] = reports.get(int(p.id))
+        by_fixture.setdefault(int(p.fixture_id), []).append(row)
     rows = [fixture_row(f, by_fixture.get(int(f.id), [])) for f in fixtures]
 
     def kind_summary(kind: str) -> dict[str, int]:

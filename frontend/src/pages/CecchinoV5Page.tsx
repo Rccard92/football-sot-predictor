@@ -246,6 +246,7 @@ function FixtureCard({ f, top, open, onToggle }: { f: V5BoardFixture; top: V5Boa
             ))}
             {top ? <ResultChip result={top.result} /> : null}
             {top?.analyst ? <span className={`${CHIP} bg-wait-bg text-wait`}>analista: {top.analyst.verdict}</span> : null}
+            {top?.bet365_report ? <span className={`${CHIP} bg-warn-bg text-warn`}>segnalata: non c'è su Bet365</span> : null}
             <span className="text-[12px] text-slate-500">{open ? 'Chiudi' : 'Apri la scheda'}</span>
           </div>
           {quota ? (
