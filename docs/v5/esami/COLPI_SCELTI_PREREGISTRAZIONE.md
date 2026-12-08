@@ -34,6 +34,16 @@ Stessa regola su linee più probabili: probabilità del modello fra 68% e 78% e 
 con la tesi più grande. Si segna a parte. Due o più gambe sulla stessa partita si possono sommare: non è un obbligo e
 la probabilità della combo non è il prodotto delle singole (i tiri in porta di casa, ospite e totale sono legati).
 
+## Mostrati e osservati
+
+La regola qui sopra (8 punti per i colpi, 5 per le gambe) decide cosa si **sigilla**. Si **mostrano** solo le distanze
+forti: almeno **12 punti** per i colpi e almeno **8** per le gambe. Gli altri restano «osservati»: sigillati e misurati,
+ma non si vedono nella card, non espongono la partita all'analista AI e non si giudicano.
+
+Il giudizio della prova riguarda i mostrati. Sugli osservati si riportano gli stessi numeri, per vedere se la soglia è
+messa bene: se col tempo gli osservati vincono quanto i mostrati, la soglia si potrà abbassare (con una riga nel
+registro), non il contrario per fare numero.
+
 ## Il motivo scritto
 
 Ogni colpo porta, sigillati insieme alla giocata: quanto si aspetta il modello, quanto dicono le medie di stagione e da
@@ -79,4 +89,9 @@ Il modello, la scheda per mercato, la sua prova, il Diario analisi e le Progress
 
 ## Registro delle modifiche
 
-Nessuna.
+- 08/12/2026, prima del primo colpo sigillato e senza aver visto nessun esito: aggiunta la distinzione fra mostrati
+  (12 punti i colpi, 8 le gambe) e osservati. Motivo: l'anteprima del calcolo sulle 13 partite del giorno dava 9 colpi
+  con la soglia di 8 punti, cioè un colpo in quasi ogni partita. Nell'esame dalla rosa la stessa soglia ne dava circa
+  uno ogni tre partite perché quella stima era per metà ancorata alle medie di stagione; il modello dal vivo non lo è,
+  quindi si allontana più spesso. «Pochi» era la richiesta: si mostrano solo le distanze forti (1 colpo e 4 gambe sulle
+  stesse 13 partite). Non è un numero da raggiungere: nei giorni senza distanze forti non si mostra niente.

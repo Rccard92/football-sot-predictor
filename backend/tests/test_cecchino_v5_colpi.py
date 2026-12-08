@@ -167,20 +167,24 @@ def test_place_colpi_seals_once_and_never_forces_a_pick(monkeypatch):
     f1 = SimpleNamespace(id=1, match_date=DAY, league_code="I2", home_team="Monza", away_team="Como", home_team_history="a", away_team_history="b")
     f2 = SimpleNamespace(id=2, match_date=DAY, league_code="I2", home_team="Bari", away_team="Pisa", home_team_history="c", away_team_history="d")
     f3 = SimpleNamespace(id=3, match_date=DAY, league_code="I2", home_team="X", away_team="Y", home_team_history=None, away_team_history="d")
-    pick = c.Colpo(c.KIND_COLPO, "away", 6.5, "under", 0.59, 0.47, 6.12, 6.95, ["motivo"])
-    leg = c.Colpo(c.KIND_GAMBA, "away", 7.5, "under", 0.74, 0.66, 6.12, 6.95, ["motivo"])
+    pick = c.Colpo(c.KIND_COLPO, "away", 6.5, "under", 0.59, 0.45, 6.12, 6.95, ["motivo"])
+    leg = c.Colpo(c.KIND_GAMBA, "away", 7.5, "under", 0.74, 0.64, 6.12, 6.95, ["motivo"])
+    weak = c.Colpo(c.KIND_COLPO, "home", 3.5, "over", 0.60, 0.51, 4.1, 3.7, ["motivo"])  # 9 punti: solo osservato
+    assert pick.shown and leg.shown and not weak.shown
     monkeypatch.setattr(c, "season_state", lambda db, before: State())
-    monkeypatch.setattr(c, "fixture_colpi", lambda hist, st, f: [pick, leg] if f.id == 1 else [])
+    monkeypatch.setattr(c, "fixture_colpi", lambda hist, st, f: [pick, leg] if f.id == 1 else [weak] if f.id == 2 else [])
     report = SimpleNamespace(created={}, errors=[])
     taken: set = set()
     pipeline._place_colpi(fake_db, [f1, f2, f3], None, taken, report, NOW)
     assert [(p.specialist, p.status, p.market_key, p.bookmaker_id) for p in added] == [
         ("colpo_porta_osp", "colpo_prova", "STAT:sot:away:under:6.5", -1), ("gamba_porta_osp", "gamba_prova", "STAT:sot:away:under:7.5", -1),
+        ("colpo_porta_casa", "colpo_oss", "STAT:sot:home:over:3.5", -1),  # sotto la soglia: sigillato per misurare, non mostrato
     ]
+    assert added[0].legs_json["shown"] is True and added[2].legs_json["shown"] is False
     assert added[0].quota == round(1.05 / 0.59, 2) and added[0].legs_json["reasons"] == ["motivo"] and added[0].fixture_id == 1
-    assert report.created == {"colpo_porta_osp": 1, "gamba_porta_osp": 1}  # la partita 2 non ha colpi: niente di sigillato
+    assert report.created == {"colpo_porta_osp": 1, "gamba_porta_osp": 1, "colpo_porta_casa": 1}  # la partita 3 non ha niente
     pipeline._place_colpi(fake_db, [f1, f2, f3], None, taken, report, NOW)
-    assert len(added) == 2  # gia' sigillati: non si ripetono
+    assert len(added) == 3  # gia' sigillati: non si ripetono
 
 
 def test_colpi_stay_out_of_the_scheda_trial_but_have_their_own(db):
@@ -188,11 +192,13 @@ def test_colpi_stay_out_of_the_scheda_trial_but_have_their_own(db):
     add_play(db, 11, 1, "colpo_porta_osp", "colpo_prova", "STAT:sot:away:under:6.5", 0.59, "vinta", COLPO_LEGS)
     add_play(db, 12, 1, "gamba_porta_osp", "gamba_prova", "STAT:sot:away:under:7.5", 0.74, "vinta", {**COLPO_LEGS, "kind": "gamba", "p_season": 0.66})
     add_play(db, 13, 1, "prob_tiri_porta_osp", "osservazione", "STAT:sot:away:under:7.5", 0.72, "vinta", None)
+    add_play(db, 14, 1, "colpo_porta_casa", "colpo_oss", "STAT:sot:home:over:3.5", 0.60, "persa", {**COLPO_LEGS, "p_season": 0.51})
     rows = s.load_rows(db)
     assert {r["specialist"] for r in rows} == {"prob_tiri_porta_osp"}  # colpi e gambe non entrano nella prova della scheda
     t = c.trial(db)
     assert t["colpi"]["n"] == 1 and t["colpi"]["won"] == 1 and t["colpi"]["state"] == c.STATE_TRIAL and t["gambe"]["n"] == 1
     assert t["colpi"]["p_season"] == 0.47 and t["gambe"]["p_model"] == 0.74
+    assert t["tutti"]["colpi"]["n"] == 2 and t["tutti"]["colpi"]["won"] == 1  # con l'osservato sotto soglia
 
 
 def test_day_list_card_block_found_quota_and_analyst(db, monkeypatch):
@@ -203,9 +209,14 @@ def test_day_list_card_block_found_quota_and_analyst(db, monkeypatch):
     add_play(db, 12, 1, "gamba_porta_osp", "gamba_prova", "STAT:sot:away:under:7.5", 0.74, None, {**COLPO_LEGS, "kind": "gamba", "p_season": 0.66})
     add_play(db, 13, 1, "gamba_porta_tot", "gamba_prova", "STAT:sot:total:under:11.5", 0.71, None, {**COLPO_LEGS, "kind": "gamba", "p_season": 0.64})
     add_play(db, 21, 2, "cons_tiri_squadra", "consiglio", "STAT:shots:total:over:22.5", 0.72, None, {"kind": "scheda"})
+    # osservati sotto soglia: non si vedono, non espongono la partita, l'analista non li giudica, niente quota trovata
+    add_play(db, 14, 1, "colpo_porta_casa", "colpo_oss", "STAT:sot:home:over:3.5", 0.60, None, {**COLPO_LEGS, "p_season": 0.51})
+    add_play(db, 22, 2, "colpo_porta_tot", "colpo_oss", "STAT:sot:total:over:8.5", 0.58, None, {**COLPO_LEGS, "p_season": 0.49})
+    with pytest.raises(s.FoundQuoteError):
+        s.save_found_quota(db, SimpleNamespace(user=None), 14, 1.80, now=NOW)
 
     day = c.day_list(db, DAY)
-    assert day["colpi"] == 1 and day["gambe"] == 2 and day["fixtures_with_two_or_more_gambe"] == 1
+    assert day["colpi"] == 1 and day["gambe"] == 2 and day["fixtures_with_two_or_more_gambe"] == 1 and day["osservati_non_mostrati"] == 2
     assert [f["fixture_id"] for f in day["fixtures"]] == [1]  # la partita senza colpi non compare
     colpo = day["fixtures"][0]["colpi"][0]
     assert colpo["play_id"] == 11 and colpo["p_season"] == 0.47 and colpo["reasons"] == COLPO_LEGS["reasons"] and colpo["min_quota"] == 1.78

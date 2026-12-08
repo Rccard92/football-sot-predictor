@@ -419,5 +419,9 @@ GAMBA_PREFIX = "gamba_"
 COLPI_PREFIXES = (COLPO_PREFIX, GAMBA_PREFIX)
 STATUS_COLPO = "colpo_prova"
 STATUS_GAMBA = "gamba_prova"
+# sotto la soglia per essere mostrati: sigillati lo stesso, solo per misurare (non si vedono e l'analista non li giudica)
+STATUS_COLPO_OSS = "colpo_oss"
+STATUS_GAMBA_OSS = "gamba_oss"
+COLPI_SHOWN_STATUSES = (STATUS_COLPO, STATUS_GAMBA)
 SPECIALIST_LABELS.update({f"{COLPO_PREFIX}porta_{s}": "Colpo scelto, tiri in porta (in prova)" for s in ("tot", "casa", "osp")})
 SPECIALIST_LABELS.update({f"{GAMBA_PREFIX}porta_{s}": "Gamba da combo, tiri in porta (in prova)" for s in ("tot", "casa", "osp")})

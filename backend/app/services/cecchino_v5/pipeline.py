@@ -606,7 +606,7 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
 def _place_colpi(db: Session, fixtures, hist: History, taken, report: V5Report, now: datetime) -> None:
     """Colpi scelti e gambe da combo (colpi.py): una volta sola per partita, lato e tipo. Nessun minimo: se nessuna
     linea passa la regola, per quella partita non si sigilla niente."""
-    from app.services.cecchino_v5.colpi import RULES, fixture_colpi, season_state, specialist_key
+    from app.services.cecchino_v5.colpi import OBSERVED_STATUS, RULES, fixture_colpi, season_state, specialist_key
 
     status_of = {kind: status for kind, _prefix, status, _band, _minimum in RULES}
     todo = [f for f in fixtures if f.home_team_history and f.away_team_history]
@@ -624,7 +624,7 @@ def _place_colpi(db: Session, fixtures, hist: History, taken, report: V5Report, 
             if (key, f.id) in taken:
                 continue
             cand = Candidate(f, c.market_key, round(c.expected, 3), c.probability, c.probability, c.min_quota, -1, None)
-            _insert(db, key, status_of[c.kind], cand, now, c.legs())
+            _insert(db, key, status_of[c.kind] if c.shown else OBSERVED_STATUS[c.kind], cand, now, c.legs())
             taken.add((key, f.id))
             report.created[key] = report.created.get(key, 0) + 1
 

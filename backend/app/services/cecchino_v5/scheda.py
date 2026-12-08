@@ -52,6 +52,7 @@ from app.services.cecchino_v5.constants import (
     CONS_SHORT_HISTORY,
     CONS_Z,
     COLPI_PREFIXES,
+    COLPI_SHOWN_STATUSES,
     STATUS_CONS_SHOWN,
     VALID_LINES,
 )
@@ -531,7 +532,8 @@ def save_found_quota(db: Session, principal: Any, play_id: int, quota: float, *,
         raise FoundQuoteError(422, "Quota non valida.")
     play = db.get(CecchinoV5Play, play_id)
     shown_advice = play is not None and play.specialist.startswith(CONS_PREFIX) and play.status == STATUS_CONS_SHOWN
-    if play is None or not (shown_advice or play.specialist.startswith(COLPI_PREFIXES)):
+    shown_colpo = play is not None and play.specialist.startswith(COLPI_PREFIXES) and play.status in COLPI_SHOWN_STATUSES
+    if play is None or not (shown_advice or shown_colpo):
         raise FoundQuoteError(404, "Consiglio della scheda non trovato.")
     f = db.get(CecchinoV4Fixture, play.fixture_id)
     now = now or datetime.now(timezone.utc)
