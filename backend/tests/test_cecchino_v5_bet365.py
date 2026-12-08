@@ -50,6 +50,8 @@ def test_summary_tells_reviewed_reports_from_new_ones(db):  # noqa: F811
     add_play(db, 21, 2, "cons_porta_squadra", "consiglio", "STAT:sot:home:under:5.5", 0.73, None, {"kind": "scheda"})
     add_play(db, 22, 2, "cons_falli_giocatore", "consiglio", "PLAYER:fouls:1:99", 0.73, None, {"kind": "scheda"})
     add_play(db, 23, 2, "cons_angoli", "consiglio", "STAT:corners:total:over:8.5", 0.71, None, {"kind": "scheda"})
+    db.query(CecchinoV5Play).filter(CecchinoV5Play.fixture_id == 2).update({"league_code": "E1"})  # come al sigillo
+    db.commit()
     for play_id in (21, 22, 23):
         b.save_report(db, USER, play_id, now=NOW)
     summary = b.summary(db)
