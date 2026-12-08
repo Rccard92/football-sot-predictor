@@ -34,13 +34,18 @@ export const T = {
   // P1
   kicker: (monthYear: string) => `LA MIA CASSA · ${monthYear.toUpperCase()}`,
   title: (name: string) => `Progressione di ${name}`,
-  method: 'Metodo: percentuale fissa della cassa del mattino · niente recuperi dopo una perdita · stop del mese a -20%',
+  // 07/12/2026 (prompt «stake secondo la quota», punto 6)
+  method: 'Metodo: stake secondo la quota · ridotto nel calo · niente recuperi · stop del mese −20%',
   statusLabels: { attiva: 'Attiva · sulla carta', pausa: 'In pausa', stop: 'Stop del mese', chiusa: 'Chiusa' } as const,
   lastReport: (month: string) => `Report di ${month}`,
   bankNow: 'Cassa adesso',
   bankNowSub: (start: string) => `Inizio mese ${start} · lo stop si calcola da qui`,
   nextStake: (pct: string) => `Prossima puntata (${pct}% del mese)`,
   nextStakeSub: (bank: string) => `Calcolata sulla cassa di stamattina: ${bank}`,
+  // 07/12/2026 (punti 1, 2 e 4): una sola cassa di riferimento, stake riferito a quota 1,40
+  nextStakeAt: (pct: string) => `Prossima puntata (${pct}%, a quota 1,40)`,
+  nextStakeExamples: (items: { quota: string; stake: string }[]) => items.map((i) => `a ${comma(i.quota)}: ${i.stake}`).join(' · '),
+  nextStakeRef: (bank: string, peak: string, calo: string) => `Cassa di riferimento ${bank} · massimo ${peak} · calo attuale ${calo}`,
   monthProfit: 'Utile del mese',
   monthProfitSub: (closed: number, open: number) => `${closed} giocate chiuse · ${open} in corso`,
   stopDistance: 'Distanza dallo stop (-20%)',
@@ -51,12 +56,18 @@ export const T = {
   chartTitle: (month: string) => `Andamento della cassa a ${month}`,
   chartLegend: 'Linea tratteggiata: stop -20%',
   addFromGiocate: 'Aggiungi dalle Giocate',
-  tableCols: ['Data', 'Gara', 'Segno', 'Quota', 'Cassa del mattino', 'Puntata', 'Esito', 'Utile', 'Cassa dopo'],
+  // 07/12/2026 (punto 1): «Cassa del mattino» diventa «Cassa al salvataggio» (i valori già salvati non cambiano)
+  tableCols: ['Data', 'Gara', 'Segno', 'Quota', 'Cassa al salvataggio', 'Puntata', 'Esito', 'Utile', 'Cassa dopo'],
   tableNote:
-    'Le giocate dello stesso giorno usano la stessa cassa del mattino. Una giocata in progressione si toglie solo prima del via, con il motivo scritto.',
+    'Lo stake si calcola al salvataggio sulla cassa di riferimento (le giocate chiuse fino a quel momento) e poi resta fisso: lo cambia solo l’amministratore, con il motivo nel Registro. Una giocata in progressione si toglie solo prima del via, con il motivo scritto.',
+  savedBank: 'Cassa al salvataggio',
+  stakeNote: (reason: string) => `Stake cambiato dall’amministratore: ${reason}`,
+  changeStake: 'Cambia stake',
   rulesTitle: 'Regole della progressione',
   rules: [
-    'Puntata = percentuale scelta × cassa del mattino. Dopo una perdita non si aumenta mai.',
+    'Stake = cassa di riferimento × percentuale × coefficiente quota × coefficiente calo. Il coefficiente quota è la radice di 0,40 ÷ (quota − 1), riferito a 1,40, con tetto 1,25. Dopo una perdita non si aumenta mai.',
+    'Calo dal massimo (cassa più alta a fine giornata): sotto il 5% stake pieno; dal 5% al 10% × 0,75; dal 10% in giù × 0,50.',
+    'Una sola giocata in progressione per partita. Nello stesso giorno (data della gara) gli stake non superano il 12% della cassa di riferimento.',
     'Esposizione massima: le giocate aperte insieme non superano il 10% della cassa.',
     'Stop del mese a -20% dalla cassa di inizio mese: pausa fino al 1° del mese dopo.',
     'La percentuale si cambia solo per il mese successivo.',
@@ -84,7 +95,7 @@ export const T = {
   exposureTitle: 'Esposizione in progressione oggi',
   exposureOf: (max: string) => `su ${max} massimo`,
   // 06/12/2026 (correzioni, punto 7): decimali sempre con la virgola («2,00%», «Under PT 1,5»)
-  exposureSub: (bank: string, pct: string, stake: string) => `Cassa del mattino ${bank} · puntata ${comma(pct)}% = ${stake}`,
+  exposureSub: (bank: string, pct: string, stake: string) => `Cassa di riferimento ${bank} · puntata ${comma(pct)}% a quota 1,40 = ${stake}`,
   started: 'Iniziata: non si aggiunge più',
   put: 'Metti in progressione',
   inProg: (stake: string) => `In progressione · ${stake}`,
@@ -151,6 +162,9 @@ export const T = {
   riskNoEdge: 'Se non c’è vantaggio (stesse giocate ma senza margine sopra il book)',
   riskCols: ['Percentuale', 'Cassa tipica dopo 200', 'Calo tipico', 'Calo 1 volta su 20', 'Stop toccato'],
   riskFoot: (pct: number) => `Simulazione del CF su 4.000 percorsi. In grassetto la percentuale in uso (${pct}%).`,
+  // 07/12/2026 (punto 6): riga sotto la tabella dei rischi, testo del prompt
+  riskQuotaNote:
+    'Stake secondo la quota con riduzione nel calo, simulazione del CF sulle giocate vere (rendimento di oggi −6%): cassa tipica dopo 200 giocate 840 € contro 765 € a stake fisso, caso peggiore 1 su 20 716 € contro 568 €.',
   downloadExcel: 'Scarica Excel',
   downloadPdf: 'Scarica PDF',
   approveClose: 'Approva chiusura (amministratore)',
@@ -163,10 +177,13 @@ export const T = {
   notActive: 'Non attivata',
   openBtn: 'Apri',
   inGiocate: (n: number, w: number) => `${n} (${w}) nelle Giocate`,
-  adminRulesList: (r: { initial: string; cap: string; minPlays: number; exp: string; stop: string; a: string; re: string; an: string }) => [
+  // 07/12/2026 (punto 6): tolto «(sotto 100 giocate resta l'1%)», sbagliato: il 2% è permesso (decisione del 6/12)
+  adminRulesList: (r: { initial: string; cap: string; minPlays: number; exp: string; day: string; stop: string; a: string; re: string; an: string }) => [
     `Cassa iniziale di ogni analista (esempio: ${r.initial}).`,
-    `Percentuale massima permessa: ${r.cap}% finché il CLV non è positivo su almeno ${r.minPlays} giocate (sotto ${r.minPlays} giocate resta l’1%).`,
+    `Percentuale massima permessa: ${r.cap}% finché il CLV non è positivo su almeno ${r.minPlays} giocate.`,
+    'Stake secondo la quota (riferito a 1,40, tetto 1,25) e ridotto nel calo: × 0,75 dal 5%, × 0,50 dal 10%. Calcolato al salvataggio e bloccato: lo cambia solo l’amministratore, con il motivo.',
     `Tetto di esposizione: ${r.exp}% della cassa nelle giocate aperte insieme.`,
+    `Tetto del giorno: ${r.day}% della cassa di riferimento. Una sola giocata in progressione per partita.`,
     `Stop del mese: −${r.stop}%. Pausa automatica, riapre il 1° del mese.`,
     `Ripartizione: ${r.a}% amministratori, ${r.re}% cassa, ${r.an}% analista, solo sull’utile oltre il massimo.`,
   ],
@@ -178,7 +195,8 @@ export const T = {
   analystComp: 'Compensi agli analisti',
   openExposure: 'Esposizione aperta adesso',
   openExposureSub: (pct: string) => `${pct}% della cassa · tetto 10%`,
-  analystCols: ['Analista', 'Stato', '%', 'Cassa', 'Mese', 'Calo max', 'Giocate (vinte)', 'CLV', 'Azioni'],
+  // 08/12/2026 (risposta 3 di Giovanni): «Calo max» resta com'è, si aggiunge «Calo attuale»
+  analystCols: ['Analista', 'Stato', '%', 'Cassa', 'Mese', 'Calo max', 'Calo attuale', 'Giocate (vinte)', 'CLV', 'Azioni'],
   pause: 'Metti in pausa',
   resume: 'Riattiva',
   activateWith: (bank: string) => `Attiva con ${bank}`,

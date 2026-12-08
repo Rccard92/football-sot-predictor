@@ -13,7 +13,7 @@ import {
   type EntryProgression,
   type ProgSummary,
 } from '../../lib/progressionApi'
-import { T } from './progressionTexts'
+import { T, comma } from './progressionTexts'
 import { Bar, btnGhost, btnOutline, btnDanger, btnPrimary, Card, Sheet } from './ui'
 
 function errText(e: unknown): string {
@@ -39,7 +39,7 @@ export function GiocateProgressionHeader({ prog }: { prog: ProgSummary | null })
             <div className="mt-2">
               <Bar value={Number(prog.exposure_cap) ? Number(prog.exposure) / Number(prog.exposure_cap) : 0} label={T.exposureTitle} />
             </div>
-            <p className="mt-1.5 text-[13px] text-muted">{T.exposureSub(eur(prog.bank_morning), prog.pct, eur(prog.next_stake))}</p>
+            <p className="mt-1.5 text-[13px] text-muted">{T.exposureSub(eur(prog.reference_bank ?? prog.bank_morning), prog.pct, eur(prog.next_stake))}</p>
           </Card>
         ) : null}
       </div>
@@ -128,6 +128,7 @@ export function ConfirmAddSheet({ target, onClose, onDone }: { target: Target; o
             <div className="rounded-2xl bg-surface-2 p-3">
               <p className="text-[13px] text-muted">{T.stakeLabel(chk.pct)}</p>
               <p className="text-[20px] font-semibold tabular-nums text-brand">{eur(chk.stake)}</p>
+              {chk.stake_formula ? <p className="mt-0.5 text-[12px] leading-snug text-muted">{chk.stake_formula}</p> : null}
             </div>
             <div className="rounded-2xl bg-surface-2 p-3">
               <p className="text-[13px] text-muted">{T.winLabel}</p>
@@ -152,6 +153,11 @@ export function ConfirmAddSheet({ target, onClose, onDone }: { target: Target; o
           <p className="mt-3 text-[13px] text-muted">
             {T.exposureAfter}: {eur(chk.exposure_before)} + {eur(chk.stake)} = <b className="text-ink">{eur(chk.exposure_after)}</b> su {eur(chk.exposure_cap)}
           </p>
+          {chk.reference_bank ? (
+            <p className="mt-1 text-[13px] text-muted">
+              Cassa di riferimento {eur(chk.reference_bank)} · massimo {eur(chk.calo_peak)} · calo attuale {comma(chk.calo_pct)}%
+            </p>
+          ) : null}
           <p className="mt-2 text-[13px] text-muted">{T.confirmNote}</p>
         </>
       ) : !error ? (

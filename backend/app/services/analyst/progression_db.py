@@ -262,6 +262,28 @@ class State:
     exposure: Decimal
     cap: Decimal
     stop: Decimal
+    # stake secondo la quota (07/12/2026): una sola cassa di riferimento, massimo per il calo, calo attuale
+    reference_bank: Decimal = Decimal(0)
+    peak: Decimal = Decimal(0)
+    calo: Decimal = Decimal(0)
+    coef_calo: Decimal = Decimal(1)
+
+
+def _peak_start(db: Session, prog: AnalystProgression) -> Decimal:
+    """Massimo per il calo portato dai mesi chiusi (risposta 1 di Giovanni, 08/12/2026): cassa piu' alta a fine giornata
+    da quando la progressione e' attiva; dopo un mese con utile diviso riparte dalla cassa del mese dopo (il prelievo
+    non e' un calo). Non tocca hwm, che resta la soglia dei compensi."""
+    peak = calc.D(prog.initial_bank)
+    closes = db.execute(
+        select(AnalystProgressionMonth)
+        .where(AnalystProgressionMonth.progression_id == prog.id, AnalystProgressionMonth.month < prog.month)
+        .order_by(AnalystProgressionMonth.month)
+    ).scalars()
+    for m in closes:
+        peak = calc.calo_peak(peak, m.start_bank, _calc_rows(_rows(db, prog, m.month)))
+        if calc.D(m.distributable) > 0:
+            peak = calc.D(m.next_bank)
+    return peak
 
 
 def state(db: Session, prog: AnalystProgression, now: datetime, rules: dict[str, Any]) -> State:
@@ -269,14 +291,24 @@ def state(db: Session, prog: AnalystProgression, now: datetime, rules: dict[str,
     crow = _calc_rows(rows)
     today = calc.rome_day(now)
     morning = calc.bank_morning(prog.month_start_bank, crow, today)
+    bank = calc.bank_now(prog.month_start_bank, crow)
+    # cassa di riferimento (07/12/2026, punto 1) = cassa dopo le giocate CHIUSE adesso, al centesimo: la usano la carta,
+    # il salvataggio, il tetto di esposizione e il tetto del giorno
+    ref = calc.q2(bank)
+    peak = calc.calo_peak(_peak_start(db, prog), prog.month_start_bank, crow)
+    calo = calc.calo_pct(peak, ref)
     return State(
         rows=rows,
         calc_rows=crow,
-        bank_now=calc.bank_now(prog.month_start_bank, crow),
+        bank_now=bank,
         bank_morning=morning,
         exposure=calc.open_exposure(crow),
-        cap=calc.exposure_cap(morning, rules["exposure_cap_pct"]),
+        cap=calc.exposure_cap(ref, rules["exposure_cap_pct"]),
         stop=calc.stop_level(prog.month_start_bank, rules["stop_pct"]),
+        reference_bank=ref,
+        peak=peak,
+        calo=calo,
+        coef_calo=calc.coef_calo(calo),
     )
 
 
@@ -309,6 +341,15 @@ def _row_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decim
         "live_badge": badge_text(e),
         "live_annulled": annulled_text(e),  # CF 06/12/2026: resta in progressione, segnata con il motivo
         "late_note": late_text(e),  # registrata a posteriori da un amministratore (06/12/2026)
+        # stake secondo la quota (07/12/2026): campi aggiunti; None sulle righe salvate prima (stake fisso)
+        "reference_bank": _money(pe.bank_morning),
+        "stake_coef_quota": None if pe.coef_quota is None else f"{calc.D(pe.coef_quota):.6f}",
+        "stake_coef_calo": None if pe.coef_calo is None else f"{calc.D(pe.coef_calo):.2f}",
+        "calo_pct": None if pe.calo_pct is None else f"{calc.D(pe.calo_pct):.2f}",
+        "stake_formula": (
+            None if pe.coef_quota is None or pe.coef_calo is None else calc.stake_formula(pe.pct, pe.coef_quota, pe.coef_calo)
+        ),
+        "stake_note": pe.stake_note,
     }
 
 
@@ -335,7 +376,7 @@ def summary(db: Session, prog: AnalystProgression, now: datetime, rules: dict[st
         "month_profit": _money(st.bank_now - calc.D(prog.month_start_bank)),
         "month_profit_pct": f"{((st.bank_now / calc.D(prog.month_start_bank) - 1) * 100):.1f}" if calc.D(prog.month_start_bank) else None,
         "bank_morning": _money(st.bank_morning),
-        "next_stake": _money(calc.stake_for(prog.pct, st.bank_morning)),
+        "next_stake": _money(calc.quota_stake(st.reference_bank, prog.pct, calc.STAKE_REF_QUOTA, st.coef_calo)),
         "exposure": _money(st.exposure),
         "exposure_cap": _money(st.cap),
         "stop_level": _money(st.stop),
@@ -345,6 +386,26 @@ def summary(db: Session, prog: AnalystProgression, now: datetime, rules: dict[st
         "plays_open": len(st.calc_rows) - closed_n,
         "plays_won": sum(1 for pe, _ in st.rows if pe.outcome == "won"),
         "max_drawdown_pct": f"{calc.max_drawdown_pct(prog.month_start_bank, [b for _, b in calc.day_end_banks(prog.month_start_bank, st.calc_rows)]):.1f}",
+        # stake secondo la quota (prompt del 07/12/2026, risposte dell'08/12): campi aggiunti, nessuno tolto.
+        # next_stake qui sopra e' lo stake a quota 1,40 con il coefficiente calo di adesso.
+        **_stake_card(prog, st, rules),
+    }
+
+
+def _stake_card(prog: AnalystProgression, st: State, rules: dict[str, Any]) -> dict[str, Any]:
+    def at(q: str) -> str | None:
+        return _money(calc.quota_stake(st.reference_bank, prog.pct, q, st.coef_calo))
+
+    return {
+        "reference_bank": _money(st.reference_bank),
+        "calo_peak": _money(st.peak),
+        "calo_pct": f"{st.calo:.2f}",
+        "stake_coef_calo": f"{st.coef_calo:.2f}",
+        "next_stake_quota": f"{calc.STAKE_REF_QUOTA:.2f}",
+        "next_stake_formula": f"{calc.fmt_pct(prog.pct)}% × coeff. a quota 1,40 × calo {calc.fmt_coef_calo(st.coef_calo)} = {calc.fmt_eur(at('1.40'))} €",
+        "next_stake_examples": [{"quota": q, "stake": at(q)} for q in ("1.30", "2.00")],
+        "day_cap_pct": f"{calc.D(rules['day_cap_pct']):g}",
+        "day_cap": _money(calc.day_cap(st.reference_bank, rules["day_cap_pct"])),
     }
 
 
@@ -505,15 +566,39 @@ def _started(e: AnalystEntry, now: datetime) -> bool:
     return e.match_date < calc.rome_day(now)
 
 
+def _match_key(e: AnalystEntry) -> tuple:
+    """La partita di una giocata: id del fornitore, poi id di Today, poi squadre e data."""
+    if e.provider_fixture_id is not None:
+        return ("p", int(e.provider_fixture_id))
+    if e.today_fixture_id is not None:
+        return ("t", int(e.today_fixture_id))
+    return ("n", (e.home_team or "").strip().lower(), (e.away_team or "").strip().lower(), e.match_date)
+
+
+def _counts_for_day(pe: AnalystProgressionEntry, e: AnalystEntry) -> bool:
+    """Per il tetto del giorno contano le giocate in progressione non nulle (risposta 6 di Giovanni, 08/12/2026:
+    se la gara diventa nulla lo stake si libera subito)."""
+    return pe.outcome != "void" and e.outcome != "void"
+
+
 def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: datetime) -> dict[str, Any]:
-    """I 5 controlli del riquadro di conferma (P2b-5), rifatti dal server anche alla conferma."""
+    """I controlli del riquadro di conferma (P2b-5), rifatti dal server anche alla conferma. Dal 07/12/2026 lo stake
+    segue la quota e il calo, e si aggiungono (in coda, gli altri restano al loro posto) una giocata per partita e il
+    tetto del giorno."""
     rules = load_rules(db)
     st = state(db, prog, now, rules)
     day = calc.rome_day(_aware(e.kickoff), e.match_date)
-    morning = st.bank_morning if day == calc.rome_day(now) else calc.bank_morning(prog.month_start_bank, st.calc_rows, day)
-    stake = calc.stake_for(prog.pct, morning)
-    exposure_after = st.exposure + calc.q2(stake)
-    cap = calc.exposure_cap(morning, rules["exposure_cap_pct"])
+    ref = st.reference_bank
+    coef_q = calc.coef_quota(e.quota)
+    stake = calc.quota_stake(ref, prog.pct, e.quota, st.coef_calo)
+    exposure_after = st.exposure + stake
+    cap = st.cap
+    others = [(pe, x) for pe, x in st.rows if x.id != e.id]
+    same_match = any(_match_key(x) == _match_key(e) for _, x in others)
+    day_total = calc.q2(sum((calc.q2(pe.stake) for pe, x in others if pe.day == day and _counts_for_day(pe, x)), Decimal(0)))
+    day_after = day_total + stake
+    dcap = calc.day_cap(ref, rules["day_cap_pct"])
+    day_pct = f"{calc.D(rules['day_cap_pct']):g}"
     exc = is_exception(db, e)
     reason = (e.exception_reason or "").strip()
     res = reserve_in(e.home_team, e.away_team)
@@ -551,13 +636,25 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
             "key": "exposure",
             "label": f"Esposizione dopo: {calc.fmt_eur(exposure_after)} € (massimo {calc.fmt_eur(cap)} €)",
             "ok": exposure_after <= cap,
-            "reason": None if exposure_after <= cap else f"Supera il tetto del {calc.D(rules['exposure_cap_pct']):g}% della cassa del mattino",
+            "reason": None if exposure_after <= cap else f"Supera il tetto del {calc.D(rules['exposure_cap_pct']):g}% della cassa di riferimento",
         },
         {
             "key": "stop",
             "label": f"Stop del mese lontano (cassa {pct_up:+.1f}%)".replace(".", ","),
             "ok": prog.status == PROG_ACTIVE and st.bank_now > st.stop,
             "reason": None if prog.status == PROG_ACTIVE and st.bank_now > st.stop else "Stop del mese raggiunto: nessuna nuova giocata fino al 1° del mese",
+        },
+        {
+            "key": "one_per_match",
+            "label": "Prima giocata in progressione su questa partita",
+            "ok": not same_match,
+            "reason": "già una giocata su questa partita" if same_match else None,
+        },
+        {
+            "key": "day_cap",
+            "label": f"Stake del giorno dopo: {calc.fmt_eur(day_after)} € (massimo {calc.fmt_eur(dcap)} €, {day_pct}%)",
+            "ok": day_after <= dcap,
+            "reason": None if day_after <= dcap else f"tetto del giorno {day_pct}%",
         },
     ]
     return {
@@ -568,8 +665,18 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
         "quota": f"{calc.D(e.quota):.2f}",
         "kickoff": _aware(e.kickoff).isoformat() if e.kickoff else None,
         "pct": f"{calc.D(prog.pct):g}",
-        "bank_morning": _money(morning),
+        "bank_morning": _money(ref),  # dal 07/12/2026 e' la cassa di riferimento (colonna «Cassa al salvataggio»)
         "stake": _money(stake),
+        "reference_bank": _money(ref),
+        "stake_coef_quota": f"{coef_q:.6f}",
+        "stake_coef_calo": f"{st.coef_calo:.2f}",
+        "calo_pct": f"{st.calo:.2f}",
+        "calo_peak": _money(st.peak),
+        "stake_formula": calc.stake_formula(prog.pct, coef_q, st.coef_calo),
+        "day": day.isoformat(),
+        "day_stake_total": _money(day_total),
+        "day_stake_after": _money(day_after),
+        "day_cap": _money(dcap),
         "potential_win": _money(calc.potential_win(stake, e.quota)),
         "exposure_before": _money(st.exposure),
         "exposure_after": _money(exposure_after),
@@ -579,8 +686,12 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
         "is_exception": exc,
         "exception_reason": reason or None,
         "_day": day,
-        "_morning": morning,
+        "_morning": ref,
         "_stake": stake,
+        "_coef_quota": coef_q,
+        "_coef_calo": st.coef_calo,
+        "_calo": st.calo,
+        "_peak": calc.q2(st.peak),
     }
 
 
@@ -638,12 +749,18 @@ def add_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, user_id: i
         exception_reason=chk["exception_reason"],
         added_at=now,
         added_by=user_id,
+        coef_quota=calc.q6(chk["_coef_quota"]),
+        coef_calo=chk["_coef_calo"],
+        calo_pct=chk["_calo"],
+        calo_peak=chk["_peak"],
     )
     db.add(pe)
     who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
+    # Registro (07/12/2026, punto 6): «… a 1,36 (20,26 €: 2% × coeff. quota 1,054 × calo 1)»
     log(
         db, prog.id, user_id, "aggiunta",
-        f"{who} mette in progressione {e.home_team} – {e.away_team}, {e.market_label} a {calc.fmt_quota(e.quota)} ({calc.fmt_eur(pe.stake)} €)."
+        f"{who} mette in progressione {e.home_team} – {e.away_team}, {e.market_label} a {calc.fmt_quota(e.quota)} "
+        f"({calc.fmt_eur(pe.stake)} €: {chk['stake_formula']})."
         + (f" Eccezione: {pe.exception_reason}" if pe.is_exception else ""),
         now,
     )
@@ -671,6 +788,69 @@ def remove_entry(db: Session, prog: AnalystProgression, entry_id: int, reason: s
     game = f"{e.home_team} – {e.away_team}, {e.market_label}" if e else f"giocata {entry_id}"
     who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
     log(db, prog.id, user_id, "tolta", f"{who} toglie dalla progressione {game}. Motivo: {reason}", now)
+    db.commit()
+
+
+def stake_preview(db: Session, prog: AnalystProgression, quota: Any, now: datetime) -> dict[str, Any]:
+    """Stake che la progressione darebbe adesso a questa quota (modulo «Aggiungi al diario»): stesso calcolo del
+    salvataggio, cosi' la puntata scritta nel Diario e' quella della progressione."""
+    try:
+        q = calc.D(quota)
+    except Exception:  # noqa: BLE001
+        raise ProgressionError(400, "Quota non valida") from None
+    if not q > 1:
+        raise ProgressionError(400, "Quota non valida")
+    rules = load_rules(db)
+    st = state(db, prog, now, rules)
+    coef_q = calc.coef_quota(q)
+    stake = calc.quota_stake(st.reference_bank, prog.pct, q, st.coef_calo)
+    return {
+        "quota": f"{q:.2f}",
+        "stake": _money(stake),
+        "reference_bank": _money(st.reference_bank),
+        "stake_coef_quota": f"{coef_q:.6f}",
+        "stake_coef_calo": f"{st.coef_calo:.2f}",
+        "calo_pct": f"{st.calo:.2f}",
+        "stake_formula": calc.stake_formula(prog.pct, coef_q, st.coef_calo),
+        "exposure": _money(st.exposure),
+        "exposure_cap": _money(st.cap),
+    }
+
+
+def set_stake(db: Session, prog: AnalystProgression, entry_id: int, stake: Any, reason: str, user_id: int | None, now: datetime | None = None) -> None:
+    """Lo stake e' calcolato e bloccato (07/12/2026, punto 3): lo cambia solo l'amministratore, con il motivo nel
+    Registro, e solo finche' la giocata non e' chiusa."""
+    now = now or _now()
+    reason = " ".join((reason or "").split())
+    if len(reason) < REMOVE_MIN:
+        raise ProgressionError(400, f"Il motivo deve avere almeno {REMOVE_MIN} caratteri")
+    try:
+        new = calc.q2(stake)
+    except Exception:  # noqa: BLE001
+        raise ProgressionError(400, "Stake non valido") from None
+    if new <= 0:
+        raise ProgressionError(400, "Stake non valido")
+    pe = db.execute(
+        select(AnalystProgressionEntry).where(AnalystProgressionEntry.progression_id == prog.id, AnalystProgressionEntry.active_key == entry_id)
+    ).scalar_one_or_none()
+    if pe is None:
+        raise ProgressionError(404, "La giocata non è in questa progressione")
+    if pe.profit is not None:
+        raise ProgressionError(409, "Giocata già chiusa: lo stake non si cambia più")
+    old = calc.q2(pe.stake)
+    if new == old:
+        raise ProgressionError(409, "Lo stake è già questo")
+    pe.stake = new
+    pe.stake_note = reason
+    e = db.get(AnalystEntry, entry_id)
+    if e is not None and e.stake is not None and calc.q2(e.stake) == old:
+        e.stake = float(new)  # la puntata del Diario era quella della progressione: resta uguale
+    game = f"{e.home_team} – {e.away_team}, {e.market_label}" if e else f"giocata {entry_id}"
+    log(
+        db, prog.id, user_id, "stake",
+        f"Stake di {game} cambiato dall'amministratore: {calc.fmt_eur(old)} € → {calc.fmt_eur(new)} €. Motivo: {reason}",
+        now,
+    )
     db.commit()
 
 

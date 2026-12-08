@@ -36,7 +36,13 @@ DEFAULT_RULES: dict[str, Any] = {
     "analyst_pct": "50",
     "clv_cap_pct": "2",  # percentuale massima finche' il CLV non e' provato
     "clv_min_plays": 100,  # giocate con CLV necessarie per superare il tetto
+    "day_cap_pct": "12",  # tetto del giorno: stake di un giorno (data della gara) / cassa di riferimento (07/12/2026)
 }
+
+# Stake secondo la quota (prompt di Giovanni del 07/12/2026, punti 3 e 4): metodo «varianza uguale» riferito a 1,40
+STAKE_REF_QUOTA = Decimal("1.40")
+STAKE_COEF_CAP = Decimal("1.25")  # mai oltre il 2,5% della cassa con percentuale 2%
+CALO_STEPS = ((Decimal("10"), Decimal("0.50")), (Decimal("5"), Decimal("0.75")))  # calo >= soglia -> coefficiente
 
 PCT_OPTIONS = (1, 2, 3, 4, 5)
 PCT_LABELS = {
@@ -117,6 +123,76 @@ def next_month(month: date) -> date:
 def stake_for(pct: Any, bank_morning: Any) -> Decimal:
     """Puntata = % del mese x cassa del mattino (P1-6), esatta: 1% di 1.001,40 = 10,014 (si vede 10,01)."""
     return q6(D(bank_morning) * D(pct) / HUNDRED)
+
+
+def coef_quota(quota: Any) -> Decimal:
+    """Coefficiente quota (07/12/2026, punto 3) = radice di (0,40 / (quota - 1)), tetto 1,25. Esatto: si arrotonda solo
+    lo stake. 1,40 -> 1; 1,36 -> 1,0541; 2,00 -> 0,6325; 1,25 -> 1,25 (tetto)."""
+    q = D(quota)
+    if q <= 1:
+        return STAKE_COEF_CAP
+    return min(((STAKE_REF_QUOTA - 1) / (q - 1)).sqrt(), STAKE_COEF_CAP)
+
+
+def calo_pct(peak: Any, reference_bank: Any) -> Decimal:
+    """Calo attuale dal massimo (07/12/2026, punto 2), in % al centesimo: e' il numero che si vede e che decide
+    il coefficiente. (1.000,80 - 961,01) / 1.000,80 = 3,98%. Sopra il massimo: 0."""
+    p, b = D(peak), D(reference_bank)
+    if p <= 0 or b >= p:
+        return ZERO
+    return q2((p - b) / p * HUNDRED)
+
+
+def coef_calo(calo: Any) -> Decimal:
+    """Coefficiente calo (07/12/2026, punto 4): sotto il 5% -> 1; da 5% a sotto 10% -> 0,75; da 10% in giu' -> 0,50."""
+    c = D(calo)
+    for threshold, coef in CALO_STEPS:
+        if c >= threshold:
+            return coef
+    return Decimal("1")
+
+
+def quota_stake(reference_bank: Any, pct: Any, quota: Any, calo_coef: Any = 1) -> Decimal:
+    """Stake = cassa di riferimento x percentuale x coefficiente quota x coefficiente calo, al centesimo (punto 3).
+    961,01 al 2% a 1,36 -> 20,26; a 1,25 -> 24,03 (tetto); 895,00 a 1,30 con calo 0,50 -> 10,33."""
+    return q2(D(reference_bank) * D(pct) / HUNDRED * coef_quota(quota) * D(calo_coef))
+
+
+def day_cap(reference_bank: Any, cap_pct: Any = 12) -> Decimal:
+    """Tetto del giorno (07/12/2026, punto 5): 12% di 961,01 = 115,32. Si puo' toccare ma non superare."""
+    return q2(D(reference_bank) * D(cap_pct) / HUNDRED)
+
+
+def calo_peak(start_peak: Any, month_start_bank: Any, rows: list["Row"]) -> Decimal:
+    """Massimo per il calo (07/12/2026, punto 2; risposta di Giovanni del 08/12): cassa piu' alta a FINE GIORNATA
+    da quando la progressione e' attiva, partendo dal massimo portato dai mesi prima. Non e' hwm (soglia dei compensi)."""
+    peak = max(D(start_peak), D(month_start_bank))
+    for _, bank in day_end_banks(month_start_bank, rows):
+        peak = max(peak, bank)
+    return q6(peak)
+
+
+def fmt_coef_quota(value: Any) -> str:
+    """Coefficiente quota a 3 decimali senza zeri in coda: 1,054 · 1,155 · 1,25 · 1."""
+    v = D(value).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    text = f"{v:.3f}".rstrip("0").rstrip(".")
+    return text.replace(".", ",")
+
+
+def fmt_coef_calo(value: Any) -> str:
+    """Coefficiente calo: «1», «0,75», «0,50»."""
+    v = D(value)
+    return "1" if v == 1 else f"{v:.2f}".replace(".", ",")
+
+
+def fmt_pct(value: Any) -> str:
+    """2 -> «2», 1.5 -> «1,5»."""
+    return f"{D(value).normalize():f}".replace(".", ",")
+
+
+def stake_formula(pct: Any, coef_q: Any, coef_c: Any) -> str:
+    """«2% × coeff. quota 1,054 × calo 1» (Registro e carta, punto 6 con la correzione accettata l'08/12/2026)."""
+    return f"{fmt_pct(pct)}% × coeff. quota {fmt_coef_quota(coef_q)} × calo {fmt_coef_calo(coef_c)}"
 
 
 def outcome_profit(stake: Any, quota: Any, outcome: str | None) -> Decimal | None:
