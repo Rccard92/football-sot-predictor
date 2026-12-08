@@ -1,0 +1,249 @@
+{
+ "exam": "v5_taratura_exam_20261208",
+ "preregistration": "docs/v5/esami/TARATURA_CONTINUA_PREREGISTRAZIONE.md",
+ "seasons": {
+  "exam": 2025,
+  "confirm": 2026,
+  "confirm_before": "2026-12-08"
+ },
+ "first_run": {
+  "seconds": 6.4,
+  "note": "Solo i tiri sono stati valutati; tiri in porta, angoli e cartellini hanno trovato 0 partite per un errore di caricamento (vedi registro della preregistrazione).",
+  "stats": {
+   "shots": {
+    "model": "fase2",
+    "r": [
+     20.41,
+     85.91
+    ],
+    "exam_matches": 5290,
+    "confirm_matches": 1581,
+    "logloss_step_minus_continuous": {
+     "exam": {
+      "n": 5290,
+      "mean": 0.000928,
+      "lo90": 0.000794,
+      "hi90": 0.001062
+     },
+     "confirm": {
+      "n": 1581,
+      "mean": 0.000822,
+      "lo90": 0.00058,
+      "hi90": 0.001064
+     }
+    },
+    "picks": {
+     "step": {
+      "n": 5290,
+      "hit": 0.7331,
+      "stated": 0.7255,
+      "gap": 0.0075,
+      "distinct_values": 3,
+      "modal_share": 0.9766,
+      "min": 0.7239,
+      "max": 0.7256,
+      "sides": {
+       "total": 5166,
+       "away": 109,
+       "home": 15
+      }
+     },
+     "continuous": {
+      "n": 5290,
+      "hit": 0.7395,
+      "stated": 0.7347,
+      "gap": 0.0048,
+      "distinct_values": 46,
+      "modal_share": 0.079,
+      "min": 0.6928,
+      "max": 0.7447,
+      "sides": {
+       "away": 1580,
+       "total": 2122,
+       "home": 1588
+      }
+     }
+    },
+    "fine_bands_exam": [
+     {
+      "band": [
+       0.6,
+       0.625
+      ],
+      "n": 10548,
+      "hit": 0.6171,
+      "stated": 0.6127,
+      "gap": 0.0044
+     },
+     {
+      "band": [
+       0.625,
+       0.65
+      ],
+      "n": 9890,
+      "hit": 0.6364,
+      "stated": 0.6376,
+      "gap": -0.0012
+     },
+     {
+      "band": [
+       0.65,
+       0.675
+      ],
+      "n": 10034,
+      "hit": 0.6636,
+      "stated": 0.6625,
+      "gap": 0.0011
+     },
+     {
+      "band": [
+       0.675,
+       0.7
+      ],
+      "n": 11047,
+      "hit": 0.6938,
+      "stated": 0.688,
+      "gap": 0.0058
+     },
+     {
+      "band": [
+       0.7,
+       0.725
+      ],
+      "n": 11739,
+      "hit": 0.7145,
+      "stated": 0.7125,
+      "gap": 0.002
+     },
+     {
+      "band": [
+       0.725,
+       0.75
+      ],
+      "n": 11145,
+      "hit": 0.7414,
+      "stated": 0.7376,
+      "gap": 0.0038
+     },
+     {
+      "band": [
+       0.75,
+       0.775
+      ],
+      "n": 11768,
+      "hit": 0.7602,
+      "stated": 0.7625,
+      "gap": -0.0023
+     },
+     {
+      "band": [
+       0.775,
+       0.8
+      ],
+      "n": 12718,
+      "hit": 0.7884,
+      "stated": 0.7877,
+      "gap": 0.0007
+     }
+    ],
+    "worst_fine_gap": 0.0058,
+    "checks": {
+     "esame_sopra_zero": true,
+     "conferma_non_negativa": true,
+     "giocate_fedeli": true,
+     "fedele_nel_dettaglio": true
+    },
+    "passed": true,
+    "info": {
+     "pick_changed_share": 0.7526,
+     "fine_bands_exam_step": [
+      {
+       "band": [
+        0.6,
+        0.625
+       ],
+       "n": 14474,
+       "hit": 0.6306,
+       "stated": 0.6247,
+       "gap": 0.0059
+      },
+      {
+       "band": [
+        0.625,
+        0.65
+       ],
+       "n": 5767,
+       "hit": 0.6223,
+       "stated": 0.6267,
+       "gap": -0.0044
+      },
+      {
+       "band": [
+        0.65,
+        0.675
+       ],
+       "n": 14435,
+       "hit": 0.6802,
+       "stated": 0.6744,
+       "gap": 0.0057
+      },
+      {
+       "band": [
+        0.675,
+        0.7
+       ],
+       "n": 6849,
+       "hit": 0.6827,
+       "stated": 0.6832,
+       "gap": -0.0005
+      },
+      {
+       "band": [
+        0.7,
+        0.725
+       ],
+       "n": 7221,
+       "hit": 0.7304,
+       "stated": 0.7239,
+       "gap": 0.0064
+      },
+      {
+       "band": [
+        0.725,
+        0.75
+       ],
+       "n": 15369,
+       "hit": 0.7277,
+       "stated": 0.7255,
+       "gap": 0.0022
+      },
+      {
+       "band": [
+        0.75,
+        0.775
+       ],
+       "n": 9739,
+       "hit": 0.7815,
+       "stated": 0.7746,
+       "gap": 0.0069
+      },
+      {
+       "band": [
+        0.775,
+        0.8
+       ],
+       "n": 15167,
+       "hit": 0.7716,
+       "stated": 0.778,
+       "gap": -0.0064
+      }
+     ],
+     "table_monotone": {
+      "step": true,
+      "continuous": true
+     }
+    }
+   }
+  }
+ }
+}
