@@ -87,6 +87,13 @@ class AnalystProgressionEntry(Base, TimestampMixin):
     outcome: Mapped[str | None] = mapped_column(String(12), nullable=True)  # won | lost | void, dalla giocata
     profit: Mapped[Decimal | None] = mapped_column(_EXACT, nullable=True)
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # stake secondo la quota (prompt di Giovanni del 07/12/2026): i coefficienti usati al salvataggio, fissi da allora.
+    # NULL sulle righe salvate prima (stake fisso sulla cassa del mattino, mai ricalcolato).
+    coef_quota: Mapped[Decimal | None] = mapped_column(Numeric(10, 6, asdecimal=True), nullable=True)
+    coef_calo: Mapped[Decimal | None] = mapped_column(Numeric(4, 2, asdecimal=True), nullable=True)
+    calo_pct: Mapped[Decimal | None] = mapped_column(Numeric(6, 2, asdecimal=True), nullable=True)
+    calo_peak: Mapped[Decimal | None] = mapped_column(_EUR, nullable=True)
+    stake_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # stake cambiato dall'amministratore: motivo
 
 
 class AnalystProgressionMonth(Base, TimestampMixin):

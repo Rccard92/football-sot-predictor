@@ -24,7 +24,7 @@ import {
   type PlayCheck,
   type ToolSnapshot,
 } from '../../lib/analystJournalApi'
-import { addEntry, eur, listProgressions, type ProgSummary } from '../../lib/progressionApi'
+import { addEntry, eur, listProgressions, stakePreview, type ProgSummary, type StakePreview } from '../../lib/progressionApi'
 import { C, hhmm, q2, quoteSourceText, signLabel } from './diarioFormat'
 import { OddsAge } from './OddsAge'
 
@@ -195,6 +195,27 @@ export function JournalDialog({
     }
   }, [cycleId, quotaValue])
 
+  // 07/12/2026: lo stake della progressione segue la quota presa e il calo; lo calcola il server (stesso calcolo
+  // del salvataggio in progressione), così la puntata del Diario è quella della progressione
+  const [previewRaw, setPreview] = useState<StakePreview | null>(null)
+  const progId = prog?.id ?? null
+  // vale solo per la quota scritta adesso (la risposta di una quota vecchia non si usa)
+  const preview = inProg && previewRaw && quotaValue > 1 && previewRaw.quota === quotaValue.toFixed(2) ? previewRaw : null
+  useEffect(() => {
+    if (!inProg || progId === null || !(quotaValue > 1)) return
+    let alive = true
+    const t = window.setTimeout(() => {
+      stakePreview(progId, quotaValue).then(
+        (r) => alive && setPreview(r),
+        () => alive && setPreview(null),
+      )
+    }, 300)
+    return () => {
+      alive = false
+      window.clearTimeout(t)
+    }
+  }, [inProg, progId, quotaValue])
+
   // stato del segno su Q, quota presa diversa dal tool, avvisi della testata
   useEffect(() => {
     if (!market) return
@@ -248,7 +269,8 @@ export function JournalDialog({
     if (!market) return setError('Scegli il pronostico')
     if (!(quotaValue > 1)) return setError('Scrivi la quota presa')
     if (!bookmaker.trim()) return setError('Scrivi il bookmaker della quota presa')
-    const stake = inProg && prog ? Number(prog.next_stake) : stakeText ? Number(stakeText.replace(',', '.')) : null
+    if (inProg && prog && !preview) return setError('Sto calcolando lo stake della progressione: riprova tra un attimo')
+    const stake = inProg && prog && preview ? Number(preview.stake) : stakeText ? Number(stakeText.replace(',', '.')) : null
     if (stake !== null && !(stake > 0)) return setError('Puntata non valida')
     if (ANSWERS.some((a) => !answers[a.key])) return setError('Rispondi alle tre domande (sì, no o non verificato)')
     if (risk.trim().length < RISK_MIN) return setError(`Scrivi cosa potrebbe smentire questa giocata (almeno ${RISK_MIN} caratteri)`)
@@ -394,7 +416,7 @@ export function JournalDialog({
               ) : null}
             </div>
           </div>
-          <ProgressionPick prog={prog} on={inProg} onChange={(v) => {
+          <ProgressionPick prog={prog} stake={preview?.stake ?? null} on={inProg} onChange={(v) => {
             setInProg(v)
             if (v) setCycleId(null)
           }} />
@@ -414,11 +436,15 @@ export function JournalDialog({
           <label className="block">
             <span className="text-[13px] font-medium text-slate-600">Puntata (€)</span>
             {inProg && prog ? (
-              <span className={`${inputClass} block bg-slate-50 font-semibold text-slate-900`}>{eur(prog.next_stake)}</span>
+              <span className={`${inputClass} block bg-slate-50 font-semibold text-slate-900`}>{preview ? eur(preview.stake) : quotaValue > 1 ? 'Calcolo…' : 'Scrivi la quota presa'}</span>
             ) : (
               <input className={inputClass} inputMode="decimal" value={stakeText} onChange={(e) => setStakeText(e.target.value)} />
             )}
-            {inProg && prog ? <span className="mt-1 block text-[13px] text-slate-500">Fissata dalla progressione: {prog.pct.replace('.', ',')}% della cassa del mattino.</span> : null}
+            {inProg && prog ? (
+              <span className="mt-1 block text-[13px] text-slate-500">
+                Fissata dalla progressione secondo la quota{preview ? `: ${preview.stake_formula} (cassa di riferimento ${eur(preview.reference_bank)})` : ''}.
+              </span>
+            ) : null}
             {cycleId && suggestion ? (
               <span className="mt-1 block text-[13px] text-slate-600">
                 {suggestion.stake ? (
@@ -642,7 +668,7 @@ function AnswerHistory({ stat }: { stat?: AnswerStat }) {
 
 /** Scelta «Metti in progressione» (07/12/2026): la giocata salvata entra subito nella progressione di chi la salva;
  *  la puntata la fissa la progressione (percentuale della cassa del mattino). I controlli veri li rifà il server. */
-function ProgressionPick({ prog, on, onChange }: { prog: ProgSummary | null; on: boolean; onChange: (v: boolean) => void }) {
+function ProgressionPick({ prog, stake: stakeAtQuota, on, onChange }: { prog: ProgSummary | null; stake: string | null; on: boolean; onChange: (v: boolean) => void }) {
   if (!prog) {
     return (
       <div className="block">
@@ -651,7 +677,9 @@ function ProgressionPick({ prog, on, onChange }: { prog: ProgSummary | null; on:
       </div>
     )
   }
-  const over = Number(prog.exposure) + Number(prog.next_stake) > Number(prog.exposure_cap)
+  // 07/12/2026: lo stake segue la quota; finché la quota non c'è si mostra quello a 1,40
+  const stake = stakeAtQuota ?? prog.next_stake
+  const over = Number(prog.exposure) + Number(stake) > Number(prog.exposure_cap)
   return (
     <div className="block">
       <span className="text-[13px] font-medium text-slate-600">Progressione</span>
@@ -663,7 +691,7 @@ function ProgressionPick({ prog, on, onChange }: { prog: ProgSummary | null; on:
         <span className="min-w-0 text-[13px] leading-5">
           <b className="text-slate-900">Metti in progressione</b>
           <span className="block text-slate-500">
-            cassa {eur(prog.bank_now)} · puntata {eur(prog.next_stake)} · esposizione {eur(prog.exposure)} su {eur(prog.exposure_cap)}
+            cassa {eur(prog.bank_now)} · puntata {eur(stake)}{stakeAtQuota ? '' : ' a quota 1,40'} · esposizione {eur(prog.exposure)} su {eur(prog.exposure_cap)}
           </span>
           {on && over ? <span className="block text-amber-700">Supera il tetto di esposizione: la progressione la rifiuterà (resta nel Diario).</span> : null}
         </span>

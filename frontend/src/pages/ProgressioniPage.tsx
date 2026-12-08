@@ -23,6 +23,7 @@ import {
   requestPct,
   saveProgRules,
   setProgressionStatus,
+  setProgStake,
   thousands,
   type AdminOverview,
   type ProgDetail,
@@ -181,7 +182,21 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label={T.bankNow} value={eur(p.bank_now)} sub={T.bankNowSub(eur(p.month_start_bank))} />
-        <Stat label={T.nextStake(String(p.pct).replace('.', ','))} value={eur(p.next_stake)} sub={T.nextStakeSub(eur(p.bank_morning))} tone="text-brand" />
+        {p.next_stake_formula ? (
+          <Stat
+            label={T.nextStakeAt(String(p.pct).replace('.', ','))}
+            value={eur(p.next_stake)}
+            sub={T.nextStakeRef(eur(p.reference_bank), eur(p.calo_peak), pctText(p.calo_pct))}
+            tone="text-brand"
+          >
+            <p className="mt-1 text-[13px] text-ink">{p.next_stake_formula}</p>
+            {p.next_stake_examples?.length ? (
+              <p className="text-[13px] text-muted">{T.nextStakeExamples(p.next_stake_examples.map((x) => ({ quota: x.quota, stake: eur(x.stake) })))}</p>
+            ) : null}
+          </Stat>
+        ) : (
+          <Stat label={T.nextStake(String(p.pct).replace('.', ','))} value={eur(p.next_stake)} sub={T.nextStakeSub(eur(p.bank_morning))} tone="text-brand" />
+        )}
         <Stat label={T.monthProfit} value={eur(p.month_profit, true)} tone={profit > 0 ? 'text-brand' : profit < 0 ? 'text-loss' : 'text-ink'} sub={T.monthProfitSub(p.plays_closed, p.plays_open)}>
           {p.month_profit_pct !== null ? (
             <p className={`text-[13px] font-semibold ${profit > 0 ? 'text-brand' : profit < 0 ? 'text-loss' : 'text-muted'}`}>
@@ -218,7 +233,7 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
             )
           ) : null}
         </div>
-        <RowsTable rows={d.rows} />
+        <RowsTable rows={d.rows} canAdmin={d.can_admin} pid={p.id} onChanged={load} />
         <p className="border-t border-line px-4 py-3 text-[13px] text-muted sm:px-5">{T.tableNote}</p>
       </Card>
 
@@ -369,6 +384,7 @@ function RiskCard({ inUse }: { inUse: number }) {
         </div>
       ))}
       <p className="mt-2 text-[13px] text-muted">{T.riskFoot(inUse)}</p>
+      <p className="mt-1 text-[13px] text-ink">{T.riskQuotaNote}</p>
     </Card>
   )
 }
@@ -426,11 +442,34 @@ function newestFirst(rows: ProgRow[]): ProgRow[] {
   return [...rows].sort((a, b) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : b.row_id - a.row_id))
 }
 
-function RowsTable({ rows: raw }: { rows: ProgRow[] }) {
+/** «1,054» dal coefficiente esatto (3 decimali, senza zeri in coda), come nel Registro. */
+const coefText = (v: string | null | undefined) => (v ? String(Number(Number(v).toFixed(3))).replace('.', ',') : '')
+const calcShort = (r: ProgRow) => (r.stake_coef_quota && r.stake_coef_calo ? `coeff. ${coefText(r.stake_coef_quota)} · calo ${Number(r.stake_coef_calo) === 1 ? '1' : comma(r.stake_coef_calo)}` : null)
+
+function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: ProgRow[]; canAdmin?: boolean; pid?: number; onChanged?: () => void }) {
   const rows = newestFirst(raw)
+  const [edit, setEdit] = useState<ProgRow | null>(null)
   if (!rows.length) return <p className="px-4 py-6 text-center text-[14px] text-muted sm:px-5">Ancora nessuna giocata in progressione questo mese.</p>
+  const canEdit = (r: ProgRow) => canAdmin && pid !== undefined && r.state === 'in_corso'
+  const editBtn = (r: ProgRow) =>
+    canEdit(r) ? (
+      <button type="button" className="mt-0.5 block text-[13px] font-medium text-brand underline-offset-2 hover:underline" onClick={() => setEdit(r)}>
+        {T.changeStake}
+      </button>
+    ) : null
   return (
     <>
+      {edit && pid !== undefined ? (
+        <StakeSheet
+          pid={pid}
+          row={edit}
+          onClose={() => setEdit(null)}
+          onSaved={() => {
+            setEdit(null)
+            onChanged?.()
+          }}
+        />
+      ) : null}
       <div className="hidden overflow-x-auto xl:block">
         <table className="w-full text-left text-[14px] [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
           <thead>
@@ -462,7 +501,12 @@ function RowsTable({ rows: raw }: { rows: ProgRow[] }) {
                 </td>
                 <td className="px-3 py-2 tabular-nums">{quotaText(r.quota)}</td>
                 <td className="px-3 py-2 tabular-nums">{eur(r.bank_morning)}</td>
-                <td className="px-3 py-2 font-semibold tabular-nums">{eur(r.stake)}</td>
+                <td className="px-3 py-2 tabular-nums">
+                  <span className="font-semibold">{eur(r.stake)}</span>
+                  {calcShort(r) ? <span className="block text-[12px] text-muted" title={r.stake_formula ?? undefined}>{calcShort(r)}</span> : null}
+                  {r.stake_note ? <span className="block text-[12px] text-warn" title={T.stakeNote(r.stake_note)}>cambiato dall’amministratore</span> : null}
+                  {editBtn(r)}
+                </td>
                 <td className="px-3 py-2">
                   <OutcomeBadge state={r.state} />
                   {r.live_note ? <span className="mt-1 block text-[12px] text-muted">{r.live_note}</span> : null}
@@ -507,11 +551,77 @@ function RowsTable({ rows: raw }: { rows: ProgRow[] }) {
                 <dd className="font-semibold tabular-nums text-ink">{eur(r.bank_after)}</dd>
               </div>
             </dl>
-            <p className="mt-1 text-[13px] text-muted">Cassa del mattino {eur(r.bank_morning)}</p>
+            <p className="mt-1 text-[13px] text-muted">
+              {T.savedBank} {eur(r.bank_morning)}
+              {r.stake_formula ? ` · ${r.stake_formula}` : ''}
+            </p>
+            {r.stake_note ? <p className="text-[13px] text-warn">{T.stakeNote(r.stake_note)}</p> : null}
+            {editBtn(r)}
           </li>
         ))}
       </ul>
     </>
+  )
+}
+
+/** Lo stake è calcolato e bloccato (07/12/2026, punto 3): lo cambia solo l'amministratore, con il motivo nel Registro. */
+function StakeSheet({ pid, row, onClose, onSaved }: { pid: number; row: ProgRow; onClose: () => void; onSaved: () => void }) {
+  const [stake, setStake] = useState(String(Number(row.stake).toFixed(2)).replace('.', ','))
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const ok = Number(stake.replace(',', '.')) > 0 && reason.trim().length >= 5
+  const save = async () => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      await setProgStake(pid, row.entry_id, stake.replace(',', '.'), reason.trim())
+      onSaved()
+    } catch (e) {
+      setMsg(errText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet
+      title={`${T.changeStake}: ${row.home_team} – ${row.away_team}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className={btnGhost} onClick={onClose}>
+            {T.cancel}
+          </button>
+          <button type="button" className={`${btnPrimary} flex-1`} disabled={!ok || busy} onClick={() => void save()}>
+            Salva lo stake
+          </button>
+        </>
+      }
+    >
+      <p className="mt-1 text-[14px] text-muted">
+        {comma(row.market_label)} a {quotaText(row.quota)} · calcolato {eur(row.stake)}
+        {row.stake_formula ? ` (${row.stake_formula})` : ''}
+      </p>
+      <label className="mt-3 block">
+        <span className="text-[13px] font-medium text-muted">Nuovo stake (€)</span>
+        <input
+          inputMode="decimal"
+          value={stake}
+          onChange={(e) => setStake(e.target.value)}
+          className="mt-1 min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-[16px] tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-brand sm:text-[14px]"
+        />
+      </label>
+      <label className="mt-3 block">
+        <span className="text-[13px] font-medium text-muted">Motivo (obbligatorio, va nel Registro)</span>
+        <textarea
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={2}
+          className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-[16px] text-ink focus:outline-none focus:ring-2 focus:ring-brand sm:text-[14px]"
+        />
+      </label>
+      {msg ? <p className="mt-2 text-[14px] text-loss">{msg}</p> : null}
+    </Sheet>
   )
 }
 
@@ -575,9 +685,9 @@ function RulesCard({ rules }: { rules: ProgRules }) {
           <li key={r}>{r}</li>
         ))}
       </ol>
-      {rules.exposure_cap_pct !== '10' || rules.stop_pct !== '20' || rules.admin_pct !== '30' ? (
+      {rules.exposure_cap_pct !== '10' || rules.stop_pct !== '20' || rules.admin_pct !== '30' || (rules.day_cap_pct ?? '12') !== '12' ? (
         <p className="mt-2 text-[13px] text-muted">
-          Valori in uso: esposizione {rules.exposure_cap_pct}% · stop −{rules.stop_pct}% · {rules.admin_pct}/{rules.reinvest_pct}/{rules.analyst_pct}.
+          Valori in uso: esposizione {rules.exposure_cap_pct}% · tetto del giorno {rules.day_cap_pct ?? '12'}% · stop −{rules.stop_pct}% · {rules.admin_pct}/{rules.reinvest_pct}/{rules.analyst_pct}.
         </p>
       ) : null}
     </Card>
@@ -1033,6 +1143,10 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
                   </td>
                   <td className="px-2 py-2 tabular-nums">{p.plays_closed ? pctText(p.max_drawdown_pct) : '—'}</td>
                   <td className="px-2 py-2 tabular-nums">
+                    {p.calo_pct !== undefined ? pctText(p.calo_pct) : '—'}
+                    {p.stake_coef_calo ? <span className="block text-[13px] text-muted">stake × {Number(p.stake_coef_calo) === 1 ? '1' : comma(p.stake_coef_calo)}</span> : null}
+                  </td>
+                  <td className="px-2 py-2 tabular-nums">
                     {p.plays_closed} ({p.plays_won}){p.plays_open ? ` · ${p.plays_open} in corso` : ''}
                   </td>
                   <td className={`px-2 py-2 tabular-nums ${(p.clv?.mean_pct ?? 0) < 0 ? 'text-loss' : ''}`} title={clvLong(p.clv)}>
@@ -1050,6 +1164,7 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
                   <td className="px-2 py-2">
                     <span className="inline-flex rounded-full bg-surface-2 px-2.5 py-1 text-[13px] font-semibold text-muted">{T.notActive}</span>
                   </td>
+                  <td className="px-2 py-2">—</td>
                   <td className="px-2 py-2">—</td>
                   <td className="px-2 py-2">—</td>
                   <td className="px-2 py-2">—</td>
@@ -1091,7 +1206,8 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
                 </div>
               </dl>
               <p className="text-[13px] text-muted">
-                {pctText(p.pct)}{p.pct_next ? ` → ${pctText(p.pct_next)} ${p.pct_next_approved ? 'approvato' : 'da approvare'}` : ''} · calo max {pctText(p.max_drawdown_pct)} · {p.plays_closed} ({p.plays_won})
+                {pctText(p.pct)}{p.pct_next ? ` → ${pctText(p.pct_next)} ${p.pct_next_approved ? 'approvato' : 'da approvare'}` : ''} · calo max {pctText(p.max_drawdown_pct)}
+                {p.calo_pct !== undefined ? ` · calo attuale ${pctText(p.calo_pct)}` : ''} · {p.plays_closed} ({p.plays_won})
                 {p.plays_open ? ` · ${p.plays_open} in corso` : ''} · {clvLong(p.clv)}
               </p>
               <AdminActions p={p} busy={busy === p.id} act={act} onClose={() => setSheet({ kind: 'close', prog: p })} />
@@ -1126,6 +1242,7 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
               cap: r.clv_cap_pct,
               minPlays: r.clv_min_plays,
               exp: r.exposure_cap_pct,
+              day: r.day_cap_pct ?? '12',
               stop: r.stop_pct,
               a: r.admin_pct,
               re: r.reinvest_pct,
@@ -1317,6 +1434,7 @@ const RULE_FIELDS: { key: keyof ProgRules; label: string; suffix: string }[] = [
   { key: 'default_pct', label: 'Percentuale di partenza', suffix: '%' },
   { key: 'max_pct', label: 'Percentuale massima del menù', suffix: '%' },
   { key: 'exposure_cap_pct', label: 'Esposizione massima', suffix: '%' },
+  { key: 'day_cap_pct', label: 'Tetto del giorno', suffix: '%' },
   { key: 'stop_pct', label: 'Stop del mese', suffix: '%' },
   { key: 'admin_pct', label: 'Quota amministratori', suffix: '%' },
   { key: 'reinvest_pct', label: 'Quota reinvestita', suffix: '%' },

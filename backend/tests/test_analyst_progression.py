@@ -177,9 +177,13 @@ def db():
 _ids = iter(range(1, 10_000))
 
 
-def entry(db, *, user_id=2, kickoff=NOW + timedelta(hours=8), quota=1.50, outcome="pending", league="Serie A", country="Italy", home="Casa", away="Ospite", **kw):
+def entry(db, *, user_id=2, kickoff=NOW + timedelta(hours=8), quota=1.40, outcome="pending", league="Serie A", country="Italy", home="Casa", away="Ospite", **kw):
+    # 07/12/2026: quota 1,40 = coefficiente quota 1 (stake come prima); ogni giocata e' una partita diversa
+    # (provider_fixture_id proprio), perche' in progressione entra una sola giocata per partita
+    gid = next(_ids)
+    kw.setdefault("provider_fixture_id", 900_000 + gid)
     e = AnalystEntry(
-        id=next(_ids), user_id=user_id, match_date=calc.rome_day(kickoff), kickoff=kickoff, league_name=league, country_name=country,
+        id=gid, user_id=user_id, match_date=calc.rome_day(kickoff), kickoff=kickoff, league_name=league, country_name=country,
         home_team=home, away_team=away, source="today", market_key="OVER_1_5", market_label="Over 1,5", quota=quota, outcome=outcome,
         is_exception=False, answers_json={}, **kw,
     )
@@ -196,12 +200,13 @@ def test_add_saves_morning_bank_and_stake(db):
     prog = opened(db)
     e = entry(db)
     out = pdb.add_entry(db, prog, e, 2, NOW)
-    assert out["stake"] == "10.01" and out["bank_morning"] == "1001.40"
-    assert out["potential_win"] == "5.01"
+    # 07/12/2026: stake al centesimo sulla cassa di riferimento, a 1,40 coefficiente quota 1
+    assert out["stake"] == "10.01" and out["bank_morning"] == "1001.40" and out["reference_bank"] == "1001.40"
+    assert out["potential_win"] == "4.00"
     row = db.execute(select(AnalystProgressionEntry)).scalar_one()
-    assert row.active_key == e.id and row.stake == E("10.014")
+    assert row.active_key == e.id and row.stake == E("10.01")
     lg = db.execute(select(AnalystProgressionLog.detail).where(AnalystProgressionLog.action == "aggiunta")).scalar_one()
-    assert lg == "Cristian Prova mette in progressione Casa – Ospite, Over 1,5 a 1,50 (10,01 €)."
+    assert lg == "Cristian Prova mette in progressione Casa – Ospite, Over 1,5 a 1,40 (10,01 €: 1% × coeff. quota 1 × calo 1)."
 
 
 def test_double_add_refused(db):
@@ -265,8 +270,9 @@ def test_settle_and_next_day_bank(db):
     tomorrow = NOW + timedelta(days=1)
     e2 = entry(db, kickoff=tomorrow + timedelta(hours=8))
     out = pdb.add_entry(db, prog, e2, 2, tomorrow)
-    # 1.001,40 + 10,014 x 0,36 = 1.005,00504 -> cassa del mattino 1.005,01
-    assert out["bank_morning"] == "1005.01" and out["stake"] == "10.05"
+    # 07/12/2026: a 1,36 lo stake e' 1.001,40 x 1% x 1,0541 = 10,56; vinta 10,56 x 0,36 = 3,8016
+    # -> cassa di riferimento 1.005,20; a 1,40 lo stake e' 10,05
+    assert out["bank_morning"] == "1005.20" and out["stake"] == "10.05"
 
 
 def test_void_counts_zero(db):
@@ -426,16 +432,17 @@ def test_detail_and_months_payload(db):
     db.commit()
     pdb.settle_rows(db, prog, NOW)
     d = pdb.detail(db, prog, NOW)
-    # 10,014 x 0,36 = 3,60504: si vede +3,61, cassa 1.005,01
-    assert d["progression"]["bank_now"] == "1005.01"
-    assert d["progression"]["month_profit"] == "3.61"
-    assert d["rows"][0]["bank_after"] == "1005.01" and d["rows"][0]["state"] == "vinta"
-    assert d["chart"] == [{"day": "2026-12-05", "bank": "1005.01"}]
+    # 07/12/2026: stake a 1,36 = 10,56; 10,56 x 0,36 = 3,8016: si vede +3,80, cassa 1.005,20
+    assert d["progression"]["bank_now"] == "1005.20"
+    assert d["progression"]["month_profit"] == "3.80"
+    assert d["rows"][0]["bank_after"] == "1005.20" and d["rows"][0]["state"] == "vinta"
+    assert d["rows"][0]["stake_formula"] == "1% × coeff. quota 1,054 × calo 1"
+    assert d["chart"] == [{"day": "2026-12-05", "bank": "1005.20"}]
     assert [m["enabled"] for m in d["menu"]][:3] == [True, True, False]  # nessun CLV letto: 1% e 2% (06/12/2026)
     ms = pdb.months(db, prog, NOW)
-    assert ms["months"][-1]["status"] == "aperto" and ms["months"][-1]["end_bank"] == "1005.01"
+    assert ms["months"][-1]["status"] == "aperto" and ms["months"][-1]["end_bank"] == "1005.20"
     ov = pdb.admin_overview(db, NOW)
-    assert ov["cards"]["total_bank"] == "1005.01"
+    assert ov["cards"]["total_bank"] == "1005.20"
     assert {w["user_id"] for w in ov["without"]} == set()  # Giovanni non ha giocate: non e' ancora analista
 
 

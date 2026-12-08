@@ -12,6 +12,23 @@ export type ChangelogEntry = {
 
 export const MODEL_CHANGELOG: ChangelogEntry[] = [
   {
+    version: 'progressioni-stake-quota-2026-12-08',
+    date: '2026-12-08',
+    title: 'Progressioni — stake secondo la quota e ridotto nel calo',
+    type: 'minor',
+    summary:
+      'Prompt di Giovanni del 7/12 con le sue risposte dell’8/12: una sola cassa di riferimento, massimo per il calo a fine giornata, stake secondo la quota (riferito a 1,40, tetto 1,25) ridotto nel calo, una giocata per partita e tetto del giorno 12%. Le giocate già salvate tengono il loro stake; nelle API solo campi aggiunti.',
+    highlights: [
+      '1 · Cassa di riferimento = cassa dopo le giocate chiuse al momento del salvataggio: la usano la carta, il salvataggio e i tetti. La colonna «Cassa del mattino» diventa «Cassa al salvataggio» (i valori salvati non cambiano).',
+      '2 · Massimo per il calo: cassa più alta a fine giornata da quando la progressione è attiva; riparte dalla cassa del mese dopo quando si divide l’utile. È un campo nuovo: hwm resta la soglia dei compensi. «Calo max» resta com’è, si aggiunge «Calo attuale».',
+      '3 · Stake = cassa di riferimento × percentuale × radice di 0,40 ÷ (quota − 1) (tetto 1,25) × coefficiente calo, al centesimo, fisso dal salvataggio. Lo cambia solo l’amministratore, con il motivo nel Registro.',
+      '4 · Coefficiente calo: 1 sotto il 5%, 0,75 dal 5% al 10%, 0,50 dal 10%. Carta: «2% × coeff. a quota 1,40 × calo 1 = 19,22 €» e sotto «a 1,30 · a 2,00».',
+      '5 · Una sola giocata in progressione per partita (la seconda resta nel Diario, motivo «già una giocata su questa partita»); tetto del giorno 12% toccabile ma non superabile; una gara nulla libera subito lo stake; se si superano due tetti si leggono entrambi i motivi.',
+      '6 · Testi: metodo nuovo sotto il titolo, regole senza «(sotto 100 giocate resta l’1%)», Registro con «coeff. quota», riga della simulazione del CF sotto la tabella dei rischi.',
+    ],
+    visible_to_user: true,
+  },
+  {
     version: 'diario-live-cf-2026-12-06',
     date: '2026-12-06',
     title: 'Giocate live — risposte del CF del 6 dicembre',

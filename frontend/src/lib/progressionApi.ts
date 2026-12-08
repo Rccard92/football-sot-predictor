@@ -44,6 +44,8 @@ export type ProgRules = {
   analyst_pct: string
   clv_cap_pct: string
   clv_min_plays: number
+  /** tetto del giorno in % della cassa di riferimento (07/12/2026) */
+  day_cap_pct?: string
 }
 
 export type ProgSummary = {
@@ -78,6 +80,20 @@ export type ProgSummary = {
   plays_won: number
   max_drawdown_pct: string
   clv?: { plays: number; mean_pct: number | null }
+  // stake secondo la quota (prompt di Giovanni del 07/12/2026): campi aggiunti
+  /** cassa dopo le giocate chiuse adesso: la usano la carta, il salvataggio e i tetti */
+  reference_bank?: string
+  /** massimo per il calo: cassa più alta a fine giornata (non è hwm, che resta la soglia dei compensi) */
+  calo_peak?: string
+  /** calo attuale dal massimo, in % al centesimo */
+  calo_pct?: string
+  stake_coef_calo?: string
+  next_stake_quota?: string
+  /** «2% × coeff. a quota 1,40 × calo 1 = 19,22 €» */
+  next_stake_formula?: string
+  next_stake_examples?: { quota: string; stake: string }[]
+  day_cap_pct?: string
+  day_cap?: string
 }
 
 export type ProgRow = {
@@ -105,6 +121,15 @@ export type ProgRow = {
   live_annulled?: string | null
   /** «registrata a posteriori: motivo» (06/12/2026) */
   late_note?: string | null
+  /** stake secondo la quota (07/12/2026): null sulle giocate salvate prima */
+  reference_bank?: string | null
+  stake_coef_quota?: string | null
+  stake_coef_calo?: string | null
+  calo_pct?: string | null
+  /** «2% × coeff. quota 1,054 × calo 1» */
+  stake_formula?: string | null
+  /** stake cambiato dall'amministratore: motivo */
+  stake_note?: string | null
 }
 
 export type PctOption = { pct: number; label: string; enabled: boolean; reason: string | null }
@@ -191,6 +216,30 @@ export type AddCheck = {
   blocked: string | null
   is_exception: boolean
   exception_reason: string | null
+  // stake secondo la quota (07/12/2026)
+  reference_bank?: string
+  stake_coef_quota?: string
+  stake_coef_calo?: string
+  calo_pct?: string
+  calo_peak?: string
+  stake_formula?: string
+  day?: string
+  day_stake_total?: string
+  day_stake_after?: string
+  day_cap?: string
+}
+
+/** Stake che la progressione darebbe adesso a una quota (modulo «Aggiungi al diario», 07/12/2026). */
+export type StakePreview = {
+  quota: string
+  stake: string
+  reference_bank: string
+  stake_coef_quota: string
+  stake_coef_calo: string
+  calo_pct: string
+  stake_formula: string
+  exposure: string
+  exposure_cap: string
 }
 
 /** Campo aggiunto alle giocate (colonna «Progressione» di Giocate). */
@@ -212,6 +261,9 @@ export const getMonthRows = (id: number, month: string) => request<{ rows: ProgR
 export const monthsExportUrl = (id: number) => `${apiBase()}${BASE}/${id}/months/export`
 export const checkAdd = (id: number, entryId: number) => request<AddCheck>(`/${id}/check/${entryId}`)
 export const addEntry = (id: number, entryId: number) => send<{ added: AddCheck }>('POST', `/${id}/entries`, { entry_id: entryId })
+export const stakePreview = (id: number, quota: number | string) => request<StakePreview>(`/${id}/stake-preview?quota=${encodeURIComponent(String(quota))}`)
+export const setProgStake = (id: number, entryId: number, stake: string, reason: string) =>
+  send<{ ok: boolean }>('POST', `/${id}/entries/${entryId}/stake`, { stake, reason })
 export const removeEntry = (id: number, entryId: number, reason: string) => send<{ removed: boolean }>('POST', `/${id}/entries/${entryId}/remove`, { reason })
 export const requestPct = (id: number, pct: number) => send<{ ok: boolean }>('POST', `/${id}/pct-request`, { pct })
 export const approvePct = (id: number) => send<{ ok: boolean }>('POST', `/${id}/pct-approve`)

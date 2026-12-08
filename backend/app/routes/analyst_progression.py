@@ -188,7 +188,7 @@ def export_months(pid: int, principal: Principal = Depends(journal_principal), d
             num(m["next_bank"]), num(m["to_recover"]), m["status_label"], m["approved_by"], (m["approved_at"] or "")[:16],
         ])
     rows = wb.create_sheet("Giocate")
-    rows.append(["Mese", "Data", "Gara", "Campionato", "Segno", "Quota", "Cassa del mattino", "Puntata", "Esito", "Utile", "Cassa dopo", "Eccezione", "Live"])
+    rows.append(["Mese", "Data", "Gara", "Campionato", "Segno", "Quota", "Cassa al salvataggio", "Puntata", "Esito", "Utile", "Cassa dopo", "Eccezione", "Live", "Calcolo dello stake"])
     for c in rows[1]:
         c.font = Font(bold=True)
     for m in data["months"]:
@@ -197,6 +197,7 @@ def export_months(pid: int, principal: Principal = Depends(journal_principal), d
                 m["month"][:7], r["day"], f"{r['home_team']} – {r['away_team']}", r["league_name"], r["market_label"], num(r["quota"]),
                 num(r["bank_morning"]), num(r["stake"]), r["state"], num(r["profit"]), num(r["bank_after"]), r["exception_reason"] or "",
                 " · ".join(x for x in (r.get("live_badge"), r.get("live_annulled"), r.get("late_note")) if x),
+                " · ".join(x for x in (r.get("stake_formula"), r.get("stake_note")) if x),
             ])
     buf = io.BytesIO()
     wb.save(buf)
@@ -220,6 +221,16 @@ def check_entry(pid: int, entry_id: int, principal: Principal = Depends(journal_
     _refresh(db, prog.user_id, now)
     db.refresh(prog)
     return pdb.check_entry(db, prog, entry, now)
+
+
+@router.get("/{pid}/stake-preview")
+def stake_preview(pid: int, quota: str, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Stake secondo la quota (07/12/2026) che la progressione darebbe adesso: lo usa il modulo «Aggiungi al diario»."""
+    prog = _visible(db, principal, pid)
+    now = _now()
+    _refresh(db, prog.user_id, now)
+    db.refresh(prog)
+    return _run(pdb.stake_preview, db, prog, quota.replace(",", "."), now)
 
 
 # --- scritture dell'analista --------------------------------------------------------------------------------
@@ -268,6 +279,15 @@ def open_progression(body: dict[str, Any], principal: Principal = Depends(journa
         raise HTTPException(status_code=400, detail="user_id mancante") from None
     prog = _run(pdb.open_progression, db, analyst_id, body.get("initial_bank"), body.get("pct"), writer.id, None, _start_month(body.get("start_month")))
     return {"id": prog.id}
+
+
+@router.post("/{pid}/entries/{entry_id}/stake")
+def set_stake(pid: int, entry_id: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Lo stake e' calcolato e bloccato: lo cambia solo l'amministratore, con il motivo nel Registro (07/12/2026, punto 3)."""
+    _admin(principal)
+    prog = _visible(db, principal, pid)
+    _run(pdb.set_stake, db, prog, entry_id, str(body.get("stake") or "").replace(",", "."), str(body.get("reason") or ""), _uid(principal))
+    return {"ok": True}
 
 
 @router.post("/{pid}/pct-approve")
