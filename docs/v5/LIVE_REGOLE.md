@@ -218,8 +218,8 @@ Swansea-Bolton.
 - **Championship, tiri in porta di squadra (5 segnalazioni)**: ci sono, ma solo in «Bet Builder Max» › «Totale tiri in
   porta», con il menu per scegliere la squadra (linee 1,5-6,5 di squadra e 4,5-9,5 totali, più di e meno di). Le schede
   «Tiri» e «Altro» sono vuote. Non si escludono: entrano in `PRESENT` con il punto del sito dove si trovano, e
-  l'elenco delle segnalazioni le mostra come verificate. Resta da chiarire con l'utente se in «Bet Builder Max» si
-  gioca anche la selezione singola (il sito, senza accesso, non lo mostra).
+  l'elenco delle segnalazioni le mostra come verificate. L'utente ha confermato lo stesso giorno che in «Bet Builder
+  Max» Bet365 accetta anche una sola selezione: il mercato vale quindi anche come singola.
 - **Linee**: in «Bet Builder Max» i tiri totali della partita hanno linee a passo 2 (Wrexham-Charlton: 19,5, 21,5 …
   33,5), mentre la scheda sceglie la linea senza conoscere la griglia del sito (nella stessa partita proponeva 28,5).
   Una linea che manca non è un mercato che manca: non entra in `MISSING`.

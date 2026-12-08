@@ -35,8 +35,8 @@ MISSING: dict[str, frozenset[str]] = {
 # campionato -> mercati segnalati dall'utente ma che sul sito ci sono: dove si trovano. Non si escludono.
 PRESENT: dict[str, dict[str, str]] = {
     # Championship, 5 segnalazioni del 08/12/2026: le schede «Tiri» e «Altro» sono vuote, ma le linee ci sono in
-    # «Bet Builder Max» (Millwall 1,5-6,5 e totale 4,5-9,5, piu' di e meno di). Da chiarire con l'utente se li' si
-    # gioca anche la selezione singola: senza accesso il sito non lo mostra.
+    # «Bet Builder Max» (Millwall 1,5-6,5 e totale 4,5-9,5, piu' di e meno di). L'utente ha confermato lo stesso giorno
+    # che li' Bet365 accetta anche una sola selezione: il mercato vale quindi anche come singola.
     "E1": {"porta_squadra": "Bet Builder Max › Totale tiri in porta › menu «entrambe le squadre in totale» per scegliere la squadra"},
 }
 REASON = "Su Bet365 questo mercato non c'è in questo campionato."
