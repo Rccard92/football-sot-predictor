@@ -25,7 +25,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.services.cecchino_v5.constants import COLPO_PREFIX, CONS_PREFIX, STATUS_CONS_SHOWN
+from app.services.cecchino_v5.constants import COLPO_PREFIX, CONS_PREFIX, STATUS_COLPO, STATUS_CONS_SHOWN
 
 E_ABSENCES, E_CALENDAR, E_DATA, E_FORM, E_ROTATION = "assenze", "calendario", "dati", "forma", "rotazione"
 E_COLPO = "colpo"  # dal 08/12/2026: la partita ha un colpo scelto (docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md)
@@ -130,7 +130,7 @@ def rotation_starts(player_id: int, games: list[Game]) -> tuple[int, int] | None
 
 def fixture_reasons(f: Any, plays: list[Any], ctx: Context) -> list[dict[str, str]]:
     """Canoni che la partita soddisfa: [{key, text}]. Vuoto = non si espone. Senza consigli mostrati e' sempre vuoto."""
-    colpi = [p for p in plays if p.specialist.startswith(COLPO_PREFIX)]
+    colpi = [p for p in plays if p.specialist.startswith(COLPO_PREFIX) and p.status == STATUS_COLPO]
     shown = [p for p in plays if p.specialist.startswith(CONS_PREFIX) and p.status == STATUS_CONS_SHOWN] + colpi
     if not shown:
         return []

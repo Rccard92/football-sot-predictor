@@ -19,13 +19,16 @@ from sqlalchemy.orm import Session
 
 from app.services.cecchino_v5.constants import (
     COLPI_PREFIXES as PREFIXES,
+    COLPI_SHOWN_STATUSES,
     COLPO_PREFIX,
     CONS_EDGE,
     CONS_Z,
     GAMBA_PREFIX,
     PLAYABLE_R,
     STATUS_COLPO,
+    STATUS_COLPO_OSS,
     STATUS_GAMBA,
+    STATUS_GAMBA_OSS,
     V53_R,
 )
 from app.services.cecchino_v5.rosa_exam import LEG_BAND, LEG_MIN, MIN_TEAM_MATCHES, SEASON_LABEL, THESIS_BAND, THESIS_MIN, Fx, State
@@ -39,6 +42,10 @@ SIDES = ("total", "home", "away")
 TRIAL_N = 150
 TRIAL_TOL = 0.03
 STATE_TRIAL, STATE_OK, STATE_BAD = "in_prova", "reggono", "non_reggono"
+# Soglia per essere MOSTRATI (08/12/2026, prima del primo sigillo): con il modello dal vivo 8 punti di distanza dalle
+# medie escono in quasi ogni partita. Si mostrano solo le distanze forti; le altre si sigillano come osservate.
+SHOW_MIN = {KIND_COLPO: 0.12, KIND_GAMBA: 0.08}
+OBSERVED_STATUS = {KIND_COLPO: STATUS_COLPO_OSS, KIND_GAMBA: STATUS_GAMBA_OSS}
 RULES = (  # (tipo, prefisso, stato, fascia di probabilita', tesi minima)
     (KIND_COLPO, COLPO_PREFIX, STATUS_COLPO, THESIS_BAND, THESIS_MIN),
     (KIND_GAMBA, GAMBA_PREFIX, STATUS_GAMBA, LEG_BAND, LEG_MIN),
@@ -55,6 +62,11 @@ def is_colpo(specialist: str | None) -> bool:
 
 def kind_of(specialist: str) -> str:
     return KIND_COLPO if specialist.startswith(COLPO_PREFIX) else KIND_GAMBA
+
+
+def is_shown(play: Any) -> bool:
+    """Colpo o gamba mostrati (distanza forte); gli osservati si misurano soltanto."""
+    return is_colpo(getattr(play, "specialist", None)) and getattr(play, "status", None) in COLPI_SHOWN_STATUSES
 
 
 @dataclass
@@ -74,6 +86,10 @@ class Colpo:
         return self.probability - self.p_season
 
     @property
+    def shown(self) -> bool:
+        return self.thesis >= SHOW_MIN[self.kind]
+
+    @property
     def market_key(self) -> str:
         return f"STAT:{STAT}:{self.side}:{self.direction}:{self.line:.1f}"
 
@@ -83,7 +99,7 @@ class Colpo:
 
     def legs(self) -> dict[str, Any]:
         return {
-            "kind": self.kind, "side": self.side, "line": self.line, "direction": self.direction,
+            "kind": self.kind, "shown": self.shown, "side": self.side, "line": self.line, "direction": self.direction,
             "p_season": round(self.p_season, 4), "thesis": round(self.thesis, 4), "min_quota": self.min_quota,
             "expected_season": round(self.expected_season, 2), "reasons": self.reasons,
         }
@@ -221,7 +237,7 @@ def play_dict(p: Any, found: dict[str, Any] | None = None, analyst: dict[str, An
 
 def fixture_block(db: Session, plays: list[Any]) -> dict[str, Any] | None:
     """Colpi e gambe gia' sigillati di una partita, per la card (None se non ce ne sono)."""
-    mine = [p for p in plays if is_colpo(p.specialist)]
+    mine = [p for p in plays if is_shown(p)]
     if not mine:
         return None
     from app.services.cecchino_v5.scheda import analyst_verdicts, found_quotes
@@ -260,7 +276,8 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def trial(db: Session) -> dict[str, Any]:
-    """Stato della prova dei colpi e, a parte, delle gambe."""
+    """Stato della prova dei colpi e, a parte, delle gambe: il giudizio e' sui mostrati; `tutti` comprende anche gli
+    osservati sotto la soglia, per vedere se la soglia e' messa bene."""
     from app.models.cecchino_v5 import CecchinoV5Play
     from app.services.cecchino_v5.scheda import found_quotes
 
@@ -272,16 +289,21 @@ def trial(db: Session) -> dict[str, Any]:
     ]
     found = found_quotes(db, [int(p.id) for p in plays])
     rows: dict[str, list[dict[str, Any]]] = {KIND_COLPO: [], KIND_GAMBA: []}
+    shown: dict[str, list[dict[str, Any]]] = {KIND_COLPO: [], KIND_GAMBA: []}
     for p in plays:
         legs = p.legs_json if isinstance(p.legs_json, dict) else {}
         if legs.get("p_season") is None:
             continue
-        rows[kind_of(p.specialist)].append({
+        row = {
             "won": p.result == "vinta", "probability": float(p.probability), "p_season": float(legs["p_season"]),
             "found": (found.get(int(p.id)) or {}).get("quota"),
-        })
-    return {"colpi": summarize(rows[KIND_COLPO]), "gambe": summarize(rows[KIND_GAMBA]), "from": COLPI_FROM.isoformat(),
-            "doc": "docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md"}
+        }
+        rows[kind_of(p.specialist)].append(row)
+        if is_shown(p):
+            shown[kind_of(p.specialist)].append(row)
+    return {"colpi": summarize(shown[KIND_COLPO]), "gambe": summarize(shown[KIND_GAMBA]),
+            "tutti": {"colpi": summarize(rows[KIND_COLPO]), "gambe": summarize(rows[KIND_GAMBA])},
+            "show_min": SHOW_MIN, "from": COLPI_FROM.isoformat(), "doc": "docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md"}
 
 
 def day_list(db: Session, day: date) -> dict[str, Any]:
@@ -297,6 +319,8 @@ def day_list(db: Session, day: date) -> dict[str, Any]:
         ).all()
         if is_colpo(p.specialist)
     ]
+    observed = sum(1 for p, _ in pairs if not is_shown(p))
+    pairs = [(p, f) for p, f in pairs if is_shown(p)]
     ids = [int(p.id) for p, _ in pairs]
     found, analyst = found_quotes(db, ids), analyst_verdicts(db, ids)
     fixtures: dict[int, dict[str, Any]] = {}
@@ -310,8 +334,8 @@ def day_list(db: Session, day: date) -> dict[str, Any]:
     return {
         "day": day.isoformat(),
         "rules": {"stat": STAT, "colpo": {"band": list(THESIS_BAND), "thesis": THESIS_MIN}, "gamba": {"band": list(LEG_BAND), "thesis": LEG_MIN},
-                  "note": "Niente e' obbligatorio: un giorno senza colpi e' una risposta valida."},
-        "colpi": sum(len(r["colpi"]) for r in rows), "gambe": sum(len(r["gambe"]) for r in rows),
+                  "show_min": SHOW_MIN, "note": "Niente e' obbligatorio: un giorno senza colpi e' una risposta valida."},
+        "colpi": sum(len(r["colpi"]) for r in rows), "gambe": sum(len(r["gambe"]) for r in rows), "osservati_non_mostrati": observed,
         "fixtures_with_two_or_more_gambe": sum(1 for r in rows if len(r["gambe"]) >= 2),
         "trial": trial(db),
         "fixtures": rows,
@@ -335,12 +359,14 @@ def preview(db: Session, day: date) -> dict[str, Any]:
             continue
         for x in found:
             rows.append({
-                "fixture_id": int(f.id), "match": f"{f.home_team} - {f.away_team}", "competition": f.competition, "kind": x.kind,
+                "fixture_id": int(f.id), "match": f"{f.home_team} - {f.away_team}", "competition": f.competition, "kind": x.kind, "shown": x.shown,
                 "market_key": x.market_key, "probability": x.probability, "p_season": round(x.p_season, 4), "thesis": round(x.thesis, 4),
                 "expected": round(x.expected, 2), "expected_season": round(x.expected_season, 2), "min_quota": x.min_quota, "reasons": x.reasons,
             })
     return {
         "day": day.isoformat(), "sealed": False, "note": "Anteprima del calcolo, non sigillata: i colpi veri sono quelli della lista.",
-        "fixtures": len(fixtures), "colpi": sum(1 for r in rows if r["kind"] == KIND_COLPO), "gambe": sum(1 for r in rows if r["kind"] == KIND_GAMBA),
+        "fixtures": len(fixtures),
+        "colpi": sum(1 for r in rows if r["kind"] == KIND_COLPO and r["shown"]), "gambe": sum(1 for r in rows if r["kind"] == KIND_GAMBA and r["shown"]),
+        "osservati_non_mostrati": sum(1 for r in rows if not r["shown"]),
         "errors": errors, "rows": rows,
     }
