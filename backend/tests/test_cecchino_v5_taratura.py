@@ -40,7 +40,7 @@ def test_continuous_grows_and_keeps_over_and_under_complementary():
 
 def test_live_calibration_switches_only_for_listed_stats(monkeypatch):
     p = 0.705
-    assert pl.CALIBRATION_CONTINUOUS == () or isinstance(pl.CALIBRATION_CONTINUOUS, tuple)
+    assert pl.CALIBRATION_CONTINUOUS == ("sot", "shots", "corners", "cards")  # attive dal 08/12/2026, dopo il controllo
     monkeypatch.setattr(pl, "CALIBRATION_CONTINUOUS", ())
     assert pl.calibrate("sot", "home", p, MODEL_V53) == pl.calibrate_step("sot", "home", p, MODEL_V53)
     monkeypatch.setattr(pl, "CALIBRATION_CONTINUOUS", ("sot",))

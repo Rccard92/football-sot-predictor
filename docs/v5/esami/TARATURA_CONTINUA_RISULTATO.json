@@ -245,5 +245,722 @@
     }
    }
   }
+ },
+ "second_run": {
+  "seconds": 11.5,
+  "note": "Rilancio dopo la correzione del solo caricamento delle partite V5.3; i tiri non sono stati rifatti.",
+  "judged_in_first_run": [
+   "shots"
+  ],
+  "stats": {
+   "sot": {
+    "model": "v5.3",
+    "r": [
+     36.4,
+     99
+    ],
+    "exam_matches": 5290,
+    "confirm_matches": 1581,
+    "logloss_step_minus_continuous": {
+     "exam": {
+      "n": 5290,
+      "mean": 0.001045,
+      "lo90": 0.000845,
+      "hi90": 0.001246
+     },
+     "confirm": {
+      "n": 1581,
+      "mean": 0.000821,
+      "lo90": 0.000463,
+      "hi90": 0.00118
+     }
+    },
+    "picks": {
+     "step": {
+      "n": 5290,
+      "hit": 0.72,
+      "stated": 0.7273,
+      "gap": -0.0073,
+      "distinct_values": 6,
+      "modal_share": 0.5764,
+      "min": 0.6711,
+      "max": 0.7312,
+      "sides": {
+       "home": 3238,
+       "total": 1719,
+       "away": 333
+      }
+     },
+     "continuous": {
+      "n": 5284,
+      "hit": 0.7209,
+      "stated": 0.7253,
+      "gap": -0.0045,
+      "distinct_values": 92,
+      "modal_share": 0.0458,
+      "min": 0.6502,
+      "max": 0.7447,
+      "sides": {
+       "home": 1544,
+       "away": 1416,
+       "total": 2324
+      }
+     }
+    },
+    "fine_bands_exam": [
+     {
+      "band": [
+       0.6,
+       0.625
+      ],
+      "n": 5559,
+      "hit": 0.5985,
+      "stated": 0.6126,
+      "gap": -0.0141
+     },
+     {
+      "band": [
+       0.625,
+       0.65
+      ],
+      "n": 5369,
+      "hit": 0.6405,
+      "stated": 0.6375,
+      "gap": 0.003
+     },
+     {
+      "band": [
+       0.65,
+       0.675
+      ],
+      "n": 5422,
+      "hit": 0.652,
+      "stated": 0.6623,
+      "gap": -0.0103
+     },
+     {
+      "band": [
+       0.675,
+       0.7
+      ],
+      "n": 4965,
+      "hit": 0.6852,
+      "stated": 0.6875,
+      "gap": -0.0023
+     },
+     {
+      "band": [
+       0.7,
+       0.725
+      ],
+      "n": 5245,
+      "hit": 0.7136,
+      "stated": 0.7126,
+      "gap": 0.001
+     },
+     {
+      "band": [
+       0.725,
+       0.75
+      ],
+      "n": 5614,
+      "hit": 0.7291,
+      "stated": 0.7376,
+      "gap": -0.0086
+     },
+     {
+      "band": [
+       0.75,
+       0.775
+      ],
+      "n": 5875,
+      "hit": 0.7471,
+      "stated": 0.7625,
+      "gap": -0.0154
+     },
+     {
+      "band": [
+       0.775,
+       0.8
+      ],
+      "n": 6879,
+      "hit": 0.7755,
+      "stated": 0.7879,
+      "gap": -0.0124
+     }
+    ],
+    "worst_fine_gap": 0.0154,
+    "checks": {
+     "esame_sopra_zero": true,
+     "conferma_non_negativa": true,
+     "giocate_fedeli": true,
+     "fedele_nel_dettaglio": true
+    },
+    "passed": true,
+    "info": {
+     "pick_changed_share": 0.5197,
+     "fine_bands_exam_step": [
+      {
+       "band": [
+        0.6,
+        0.625
+       ],
+       "n": 2855,
+       "hit": 0.6182,
+       "stated": 0.6248,
+       "gap": -0.0066
+      },
+      {
+       "band": [
+        0.625,
+        0.65
+       ],
+       "n": 7372,
+       "hit": 0.6221,
+       "stated": 0.6261,
+       "gap": -0.004
+      },
+      {
+       "band": [
+        0.65,
+        0.675
+       ],
+       "n": 7325,
+       "hit": 0.6685,
+       "stated": 0.6718,
+       "gap": -0.0032
+      },
+      {
+       "band": [
+        0.675,
+        0.7
+       ],
+       "n": 3319,
+       "hit": 0.6725,
+       "stated": 0.6798,
+       "gap": -0.0074
+      },
+      {
+       "band": [
+        0.7,
+        0.725
+       ],
+       "n": 0,
+       "hit": null,
+       "stated": null,
+       "gap": null
+      },
+      {
+       "band": [
+        0.725,
+        0.75
+       ],
+       "n": 11518,
+       "hit": 0.7228,
+       "stated": 0.7279,
+       "gap": -0.0051
+      },
+      {
+       "band": [
+        0.75,
+        0.775
+       ],
+       "n": 0,
+       "hit": null,
+       "stated": null,
+       "gap": null
+      },
+      {
+       "band": [
+        0.775,
+        0.8
+       ],
+       "n": 12699,
+       "hit": 0.7658,
+       "stated": 0.78,
+       "gap": -0.0142
+      }
+     ],
+     "table_monotone": {
+      "step": true,
+      "continuous": true
+     }
+    }
+   },
+   "corners": {
+    "model": "v5.3",
+    "r": [
+     12.41,
+     73.33
+    ],
+    "exam_matches": 5290,
+    "confirm_matches": 1581,
+    "logloss_step_minus_continuous": {
+     "exam": {
+      "n": 5290,
+      "mean": 0.00068,
+      "lo90": 0.000506,
+      "hi90": 0.000855
+     },
+     "confirm": {
+      "n": 1581,
+      "mean": 0.00084,
+      "lo90": 0.000506,
+      "hi90": 0.001174
+     }
+    },
+    "picks": {
+     "step": {
+      "n": 5290,
+      "hit": 0.7318,
+      "stated": 0.7244,
+      "gap": 0.0073,
+      "distinct_values": 5,
+      "modal_share": 0.6546,
+      "min": 0.6745,
+      "max": 0.7277,
+      "sides": {
+       "away": 1368,
+       "home": 3463,
+       "total": 459
+      }
+     },
+     "continuous": {
+      "n": 5290,
+      "hit": 0.7312,
+      "stated": 0.7284,
+      "gap": 0.0028,
+      "distinct_values": 73,
+      "modal_share": 0.0541,
+      "min": 0.6647,
+      "max": 0.7447,
+      "sides": {
+       "away": 1555,
+       "total": 1921,
+       "home": 1814
+      }
+     }
+    },
+    "fine_bands_exam": [
+     {
+      "band": [
+       0.6,
+       0.625
+      ],
+      "n": 6019,
+      "hit": 0.6072,
+      "stated": 0.6124,
+      "gap": -0.0052
+     },
+     {
+      "band": [
+       0.625,
+       0.65
+      ],
+      "n": 5907,
+      "hit": 0.642,
+      "stated": 0.6376,
+      "gap": 0.0043
+     },
+     {
+      "band": [
+       0.65,
+       0.675
+      ],
+      "n": 5992,
+      "hit": 0.6557,
+      "stated": 0.6624,
+      "gap": -0.0067
+     },
+     {
+      "band": [
+       0.675,
+       0.7
+      ],
+      "n": 6045,
+      "hit": 0.6804,
+      "stated": 0.6879,
+      "gap": -0.0075
+     },
+     {
+      "band": [
+       0.7,
+       0.725
+      ],
+      "n": 6589,
+      "hit": 0.7097,
+      "stated": 0.7126,
+      "gap": -0.0029
+     },
+     {
+      "band": [
+       0.725,
+       0.75
+      ],
+      "n": 7265,
+      "hit": 0.7405,
+      "stated": 0.7375,
+      "gap": 0.003
+     },
+     {
+      "band": [
+       0.75,
+       0.775
+      ],
+      "n": 7743,
+      "hit": 0.7607,
+      "stated": 0.7622,
+      "gap": -0.0015
+     },
+     {
+      "band": [
+       0.775,
+       0.8
+      ],
+      "n": 7333,
+      "hit": 0.7859,
+      "stated": 0.7877,
+      "gap": -0.0018
+     }
+    ],
+    "worst_fine_gap": 0.0075,
+    "checks": {
+     "esame_sopra_zero": true,
+     "conferma_non_negativa": true,
+     "giocate_fedeli": true,
+     "fedele_nel_dettaglio": true
+    },
+    "passed": true,
+    "info": {
+     "pick_changed_share": 0.52,
+     "fine_bands_exam_step": [
+      {
+       "band": [
+        0.6,
+        0.625
+       ],
+       "n": 8339,
+       "hit": 0.6279,
+       "stated": 0.6226,
+       "gap": 0.0053
+      },
+      {
+       "band": [
+        0.625,
+        0.65
+       ],
+       "n": 3314,
+       "hit": 0.6147,
+       "stated": 0.6256,
+       "gap": -0.0109
+      },
+      {
+       "band": [
+        0.65,
+        0.675
+       ],
+       "n": 8746,
+       "hit": 0.6594,
+       "stated": 0.6717,
+       "gap": -0.0123
+      },
+      {
+       "band": [
+        0.675,
+        0.7
+       ],
+       "n": 3528,
+       "hit": 0.6859,
+       "stated": 0.6819,
+       "gap": 0.0041
+      },
+      {
+       "band": [
+        0.7,
+        0.725
+       ],
+       "n": 5235,
+       "hit": 0.7247,
+       "stated": 0.7219,
+       "gap": 0.0029
+      },
+      {
+       "band": [
+        0.725,
+        0.75
+       ],
+       "n": 8119,
+       "hit": 0.725,
+       "stated": 0.727,
+       "gap": -0.002
+      },
+      {
+       "band": [
+        0.75,
+        0.775
+       ],
+       "n": 14786,
+       "hit": 0.7711,
+       "stated": 0.7712,
+       "gap": -0.0001
+      },
+      {
+       "band": [
+        0.775,
+        0.8
+       ],
+       "n": 0,
+       "hit": null,
+       "stated": null,
+       "gap": null
+      }
+     ],
+     "table_monotone": {
+      "step": true,
+      "continuous": true
+     }
+    }
+   },
+   "cards": {
+    "model": "v5.3",
+    "r": [
+     26.18,
+     17.49
+    ],
+    "exam_matches": 5290,
+    "confirm_matches": 1580,
+    "logloss_step_minus_continuous": {
+     "exam": {
+      "n": 5290,
+      "mean": 0.000721,
+      "lo90": 0.000516,
+      "hi90": 0.000926
+     },
+     "confirm": {
+      "n": 1580,
+      "mean": 0.001094,
+      "lo90": 0.000694,
+      "hi90": 0.001493
+     }
+    },
+    "picks": {
+     "step": {
+      "n": 5200,
+      "hit": 0.73,
+      "stated": 0.7297,
+      "gap": 0.0003,
+      "distinct_values": 6,
+      "modal_share": 0.4673,
+      "min": 0.6696,
+      "max": 0.7404,
+      "sides": {
+       "away": 2147,
+       "total": 2686,
+       "home": 367
+      }
+     },
+     "continuous": {
+      "n": 5105,
+      "hit": 0.7122,
+      "stated": 0.7211,
+      "gap": -0.0088,
+      "distinct_values": 96,
+      "modal_share": 0.0331,
+      "min": 0.6504,
+      "max": 0.7447,
+      "sides": {
+       "total": 2428,
+       "away": 1688,
+       "home": 989
+      }
+     }
+    },
+    "fine_bands_exam": [
+     {
+      "band": [
+       0.6,
+       0.625
+      ],
+      "n": 3756,
+      "hit": 0.6147,
+      "stated": 0.6126,
+      "gap": 0.0021
+     },
+     {
+      "band": [
+       0.625,
+       0.65
+      ],
+      "n": 3305,
+      "hit": 0.6454,
+      "stated": 0.6377,
+      "gap": 0.0077
+     },
+     {
+      "band": [
+       0.65,
+       0.675
+      ],
+      "n": 3300,
+      "hit": 0.6624,
+      "stated": 0.6624,
+      "gap": 0.0001
+     },
+     {
+      "band": [
+       0.675,
+       0.7
+      ],
+      "n": 3409,
+      "hit": 0.6908,
+      "stated": 0.6878,
+      "gap": 0.003
+     },
+     {
+      "band": [
+       0.7,
+       0.725
+      ],
+      "n": 4325,
+      "hit": 0.7071,
+      "stated": 0.7127,
+      "gap": -0.0056
+     },
+     {
+      "band": [
+       0.725,
+       0.75
+      ],
+      "n": 4233,
+      "hit": 0.7276,
+      "stated": 0.7373,
+      "gap": -0.0097
+     },
+     {
+      "band": [
+       0.75,
+       0.775
+      ],
+      "n": 4274,
+      "hit": 0.7658,
+      "stated": 0.7625,
+      "gap": 0.0033
+     },
+     {
+      "band": [
+       0.775,
+       0.8
+      ],
+      "n": 4590,
+      "hit": 0.7898,
+      "stated": 0.7876,
+      "gap": 0.0021
+     }
+    ],
+    "worst_fine_gap": 0.0097,
+    "checks": {
+     "esame_sopra_zero": true,
+     "conferma_non_negativa": true,
+     "giocate_fedeli": true,
+     "fedele_nel_dettaglio": true
+    },
+    "passed": true,
+    "info": {
+     "pick_changed_share": 0.4329,
+     "fine_bands_exam_step": [
+      {
+       "band": [
+        0.6,
+        0.625
+       ],
+       "n": 0,
+       "hit": null,
+       "stated": null,
+       "gap": null
+      },
+      {
+       "band": [
+        0.625,
+        0.65
+       ],
+       "n": 7356,
+       "hit": 0.6344,
+       "stated": 0.629,
+       "gap": 0.0055
+      },
+      {
+       "band": [
+        0.65,
+        0.675
+       ],
+       "n": 1858,
+       "hit": 0.6846,
+       "stated": 0.6696,
+       "gap": 0.015
+      },
+      {
+       "band": [
+        0.675,
+        0.7
+       ],
+       "n": 3562,
+       "hit": 0.6802,
+       "stated": 0.6875,
+       "gap": -0.0073
+      },
+      {
+       "band": [
+        0.7,
+        0.725
+       ],
+       "n": 2459,
+       "hit": 0.6926,
+       "stated": 0.7002,
+       "gap": -0.0076
+      },
+      {
+       "band": [
+        0.725,
+        0.75
+       ],
+       "n": 8071,
+       "hit": 0.7305,
+       "stated": 0.7355,
+       "gap": -0.005
+      },
+      {
+       "band": [
+        0.75,
+        0.775
+       ],
+       "n": 0,
+       "hit": null,
+       "stated": null,
+       "gap": null
+      },
+      {
+       "band": [
+        0.775,
+        0.8
+       ],
+       "n": 8819,
+       "hit": 0.789,
+       "stated": 0.7838,
+       "gap": 0.0052
+      }
+     ],
+     "table_monotone": {
+      "step": true,
+      "continuous": true
+     }
+    }
+   }
+  }
+ },
+ "passed": {
+  "shots": true,
+  "sot": true,
+  "corners": true,
+  "cards": true
  }
 }

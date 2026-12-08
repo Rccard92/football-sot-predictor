@@ -340,13 +340,17 @@ def test_line_table_uses_the_dispersion_and_bins_of_the_model():
     # i tiri non sono sulla V5.3: anche chiedendola restano dispersione e fasce della fase 2
     assert playable.line_table("shots", "total", 26.0, [25.5], v53_live.MODEL_V53) == playable.line_table("shots", "total", 26.0, [25.5])
 
-    def expected(table, p):
-        b = int(p / 0.05)
+    def band(table, b):
         n, w = table["cards"]["home"][b]
         return (w + PLAYABLE_SMOOTH * (0.05 * b + 0.025)) / (n + PLAYABLE_SMOOTH)
 
-    assert playable.calibrate("cards", "home", 0.72) == pytest.approx(expected(PLAYABLE_CALIBRATION, 0.72))
-    assert playable.calibrate("cards", "home", 0.72, v53_live.MODEL_V53) == pytest.approx(expected(V53_CALIBRATION, 0.72))
+    # a gradini: il valore della fascia 70-75%, con le fasce del modello chiesto
+    assert playable.calibrate_step("cards", "home", 0.72) == pytest.approx(band(PLAYABLE_CALIBRATION, 14))
+    assert playable.calibrate_step("cards", "home", 0.72, v53_live.MODEL_V53) == pytest.approx(band(V53_CALIBRATION, 14))
+    # dal vivo (08/12/2026, taratura continua): 0,72 sta a nove decimi della strada fra il centro della fascia 65-70% e
+    # quello della fascia 70-75%, sempre con le fasce del modello chiesto
+    for model, table in ((v53_live.MODEL_FASE2, PLAYABLE_CALIBRATION), (v53_live.MODEL_V53, V53_CALIBRATION)):
+        assert playable.calibrate("cards", "home", 0.72, model) == pytest.approx(0.1 * band(table, 13) + 0.9 * band(table, 14))
 
 
 def test_picks_carry_the_model_that_made_them():
