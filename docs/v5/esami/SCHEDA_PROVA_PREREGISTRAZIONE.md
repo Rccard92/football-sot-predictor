@@ -82,3 +82,10 @@ tiri in porta del giocatore 13 su 19, falli 11 su 17, parate 15 su 22. Nessun me
   Modello, regola del consiglio (la linea più probabile che paga ancora 1,41, con almeno il 65%) e soglie della prova
   non cambiano. **La prova non riparte**: i consigli sigillati prima restano com'erano e si contano insieme ai nuovi; la
   versione permette di separarli. Vale solo per i consigli sigillati dopo.
+- 08/12/2026 — **solo mercati che si giocano su Bet365** (richiesta dell'utente; `bet365_markets.py`). In un
+  campionato dove Bet365 non ha un mercato, il consiglio di quel mercato non si mostra più: si sigilla come «nascosta»
+  con il motivo, e continua a contare nella misura del mercato come le altre nascoste. Escluso da subito solo ciò che è
+  certo: in **Serie B** tiri di squadra, tiri in porta di squadra, falli del giocatore e parate (sito letto il
+  08/12/2026 e nessuna quota Bet365 in 110 partite dal 01/10). Per gli altri campionati si procede come se ci fosse
+  tutto: l'utente segnala con il pulsante «Non c'è su Bet365» quando un mercato manca, e la lista si aggiorna dopo
+  verifica. Soglie e regole della prova non cambiano; vale per i consigli sigillati dopo.

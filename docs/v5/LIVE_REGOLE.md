@@ -184,3 +184,24 @@ Regole complete in `docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md`, scritte prim
 - **Prova**: giocate confermate contro scartate sullo scarto fra esito e stima; giudizio a 300 giocate giudicate con
   esito e almeno 40 scarti; a 600 con meno di 40 scarti è bocciato come filtro. Se bocciato i giudizi spariscono
   dalla scheda; se promosso decide l'utente cosa fare delle scartate.
+
+## Aggiornamento del 08/12/2026 (pomeriggio): solo mercati che si giocano su Bet365
+
+Richiesta dell'utente: il Cecchino deve proporre solo ciò che si può giocare su Bet365. Codice in
+`backend/app/services/cecchino_v5/bet365_markets.py`.
+
+- **Lista dei mercati assenti** (`MISSING`, campionato → mercati della scheda): un mercato in lista non si mostra più
+  in quel campionato. Il consiglio della scheda si sigilla «nascosta» con il motivo; singole e multiple restano
+  «osservate». Così il mercato continua a misurarsi e niente si cancella.
+- **Cosa c'è in lista oggi**: solo la Serie B, con tiri di squadra, tiri in porta di squadra, falli del giocatore e
+  parate. Verificato sul sito il 08/12/2026 e nell'archivio delle quote Bet365 (110 partite dal 01/10).
+- **Tutto il resto resta aperto**: dove c'è un dubbio si procede come se il mercato ci fosse.
+- **Pulsante «Non c'è su Bet365»**: accanto a «Ho trovato la quota», su ogni giocata mostrata e non ancora chiusa.
+  Salva la segnalazione (`cecchino_v5_market_reports`: giocata, campionato, mercato, chi, quando); si può annullare, e
+  l'annullamento non cancella la riga. La segnalazione non cambia la giocata.
+- **Aggiornamento della lista**: quando l'utente lo chiede dalla chat si legge
+  `GET /api/cecchino/v5/mercati-assenti` (segnalazioni per campionato e mercato, e cosa è già escluso), si verifica
+  con l'archivio delle quote e, se serve, sul sito, poi si aggiunge la voce a `MISSING` e si pubblica.
+- **Limite**: l'archivio contiene ciò che il fornitore passa di Bet365 (una linea per mercato, niente mercati presenti
+  solo nel Bet Builder); il sito apre alcuni mercati solo vicino alla partita. Per questo una voce entra in lista solo
+  dopo una verifica, non per un singolo «non risulta».
