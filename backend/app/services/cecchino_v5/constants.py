@@ -201,6 +201,9 @@ PLAYABLE_EXAM_HIT: dict[str, tuple[int, float]] = {
 }
 PLAYABLE_MIN_QUOTA = 1.20
 PLAYABLE_SMOOTH = 20.0
+# Statistiche di squadra con la taratura continua (docs/v5/esami/TARATURA_CONTINUA_PREREGISTRAZIONE.md): il valore della
+# fascia vale al suo centro e fra due centri si passa in linea retta. Entra qui solo chi ha passato il controllo.
+CALIBRATION_CONTINUOUS: tuple[str, ...] = ()
 
 
 def _bins(pairs: tuple[tuple[int, int], ...]) -> dict[int, tuple[int, int]]:

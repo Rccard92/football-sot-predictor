@@ -234,6 +234,15 @@ def get_rosa_exam(start: bool = Query(default=False)) -> JSONResponse:
     return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
 
 
+@router.get("/v5/taratura-exam")
+def get_taratura_exam(start: bool = Query(default=False)) -> JSONResponse:
+    """Controllo sulla taratura continua (docs/v5/esami/TARATURA_CONTINUA_PREREGISTRAZIONE.md): `start=true` lo avvia
+    in sottofondo, una volta sola."""
+    from app.services.cecchino_v5.taratura_exam import exam_state
+
+    return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
+
+
 @router.get("/v5/assenze-exam")
 def get_assenze_exam(start: bool = Query(default=False)) -> JSONResponse:
     """Esame assenze dei titolari e tiri in porta (docs/v5/esami/ASSENZE_V1_PREREGISTRAZIONE.md): `start=true` lo avvia in
