@@ -456,6 +456,12 @@ def live_row(
     }
 
 
+def _bet365_where(play: Any) -> str | None:
+    from app.services.cecchino_v5.bet365_markets import where_of_play
+
+    return where_of_play(play)
+
+
 def sealed_row(
     market: str, label: str, kind: str, play: Any, g: dict[str, Any], found: dict[str, Any] | None = None,
     analyst: dict[str, Any] | None = None, report: dict[str, Any] | None = None,
@@ -481,6 +487,8 @@ def sealed_row(
         "analyst": analyst,
         # segnalazione «non c'è su Bet365» (bet365_markets.py): l'utente l'ha cercata e il mercato non c'era
         "bet365_report": report,
+        # dove si trova su Bet365, per i mercati verificati presenti ma in un punto diverso da quello atteso
+        "bet365_where": _bet365_where(play),
     }
     return {
         "market": market, "label": label, "kind": kind, "state": g["state"], "track": g,

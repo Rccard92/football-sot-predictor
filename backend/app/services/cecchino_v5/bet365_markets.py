@@ -37,7 +37,11 @@ PRESENT: dict[str, dict[str, str]] = {
     # Championship, 5 segnalazioni del 08/12/2026: le schede «Tiri» e «Altro» sono vuote, ma le linee ci sono in
     # «Bet Builder Max» (Millwall 1,5-6,5 e totale 4,5-9,5, piu' di e meno di). L'utente ha confermato lo stesso giorno
     # che li' Bet365 accetta anche una sola selezione: il mercato vale quindi anche come singola.
-    "E1": {"porta_squadra": "Bet Builder Max › Totale tiri in porta › menu «entrambe le squadre in totale» per scegliere la squadra"},
+    "E1": {"porta_squadra": "Bet Builder Max › Totale tiri in porta"},
+}
+# passo in piu' per le linee di una sola squadra (la sezione si apre sul totale della partita)
+PRESENT_TEAM_STEP: dict[str, dict[str, str]] = {
+    "E1": {"porta_squadra": "scegli la squadra dal menu"},
 }
 REASON = "Su Bet365 questo mercato non c'è in questo campionato."
 MARKET_LABELS: dict[str, str] = {key: label for key, label, _kind, _stat in CONS_MARKETS}
@@ -57,6 +61,16 @@ def market_of_play(play: Any) -> str | None:
     from app.services.cecchino_v5.scheda import market_of
 
     return market_of(play.market_key or "")
+
+
+def where_of_play(play: Any, league_code: str | None = None) -> str | None:
+    """Riga «dove si trova su Bet365» di una giocata (dal 08/12/2026, chiesta dall'utente): solo per i mercati verificati
+    presenti in un punto del sito diverso da quello atteso. Solo informazione, non cambia la giocata."""
+    league, market = league_code or getattr(play, "league_code", None), market_of_play(play)
+    where = present(league, market)
+    parts = (play.market_key or "").split(":")
+    step = PRESENT_TEAM_STEP.get(league or "", {}).get(market or "") if len(parts) == 5 and parts[2] in ("home", "away") else None
+    return f"{where} › {step}" if where and step else where
 
 
 class ReportError(Exception):
