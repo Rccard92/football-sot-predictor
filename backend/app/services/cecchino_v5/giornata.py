@@ -22,6 +22,31 @@ KIND_SINGOLA, KIND_MULTIPLA, KIND_SCHEDA = "singola", "multipla", "scheda"
 KIND_BY_STATUS = {STATUS_COLPO: KIND_SINGOLA, STATUS_GAMBA: KIND_MULTIPLA, STATUS_CONS_SHOWN: KIND_SCHEDA}
 KIND_ORDER = {KIND_SINGOLA: 0, KIND_MULTIPLA: 1, KIND_SCHEDA: 2}
 DAYS_AROUND = 7
+# Livello di rischio della giocata, dalla probabilita' del modello (08/12/2026, richiesta dell'utente). Dice quanto il
+# modello ci crede, non quanto ha avuto ragione: nessun mercato ha ancora finito la sua prova.
+LEVEL_PRUDENTE, LEVEL_MEDIA, LEVEL_RISCHIOSA = "prudente", "media", "rischiosa"
+LEVEL_MIN_PRUDENTE, LEVEL_MIN_MEDIA = 0.70, 0.62
+STATS = ("sot", "shots", "corners", "cards", "fouls", "saves")  # per l'icona del mercato
+TEAM_LOGO_URL = "https://media.api-sports.io/football/teams/{id}.png"  # gli stessi stemmi di Cecchino Today
+LEAGUE_LOGO_URL = "https://media.api-sports.io/football/leagues/{id}.png"
+
+
+def level_of(probability: float | None) -> str | None:
+    if probability is None:
+        return None
+    if probability >= LEVEL_MIN_PRUDENTE:
+        return LEVEL_PRUDENTE
+    return LEVEL_MEDIA if probability >= LEVEL_MIN_MEDIA else LEVEL_RISCHIOSA
+
+
+def stat_of(market_key: str | None) -> str | None:
+    """STAT:<statistica>:... e PLAYER:<statistica>:... -> statistica, per l'icona; None se non e' fra quelle note."""
+    parts = (market_key or "").split(":")
+    return parts[1] if len(parts) >= 2 and parts[0] in ("STAT", "PLAYER") and parts[1] in STATS else None
+
+
+def _logo(template: str, api_id: Any) -> str | None:
+    return template.format(id=int(api_id)) if api_id else None
 
 
 def play_row(p: Any, found: dict[str, Any] | None, analyst: dict[str, Any] | None) -> dict[str, Any]:
@@ -39,7 +64,8 @@ def play_row(p: Any, found: dict[str, Any] | None, analyst: dict[str, Any] | Non
         min_quota = round(CONS_EDGE / p.probability, 2) if kind == KIND_SCHEDA and p.probability else p.quota
     return {
         "play_id": int(p.id), "kind": kind, "market": market_text(p.specialist), "label": p.label or legs.get("pick_label"),
-        "market_key": p.market_key, "probability": p.probability, "p_season": legs.get("p_season"),
+        "market_key": p.market_key, "stat": stat_of(p.market_key), "scope": "player" if (p.market_key or "").startswith("PLAYER:") else "team",
+        "probability": p.probability, "level": level_of(p.probability), "p_season": legs.get("p_season"),
         "quota": quota, "bookmaker": book, "min_quota": min_quota, "found": found, "analyst": analyst, "result": p.result,
         "best_quota": (found or {}).get("quota") or quota or min_quota,
     }
@@ -53,6 +79,8 @@ def fixture_row(f: Any, plays: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "fixture_id": int(f.id), "league_code": f.league_code, "competition": f.competition,
         "home_team": f.home_team, "away_team": f.away_team,
+        "home_logo": _logo(TEAM_LOGO_URL, f.home_team_api_id), "away_logo": _logo(TEAM_LOGO_URL, f.away_team_api_id),
+        "league_logo": _logo(LEAGUE_LOGO_URL, f.api_league_id),
         "kickoff_at": f.kickoff_at.isoformat() if f.kickoff_at else None,
         "status": f.status, "score": [f.ft_home, f.ft_away] if f.ft_home is not None and f.ft_away is not None else None,
         "plays": plays, "top": plays[0] if plays else None, "counts": counts,
@@ -98,6 +126,7 @@ def day_board(db: Session, day: date) -> dict[str, Any]:
             KIND_SINGOLA: kind_summary(KIND_SINGOLA), KIND_MULTIPLA: kind_summary(KIND_MULTIPLA), KIND_SCHEDA: kind_summary(KIND_SCHEDA),
         },
         "leagues": sorted(leagues.values(), key=lambda lg: lg["name"] or ""),
+        "levels": {"prudente": LEVEL_MIN_PRUDENTE, "media": LEVEL_MIN_MEDIA},
         # giorni vicini con partite dei 16 campionati, per le frecce della pagina
         "days": [{"day": d.isoformat(), "fixtures": int(n)} for d, n in sorted(around.items())],
         "fixtures": rows,

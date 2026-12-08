@@ -677,14 +677,14 @@ function AnalystLine({ a }: { a: V5AnalystVerdict }) {
 // Stato detto con le parole del marchio, legato a un dato vero: "agganciata" = mercato promosso dalla sua prova,
 // "in mira" = mercato in prova, "fuori tiro" = nessun consiglio (regola non passata, mercato escluso o bocciato).
 
-type ReticleMark = 'locked' | 'aim' | 'won' | 'lost' | 'off'
+export type ReticleMark = 'locked' | 'aim' | 'won' | 'lost' | 'off'
 
 const RETICLE_R = 15
 const RETICLE_C = 2 * Math.PI * RETICLE_R
 
 /** Il mirino del logo (anello, tacca sopra e sotto, punto al centro) come misura: l'anello si riempie con la
  *  probabilità; al centro lo stato. Il punto rosso del marchio compare solo sulle giocate agganciate. */
-function Reticle({ p, mark, size, label }: { p: number | null; mark: ReticleMark; size: number; label: string }) {
+export function Reticle({ p, mark, size, label }: { p: number | null; mark: ReticleMark; size: number; label: string }) {
   const [drawn, setDrawn] = useState(false)
   useEffect(() => {
     const id = requestAnimationFrame(() => setDrawn(true))
