@@ -316,3 +316,31 @@ def day_list(db: Session, day: date) -> dict[str, Any]:
         "trial": trial(db),
         "fixtures": rows,
     }
+
+
+def preview(db: Session, day: date) -> dict[str, Any]:
+    """Cosa darebbe la regola adesso sulle partite del giorno, senza sigillare niente: serve a controllare il calcolo.
+    I colpi veri sono solo quelli sigillati con la lista (`day_list`)."""
+    from app.models.cecchino_v4 import CecchinoV4Fixture
+    from app.services.cecchino_v5.fixture_view import cached_history
+
+    fixtures = list(db.execute(select(CecchinoV4Fixture).where(CecchinoV4Fixture.match_date == day).order_by(CecchinoV4Fixture.kickoff_at)).scalars())
+    hist, state = cached_history(db), season_state(db, day)
+    rows, errors = [], []
+    for f in fixtures:
+        try:
+            found = fixture_colpi(hist, state, f)
+        except Exception as exc:  # noqa: BLE001 - l'anteprima deve dire quale partita non si calcola
+            errors.append(f"{f.id}: {exc.__class__.__name__}: {exc}"[:200])
+            continue
+        for x in found:
+            rows.append({
+                "fixture_id": int(f.id), "match": f"{f.home_team} - {f.away_team}", "competition": f.competition, "kind": x.kind,
+                "market_key": x.market_key, "probability": x.probability, "p_season": round(x.p_season, 4), "thesis": round(x.thesis, 4),
+                "expected": round(x.expected, 2), "expected_season": round(x.expected_season, 2), "min_quota": x.min_quota, "reasons": x.reasons,
+            })
+    return {
+        "day": day.isoformat(), "sealed": False, "note": "Anteprima del calcolo, non sigillata: i colpi veri sono quelli della lista.",
+        "fixtures": len(fixtures), "colpi": sum(1 for r in rows if r["kind"] == KIND_COLPO), "gambe": sum(1 for r in rows if r["kind"] == KIND_GAMBA),
+        "errors": errors, "rows": rows,
+    }

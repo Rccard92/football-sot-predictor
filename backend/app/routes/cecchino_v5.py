@@ -202,6 +202,14 @@ def get_v5_colpi(date_: str | None = Query(default=None, alias="date"), db: Sess
     return JSONResponse(content=jsonable_encoder(day_list(db, _parse_date(date_))))
 
 
+@router.get("/v5/colpi/anteprima")
+def get_v5_colpi_preview(date_: str | None = Query(default=None, alias="date"), db: Session = Depends(readonly_session)) -> JSONResponse:
+    """Cosa darebbe adesso la regola dei colpi scelti sulle partite del giorno, senza sigillare niente (controllo del calcolo)."""
+    from app.services.cecchino_v5.colpi import preview
+
+    return JSONResponse(content=jsonable_encoder(preview(db, _parse_date(date_))))
+
+
 @router.get("/v5/rosa-exam")
 def get_rosa_exam(start: bool = Query(default=False)) -> JSONResponse:
     """Esame V5 dalla rosa (docs/v5/esami/ROSA_V1_PREREGISTRAZIONE.md): `start=true` lo avvia in sottofondo, una volta sola."""
