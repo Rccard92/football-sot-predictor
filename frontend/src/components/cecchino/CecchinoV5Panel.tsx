@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  fetchV5Fixture,
   fetchV5TodayFixture,
   saveV5FoundQuote,
   type V5Candidate,
@@ -214,20 +215,21 @@ function DynamicBlock({ d, home, away }: { d: V5Dynamic; home: string; away: str
   )
 }
 
-function useV5Fixture(todayFixtureId: number) {
+/** `byV4`: l'id è quello della partita dei 16 campionati (pagina «Cecchino V5»), non quello di Cecchino Today. */
+function useV5Fixture(fixtureId: number, byV4 = false) {
   const [data, setData] = useState<V5FixtureView | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
     setData(null)
     setError(null)
-    fetchV5TodayFixture(todayFixtureId)
+    ;(byV4 ? fetchV5Fixture(fixtureId) : fetchV5TodayFixture(fixtureId))
       .then((d) => alive && setData(d))
       .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)))
     return () => {
       alive = false
     }
-  }, [todayFixtureId])
+  }, [fixtureId, byV4])
   return { data, error, loading: !data && !error }
 }
 
@@ -1240,8 +1242,8 @@ function LineupCard({ lu }: { lu: V5Lineup }) {
   )
 }
 
-export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) {
-  const { data, error, loading } = useV5Fixture(todayFixtureId)
+export function CecchinoV5Panel({ todayFixtureId, v4FixtureId }: { todayFixtureId?: number; v4FixtureId?: number }) {
+  const { data, error, loading } = useV5Fixture(v4FixtureId ?? todayFixtureId ?? 0, v4FixtureId != null)
   if (loading) return <div className={`${todayCard} ${todayCardPadding} h-48 animate-pulse`} aria-busy="true" />
   if (error) return <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>
   if (!data || data.status !== 'ok' || !data.specialists || !data.rules) {

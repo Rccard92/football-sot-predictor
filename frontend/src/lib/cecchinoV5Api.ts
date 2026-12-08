@@ -472,3 +472,60 @@ export type V5FixtureView = {
 export function fetchV5TodayFixture(todayFixtureId: number): Promise<V5FixtureView> {
   return requestJson<V5FixtureView>(`/api/cecchino/v5/today-fixture/${todayFixtureId}`)
 }
+
+/** La stessa scheda, aperta dalla pagina «Cecchino V5» con l'id della partita dei 16 campionati. */
+export function fetchV5Fixture(v4FixtureId: number): Promise<V5FixtureView> {
+  return requestJson<V5FixtureView>(`/api/cecchino/v5/fixture/${v4FixtureId}`)
+}
+
+// --- Pagina «Cecchino V5»: le partite dei 16 campionati con le giocate mostrate (08/12/2026) ----------------
+export type V5BoardKind = 'singola' | 'multipla' | 'scheda'
+
+export type V5BoardPlay = {
+  play_id: number
+  kind: V5BoardKind
+  market: string
+  label: string
+  market_key: string
+  probability: number | null
+  /** probabilità secondo le medie di stagione (solo singole e multiple) */
+  p_season: number | null
+  /** quota del book al sigillo, quando c'era */
+  quota: number | null
+  bookmaker: string | null
+  min_quota: number | null
+  found: V5FoundQuote | null
+  analyst: V5AnalystVerdict | null
+  result: string | null
+  /** quota trovata, poi del book, poi la minima: quella con cui si ordina */
+  best_quota: number | null
+}
+
+export type V5BoardFixture = {
+  fixture_id: number
+  league_code: string
+  competition: string
+  home_team: string
+  away_team: string
+  kickoff_at: string | null
+  status: string
+  score: [number, number] | null
+  plays: V5BoardPlay[]
+  top: V5BoardPlay | null
+  counts: Record<V5BoardKind, number>
+  max_quota: number | null
+  max_probability: number | null
+}
+
+export type V5Board = {
+  day: string
+  leagues_total: number
+  summary: { fixtures: number; with_play: number } & Record<V5BoardKind, { fixtures: number; plays: number }>
+  leagues: { code: string; name: string; fixtures: number }[]
+  days: { day: string; fixtures: number }[]
+  fixtures: V5BoardFixture[]
+}
+
+export function fetchV5Board(day?: string): Promise<V5Board> {
+  return requestJson<V5Board>(`/api/cecchino/v5/giornata${day ? `?date=${day}` : ''}`)
+}

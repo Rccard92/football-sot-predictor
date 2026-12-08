@@ -27,6 +27,7 @@ ADMIN_TAB = "admin"
 # Schede assegnabili, nello stesso ordine del menu (chiave = indirizzo della pagina senza "/").
 TAB_CATALOG: list[dict[str, str]] = [
     {"key": "cecchino-today", "label": "Cecchino Today", "path": "/cecchino-today", "group": "Cecchino"},
+    {"key": "cecchino-v5", "label": "Cecchino V5", "path": "/cecchino-v5", "group": "Cecchino"},
     {"key": "cecchino-v4", "label": "Cecchino V4", "path": "/cecchino-v4", "group": "Cecchino"},
     {"key": "confronto-motori", "label": "Confronto motori", "path": "/confronto-motori", "group": "Cecchino"},
     {"key": "bet-builder", "label": "Bet Builder", "path": "/bet-builder", "group": "Cecchino"},
@@ -90,6 +91,14 @@ TAB_RULES: dict[str, list[Rule]] = {
         "/api/admin/cecchino/today/debug-search",
     )
     # 07/12/2026: quota trovata per un consiglio della scheda V5 (solo prima del calcio d'inizio, controllato nella rotta)
+    + [Rule(_POST, prefix="/api/cecchino/v5/scheda/quota")],
+    # 08/12/2026: solo i 16 campionati della V5, con i filtri per tipo di giocata; la scheda della partita e' la stessa
+    "cecchino-v5": _get(
+        "/api/cecchino/v5/giornata",
+        "/api/cecchino/v5/fixture",
+        "/api/cecchino/v5/analista",
+        "/api/cecchino/v5/colpi",
+    )
     + [Rule(_POST, prefix="/api/cecchino/v5/scheda/quota")],
     "cecchino-v4": _get("/api/cecchino/v4"),
     "confronto-motori": _get("/api/cecchino/engines", "/api/cecchino/v5/plays"),

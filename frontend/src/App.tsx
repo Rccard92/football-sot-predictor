@@ -66,6 +66,7 @@ const LiveObservationPage = lazy(() =>
 const EnginesComparePage = lazy(() =>
   import('./pages/EnginesComparePage').then((m) => ({ default: m.EnginesComparePage })),
 )
+const CecchinoV5Page = lazy(() => import('./pages/CecchinoV5Page').then((m) => ({ default: m.CecchinoV5Page })))
 const ProgressioniPage = lazy(() => import('./pages/ProgressioniPage').then((m) => ({ default: m.ProgressioniPage })))
 const DiarioAnalisiPage = lazy(() =>
   import('./pages/DiarioAnalisiPage').then((m) => ({ default: m.DiarioAnalisiPage })),
@@ -116,6 +117,7 @@ export default function App() {
               </Suspense>
             }
           />
+          <Route path="/cecchino-v5" element={<Page><CecchinoV5Page /></Page>} />
           <Route path="/confronto-motori" element={<Page><EnginesComparePage /></Page>} />
           <Route path="/bet-builder" element={<Page><BetBuilderPage /></Page>} />
           <Route path="/bet-builder-v3" element={<Page><BetBuilderV3Page /></Page>} />

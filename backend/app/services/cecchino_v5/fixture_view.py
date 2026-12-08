@@ -409,6 +409,18 @@ def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
             "message": "La V5 lavora solo sulle partite dei 16 campionati principali (gli stessi della V4).",
             "version": VERSION,
         }
+    return _fixture_view(db, f)
+
+
+def fixture_view_v4(db: Session, v4_fixture_id: int) -> dict[str, Any]:
+    """La stessa scheda, aperta dalla pagina «Cecchino V5» con l'id della partita V4 (08/12/2026)."""
+    f = db.get(CecchinoV4Fixture, v4_fixture_id)
+    if f is None:
+        return {"status": "not_found", "message": "Partita non trovata."}
+    return _fixture_view(db, f)
+
+
+def _fixture_view(db: Session, f: CecchinoV4Fixture) -> dict[str, Any]:
     goals = db.execute(
         select(CecchinoV4Prediction.payload_json).where(
             CecchinoV4Prediction.fixture_id == f.id, CecchinoV4Prediction.kind == "goals"
