@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from datetime import date
 
-VERSION = "v5_live_v4_20261208"
+VERSION = "v5_live_v5_20261208"  # 08/12/2026: taratura continua delle linee di squadra (TARATURA_CONTINUA_RISULTATO.md)
 
 STATUS_ADVISED = "consigliata"
 STATUS_OBSERVATION = "osservazione"
@@ -203,7 +203,8 @@ PLAYABLE_MIN_QUOTA = 1.20
 PLAYABLE_SMOOTH = 20.0
 # Statistiche di squadra con la taratura continua (docs/v5/esami/TARATURA_CONTINUA_PREREGISTRAZIONE.md): il valore della
 # fascia vale al suo centro e fra due centri si passa in linea retta. Entra qui solo chi ha passato il controllo.
-CALIBRATION_CONTINUOUS: tuple[str, ...] = ()
+# 08/12/2026: passano tutte e quattro (docs/v5/esami/TARATURA_CONTINUA_RISULTATO.md).
+CALIBRATION_CONTINUOUS: tuple[str, ...] = ("sot", "shots", "corners", "cards")
 
 
 def _bins(pairs: tuple[tuple[int, int], ...]) -> dict[int, tuple[int, int]]:

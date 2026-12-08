@@ -125,6 +125,18 @@ Angoli e cartellini si mostrano solo da promossi.
 - La card mostra per ogni mercato lo stato (in prova n/300, promosso, bocciato), gli esiti, la percentuale vinta
   contro la stima, il profitto e la quota media.
 
+## Aggiornamento del 08/12/2026 (sera): taratura continua delle linee di squadra (versione v5_live_v5_20261208)
+
+Controllo `docs/v5/esami/TARATURA_CONTINUA_RISULTATO.md`: passano tiri in porta, tiri, angoli e cartellini.
+
+- **Prima**: la probabilità del modello si correggeva a fasce di 5 punti; tutte le linee nella stessa fascia mostravano
+  lo stesso numero (quasi sempre 73% e quota minima 1,44) e a parità decidevano differenze minuscole fra le fasce.
+- **Adesso**: il valore della fascia vale al suo centro e fra due centri si passa in linea retta
+  (`playable.calibrate_continuous`). Stesse tabelle, nessun parametro nuovo. Vale per scheda, giocabili in
+  osservazione e verdetto.
+- **Non cambia**: modello, dispersioni, regola della scheda (la linea più probabile che paga ancora 1,41, con almeno
+  il 65%), colpi scelti, mercati dei giocatori. La prova della scheda non riparte; le giocate già sigillate restano.
+
 ## Aggiornamento del 08/12/2026: V5.3 dal vivo su tre mercati di squadra (versione v5_live_v4_20261208)
 
 L'esame V5.3 (docs/v5/esami/V53_RISULTATO.md, eseguito una volta sola il 07/12/2026) lo passano tiri in porta, angoli e
