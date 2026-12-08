@@ -95,3 +95,5 @@ Il modello, la scheda per mercato, la sua prova, il Diario analisi e le Progress
   uno ogni tre partite perché quella stima era per metà ancorata alle medie di stagione; il modello dal vivo non lo è,
   quindi si allontana più spesso. «Pochi» era la richiesta: si mostrano solo le distanze forti (1 colpo e 4 gambe sulle
   stesse 13 partite). Non è un numero da raggiungere: nei giorni senza distanze forti non si mostra niente.
+- 08/12/2026, solo nomi (richiesta dell'utente): a schermo il colpo si chiama «singola» e la gamba «multipla». Regole,
+  soglie, prova e chiavi interne (`colpo_*`, `gamba_*`) non cambiano.

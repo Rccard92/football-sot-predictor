@@ -244,7 +244,7 @@ def test_day_list_card_block_found_quota_and_analyst(db, monkeypatch):
     assert a.save_report(db, body, now=NOW)["verdicts"]["confermo"] == 3
     assert c.day_list(db, DAY)["fixtures"][0]["colpi"][0]["analyst"]["verdict"] == "confermo"
     listed = a.dossier(db, DAY, fixture_ids=[1], now=NOW, hist=SimpleNamespace(matches=[]))["fixtures"][0]
-    assert listed["picks"][0]["market"] == "Colpo scelto (tiri in porta)" and listed["exposure"][0]["key"] == "colpo"
+    assert listed["picks"][0]["market"] == "Singola (tiri in porta)" and listed["exposure"][0]["key"] == "colpo"
     # la partita ancora non giudicata: esposta all'analista grazie al colpo (qui la 2 ha solo un consiglio senza canoni)
     index = a.dossier(db, DAY, include_all=True, now=NOW, hist=SimpleNamespace(matches=[]))["fixtures"]
     assert [(r["fixture_id"], r["exposed"]) for r in index] == [(1, True), (2, False)]
