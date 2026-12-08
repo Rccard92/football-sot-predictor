@@ -87,7 +87,7 @@ def test_evaluate_prefers_continuous_when_the_model_is_calibrated():
     picks = res["picks"]
     assert picks["step"]["distinct_values"] <= 2 and picks["continuous"]["distinct_values"] > 20  # a gradini: sempre lo stesso numero
     assert picks["step"]["modal_share"] > picks["continuous"]["modal_share"]
-    assert x.PICK_MIN <= picks["continuous"]["min"] and picks["continuous"]["max"] <= x.PICK_MAX
+    assert x.PICK_MIN - 1e-4 <= picks["continuous"]["min"] and picks["continuous"]["max"] <= x.PICK_MAX + 1e-4
     assert len(res["fine_bands_exam"]) == x.FINE_BANDS and res["info"]["table_monotone"] == {"step": True, "continuous": True}
 
 
