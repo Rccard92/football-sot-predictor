@@ -17,6 +17,9 @@ import {
   type V5PlayerLine,
   type V5ProbableLine,
   type V5AnalystVerdict,
+  type V5Colpi,
+  type V5ColpiTrialSide,
+  type V5Colpo,
   type V5Scheda,
   type V5SchedaPick,
   type V5SchedaRow,
@@ -565,7 +568,7 @@ function trackText(t: V5SchedaTrack): string | null {
 }
 
 /** Quota trovata davvero sul proprio bookmaker: solo per i consigli sigillati e prima del calcio d'inizio. */
-function FoundQuote({ pick, cta = false }: { pick: V5SchedaPick; cta?: boolean }) {
+function FoundQuote({ pick, cta = false }: { pick: Pick<V5SchedaPick, 'play_id' | 'result' | 'found' | 'min_quota'>; cta?: boolean }) {
   const [found, setFound] = useState(pick.found)
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState('')
@@ -986,6 +989,109 @@ function SchedaHero({ scheda, v }: { scheda: V5Scheda; v: V5Verdict | undefined 
   )
 }
 
+// --- Colpi scelti, in prova (08/12/2026, docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md) ---------------------------
+// Poche linee sui tiri in porta dove il modello si allontana dalle medie di stagione. Il riquadro compare solo se la
+// partita ne ha: nessun colpo è la risposta normale.
+
+function colpoMark(c: V5Colpo): ReticleMark {
+  if (c.result === 'vinta') return 'won'
+  if (c.result === 'persa') return 'lost'
+  return 'aim'
+}
+
+function trialChip(t: V5ColpiTrialSide): string {
+  if (t.state === 'reggono') return `reggono · ${t.n} chiuse`
+  if (t.state === 'non_reggono') return `non reggono · ${t.n} chiuse`
+  return `in prova ${t.n}/${t.needed}`
+}
+
+function ColpoRow({ c, size }: { c: V5Colpo; size: number }) {
+  return (
+    <li className="py-3 first:pt-0 last:pb-0" data-testid={`v5-${c.kind}`}>
+      <div className="flex items-center gap-3">
+        <Reticle p={c.probability} mark={colpoMark(c)} size={size} label={`${c.label}: stima del modello ${pct(c.probability)}`} />
+        <div className="min-w-0 flex-1">
+          <div className={`${c.kind === 'colpo' ? 'text-[15px]' : 'text-sm'} font-semibold leading-snug text-slate-900`}>{c.label}</div>
+          <div className={`${LABEL} flex flex-wrap items-center gap-x-1.5 gap-y-0.5`}>
+            <span>
+              modello <b className="text-slate-800">{pct(c.probability)}</b>
+              {c.p_season != null ? <> · medie di stagione {pct(c.p_season)}</> : null}
+            </span>
+            <ResultChip result={c.result} />
+          </div>
+        </div>
+        <div className="shrink-0 text-right">
+          <div className="text-xl font-semibold tabular-nums text-slate-900">≥ {num(c.min_quota)}</div>
+          <div className="mt-0.5 text-[11px] text-slate-500">quota minima</div>
+        </div>
+      </div>
+      <div style={{ paddingLeft: size + 12 }}>
+        {c.kind === 'colpo' && c.reasons.length ? (
+          <ul className="mt-1 space-y-0.5 text-[13px] leading-snug text-slate-600">
+            {c.reasons.map((r) => (
+              <li key={r} className="break-words">
+                {r}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {c.analyst ? <AnalystLine a={c.analyst} /> : null}
+        {c.result ? (
+          c.found ? (
+            <p className={LABEL}>
+              Quota trovata <b className="text-slate-800">{num(c.found.quota)}</b>
+            </p>
+          ) : null
+        ) : (
+          <FoundQuote pick={c} />
+        )}
+      </div>
+    </li>
+  )
+}
+
+function ColpiCard({ colpi }: { colpi: V5Colpi }) {
+  if (!colpi.colpi.length && !colpi.gambe.length) return null
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-colpi">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <h3 className={todaySectionTitle}>Colpi scelti</h3>
+        <span className={CHIP_AIM}>{trialChip(colpi.trial.colpi)}</span>
+      </div>
+      <p className={`${LABEL} mb-3`}>
+        Tiri in porta: le poche linee dove il modello dice qualcosa di diverso dalle medie di stagione. Sono in prova,
+        non ancora consigli.
+      </p>
+      {colpi.colpi.length ? (
+        <ul className="divide-y divide-slate-100">
+          {colpi.colpi.map((c) => (
+            <ColpoRow key={c.play_id} c={c} size={44} />
+          ))}
+        </ul>
+      ) : null}
+      {colpi.gambe.length ? (
+        <div className={colpi.colpi.length ? 'mt-4 border-t border-slate-100 pt-3' : ''}>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className={EYEBROW}>Gambe da combo</span>
+            <span className={CHIP_OFF}>{trialChip(colpi.trial.gambe)}</span>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {colpi.gambe.map((c) => (
+              <ColpoRow key={c.play_id} c={c} size={32} />
+            ))}
+          </ul>
+          {colpi.gambe.length >= 2 ? (
+            <p className="mt-2 text-[12px] leading-snug text-slate-500">
+              Più gambe sulla stessa partita si possono sommare, ma sono legate fra loro: la probabilità della combo
+              non è il prodotto delle singole.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
 function VerdictHero({ v }: { v: V5Verdict }) {
   return (
     <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-verdict">
@@ -1156,6 +1262,7 @@ export function CecchinoV5Panel({ todayFixtureId }: { todayFixtureId: number }) 
       ) : data.verdict ? (
         <VerdictHero v={data.verdict} />
       ) : null}
+      {data.colpi ? <ColpiCard colpi={data.colpi} /> : null}
 
       <details className="group space-y-5">
         <summary className={`${todayCard} cursor-pointer list-none px-4 py-3 text-sm font-medium text-slate-700 sm:px-5`}>

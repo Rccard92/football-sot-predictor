@@ -135,3 +135,7 @@ Le giocate `dubbio` si contano e si mostrano, ma non entrano nella misura princi
 
 - 08/12/2026, prima del primo giudizio: aggiunti i canoni di esposizione e il tetto di 15 partite al giorno, su
   richiesta dell'utente (troppe partite da analizzare). Nessun giudizio era stato salvato.
+- 08/12/2026, prima del primo giudizio: sesto canone «colpo» (la partita ha un colpo scelto,
+  `COLPI_SCELTI_PREREGISTRAZIONE.md`); l'analista giudica anche i colpi scelti e le gambe da combo della partita, come
+  le giocate della scheda. Il tetto di 15 è un massimo, non un numero da raggiungere: se le partite esposte sono due,
+  se ne guardano due. Nessun giudizio era stato salvato.

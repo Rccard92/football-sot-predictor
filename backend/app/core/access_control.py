@@ -84,6 +84,7 @@ TAB_RULES: dict[str, list[Rule]] = {
         "/api/cecchino-live/fixture",
         "/api/cecchino/v5/today-fixture",
         "/api/cecchino/v5/analista",  # 08/12/2026: dossier e giudizi dell'analista AI della V5 (solo lettura)
+        "/api/cecchino/v5/colpi",  # 08/12/2026: colpi scelti del giorno, in prova (solo lettura)
         "/api/admin/cecchino/today/scan-jobs",
         "/api/admin/cecchino/today/excluded",
         "/api/admin/cecchino/today/debug-search",

@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.services.cecchino_v5.constants import CONS_MARKETS, CONS_PREFIX, CONS_Z, STATUS_CONS_SHOWN
+from app.services.cecchino_v5.constants import COLPI_PREFIXES, COLPO_PREFIX, CONS_MARKETS, CONS_PREFIX, CONS_Z, STATUS_CONS_SHOWN
 
 logger = logging.getLogger(__name__)
 ROME = ZoneInfo("Europe/Rome")
@@ -81,6 +81,7 @@ PROTOCOL: dict[str, Any] = {
         "dati": "consiglio mostrato con dati scarsi, o storico di una squadra fermo",
         "forma": "la linea sarebbe uscita al massimo 4 volte su 10 nelle ultime partite vere",
         "rotazione": "il giocatore del consiglio e' partito titolare al massimo 2 volte nelle ultime 5",
+        "colpo": "la partita ha un colpo scelto: una linea dove il modello si allontana di almeno 8 punti dalle medie di stagione",
     },
     "regole": [
         "Non cambi mai la probabilita' del modello: dai solo il giudizio.",
@@ -113,6 +114,24 @@ def _rome(dt: datetime | None) -> str | None:
 def _started(kickoff: datetime | None, now: datetime) -> bool:
     kickoff = _aware(kickoff)
     return kickoff is None or now >= kickoff
+
+
+def is_judged(specialist: str) -> bool:
+    """Giocate che l'analista giudica: i consigli della scheda e, dal 08/12/2026, colpi scelti e gambe da combo."""
+    return specialist.startswith(CONS_PREFIX) or specialist.startswith(COLPI_PREFIXES)
+
+
+def market_text(specialist: str) -> str:
+    if specialist.startswith(COLPI_PREFIXES):
+        return "Colpo scelto (tiri in porta)" if specialist.startswith(COLPO_PREFIX) else "Gamba da combo (tiri in porta)"
+    market = market_of_specialist(specialist)
+    return _MARKET_LABEL.get(market, market)
+
+
+def market_kind(specialist: str) -> tuple[str | None, str | None]:
+    if specialist.startswith(COLPI_PREFIXES):
+        return "team", "sot"
+    return _MARKET_KIND.get(market_of_specialist(specialist), (None, None))
 
 
 def market_of_specialist(specialist: str) -> str:
@@ -204,7 +223,7 @@ def save_report(
         raise AnalystError(409, "La partita e' gia' iniziata: il giudizio si salva solo prima del calcio d'inizio.")
     plays = [
         p for p in db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id == fixture_id)).scalars()
-        if p.specialist.startswith(CONS_PREFIX)
+        if is_judged(p.specialist)
     ]
     if not plays:
         raise AnalystError(409, "La partita non ha ancora giocate sigillate della scheda.")
@@ -367,10 +386,9 @@ def _lineup(db: Session, f: Any) -> dict[str, Any] | None:
 
 def _pick_dict(p: Any, verdict: dict[str, Any] | None) -> dict[str, Any]:
     legs = p.legs_json if isinstance(p.legs_json, dict) else {}
-    market = market_of_specialist(p.specialist)
     out: dict[str, Any] = {
         "play_id": int(p.id),
-        "market": _MARKET_LABEL.get(market, market),
+        "market": market_text(p.specialist),
         "pick": legs.get("pick_label") or p.label,
         "probability": p.probability,
         "expected": round(p.expected, 2) if p.expected is not None else None,
@@ -403,7 +421,7 @@ def fixture_dossier(
     player_picks: list[tuple[int, str]] = []
     picks = []
     for p in plays:
-        kind, stat = _MARKET_KIND.get(market_of_specialist(p.specialist), (None, None))
+        kind, stat = market_kind(p.specialist)
         d = _pick_dict(p, verdicts.get(int(p.id)))
         legs = p.legs_json if isinstance(p.legs_json, dict) else {}
         if kind == "team" and stat not in team_stats:
@@ -475,7 +493,7 @@ def dossier(
     ids = [int(f.id) for f in fixtures]
     if ids:
         for p in db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id.in_(ids)).order_by(CecchinoV5Play.id)).scalars():
-            if p.specialist.startswith(CONS_PREFIX):
+            if is_judged(p.specialist):
                 by_fixture.setdefault(int(p.fixture_id), []).append(p)
     fixtures = [f for f in fixtures if by_fixture.get(int(f.id))]
     verdicts = verdicts_for(db, [int(p.id) for plays in by_fixture.values() for p in plays])
@@ -615,7 +633,7 @@ def _verdict_rows(db: Session, date_from: date | None = None, date_to: date | No
         out.append({
             "exposure": exposure.get(int(p.fixture_id)) or [],
             "play_id": int(p.id), "fixture_id": int(p.fixture_id), "day": v.day.isoformat(),
-            "market": _MARKET_LABEL.get(market_of_specialist(p.specialist), p.specialist),
+            "market": market_text(p.specialist),
             "pick": legs.get("pick_label") or p.label, "probability": p.probability, "result": p.result,
             "shown": p.status == STATUS_CONS_SHOWN, "verdict": v.verdict, "reason": v.reason, "note": v.note,
         })

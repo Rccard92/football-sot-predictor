@@ -2,11 +2,12 @@
 
 Di sabato le partite sono 80: l'analista non puo' leggerle tutte. Il Cecchino sceglie a monte, dai suoi dati, le partite
 dove il modello e' piu' fragile, e solo quelle vengono esposte all'MCP. Una partita si espone se ha almeno un consiglio
-mostrato della scheda e almeno uno di questi cinque canoni:
+mostrato della scheda (o un colpo scelto) e almeno uno di questi canoni:
 
 - assenze:    gli assenti in formazione pesano almeno il 20% dei tiri recenti della squadra, oppure due titolari
               abituali sono fuori;
 - calendario: una delle due squadre ha un'altra partita nei tre giorni prima o dopo (turnover, stanchezza);
+- colpo:      la partita ha un colpo scelto (colpi.py);
 - dati:       un consiglio mostrato ha il bollino dati scarsi, oppure lo storico di una squadra e' fermo;
 - forma:      la linea di un consiglio mostrato di squadra sarebbe uscita al massimo 4 volte su 10 nelle ultime partite
               vere, mentre il modello la stima sopra il 65%;
@@ -24,10 +25,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.services.cecchino_v5.constants import CONS_PREFIX, STATUS_CONS_SHOWN
+from app.services.cecchino_v5.constants import COLPO_PREFIX, CONS_PREFIX, STATUS_CONS_SHOWN
 
 E_ABSENCES, E_CALENDAR, E_DATA, E_FORM, E_ROTATION = "assenze", "calendario", "dati", "forma", "rotazione"
-EXPOSURE_KEYS = (E_ABSENCES, E_CALENDAR, E_DATA, E_FORM, E_ROTATION)
+E_COLPO = "colpo"  # dal 08/12/2026: la partita ha un colpo scelto (docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md)
+EXPOSURE_KEYS = (E_ABSENCES, E_CALENDAR, E_DATA, E_FORM, E_ROTATION, E_COLPO)
 
 ABSENT_SHARE = 0.20  # quota dei tiri recenti della squadra fatta dagli assenti
 ABSENT_MIN_SHOTS = 30  # tiri di squadra sotto cui la quota non si calcola
@@ -128,10 +130,15 @@ def rotation_starts(player_id: int, games: list[Game]) -> tuple[int, int] | None
 
 def fixture_reasons(f: Any, plays: list[Any], ctx: Context) -> list[dict[str, str]]:
     """Canoni che la partita soddisfa: [{key, text}]. Vuoto = non si espone. Senza consigli mostrati e' sempre vuoto."""
-    shown = [p for p in plays if p.specialist.startswith(CONS_PREFIX) and p.status == STATUS_CONS_SHOWN]
+    colpi = [p for p in plays if p.specialist.startswith(COLPO_PREFIX)]
+    shown = [p for p in plays if p.specialist.startswith(CONS_PREFIX) and p.status == STATUS_CONS_SHOWN] + colpi
     if not shown:
         return []
     out: list[dict[str, str]] = []
+    for p in colpi:
+        season = (p.legs_json or {}).get("p_season")
+        versus = f", medie {season * 100:.0f}%" if season is not None else ""
+        out.append({"key": E_COLPO, "text": f"colpo scelto: {p.label} (modello {p.probability * 100:.0f}%{versus})"})
     sides = (("casa", "home", f.home_team_api_id, f.home_team_history), ("ospite", "away", f.away_team_api_id, f.away_team_history))
     for label, side, team_id, _ in sides:
         text = absence_reason(label, (ctx.missing.get(int(f.id)) or {}).get(side) or [], ctx.games.get(int(team_id)) or [])

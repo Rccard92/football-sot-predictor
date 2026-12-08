@@ -409,3 +409,15 @@ V53_CALIBRATION: dict[str, dict[str, dict[int, tuple[int, int]]]] = {
 }
 # La prova della scheda di questi mercati riparte da zero dal giorno della V5.3 (preregistrazione, "Cosa succede dopo").
 CONS_RESTART: dict[str, date] = {"porta_squadra": V53_FROM, "angoli": V53_FROM, "cartellini": V53_FROM}
+
+
+# --- Colpi scelti, in prova (08/12/2026, docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md) ----------------------------------
+# Poche giocate sui tiri in porta di squadra dove il modello si allontana dalle medie di stagione; gambe da combo a parte.
+# Non entrano nella scheda per mercato ne' nella sua prova.
+COLPO_PREFIX = "colpo_"
+GAMBA_PREFIX = "gamba_"
+COLPI_PREFIXES = (COLPO_PREFIX, GAMBA_PREFIX)
+STATUS_COLPO = "colpo_prova"
+STATUS_GAMBA = "gamba_prova"
+SPECIALIST_LABELS.update({f"{COLPO_PREFIX}porta_{s}": "Colpo scelto, tiri in porta (in prova)" for s in ("tot", "casa", "osp")})
+SPECIALIST_LABELS.update({f"{GAMBA_PREFIX}porta_{s}": "Gamba da combo, tiri in porta (in prova)" for s in ("tot", "casa", "osp")})
