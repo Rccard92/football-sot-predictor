@@ -337,7 +337,7 @@ def test_fixture_reasons_need_a_shown_pick_and_list_every_canon():
     colpo = SimpleNamespace(id=31, specialist="colpo_porta_casa", status="colpo_prova", market_key="STAT:sot:home:under:4.5",
                             label="Casa under 4,5 tiri in porta", probability=0.59, legs_json={"p_season": 0.47})
     only = x.fixture_reasons(f, [colpo], x.Context())
-    assert only == [{"key": "colpo", "text": "colpo scelto: Casa under 4,5 tiri in porta (modello 59%, medie 47%)"}]
+    assert only == [{"key": "colpo", "text": "singola: Casa under 4,5 tiri in porta (modello 59%, medie 47%)"}]
     gamba = SimpleNamespace(id=32, specialist="gamba_porta_casa", status="gamba_prova", market_key="STAT:sot:home:under:5.5",
                             label="x", probability=0.72, legs_json={})
     assert x.fixture_reasons(f, [gamba], x.Context()) == []  # una gamba da sola non espone

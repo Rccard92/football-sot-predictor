@@ -89,7 +89,7 @@ PROTOCOL: dict[str, Any] = {
         "dati": "consiglio mostrato con dati scarsi, o storico di una squadra fermo",
         "forma": "la linea sarebbe uscita al massimo 4 volte su 10 nelle ultime partite vere",
         "rotazione": "il giocatore del consiglio e' partito titolare al massimo 2 volte nelle ultime 5",
-        "colpo": "la partita ha un colpo scelto: una linea dove il modello si allontana di almeno 8 punti dalle medie di stagione",
+        "colpo": "la partita ha una singola dei colpi scelti: una linea dove il modello si allontana di almeno 12 punti dalle medie di stagione",
     },
     "regole": [
         "Non cambi mai la probabilita' del modello: dai solo il giudizio.",
@@ -133,7 +133,7 @@ def is_judged(play: Any) -> bool:
 
 def market_text(specialist: str) -> str:
     if specialist.startswith(COLPI_PREFIXES):
-        return "Colpo scelto (tiri in porta)" if specialist.startswith(COLPO_PREFIX) else "Gamba da combo (tiri in porta)"
+        return "Singola (tiri in porta)" if specialist.startswith(COLPO_PREFIX) else "Multipla (tiri in porta)"
     market = market_of_specialist(specialist)
     return _MARKET_LABEL.get(market, market)
 

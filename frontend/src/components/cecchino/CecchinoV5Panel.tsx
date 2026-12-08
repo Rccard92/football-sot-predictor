@@ -1056,23 +1056,28 @@ function ColpiCard({ colpi }: { colpi: V5Colpi }) {
     <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-colpi">
       <div className="mb-1 flex flex-wrap items-center gap-2">
         <h3 className={todaySectionTitle}>Colpi scelti</h3>
-        <span className={CHIP_AIM}>{trialChip(colpi.trial.colpi)}</span>
       </div>
       <p className={`${LABEL} mb-3`}>
-        Tiri in porta: le poche linee dove il modello dice qualcosa di diverso dalle medie di stagione. Sono in prova,
-        non ancora consigli.
+        Tiri in porta: le poche linee dove il modello dice qualcosa di diverso dalle medie di stagione. Singola = si
+        gioca da sola; multipla = quota bassa, da mettere in una multipla. Sono in prova, non ancora consigli.
       </p>
       {colpi.colpi.length ? (
-        <ul className="divide-y divide-slate-100">
-          {colpi.colpi.map((c) => (
-            <ColpoRow key={c.play_id} c={c} size={44} />
-          ))}
-        </ul>
+        <div>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className={EYEBROW}>Singola</span>
+            <span className={CHIP_AIM}>{trialChip(colpi.trial.colpi)}</span>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {colpi.colpi.map((c) => (
+              <ColpoRow key={c.play_id} c={c} size={44} />
+            ))}
+          </ul>
+        </div>
       ) : null}
       {colpi.gambe.length ? (
         <div className={colpi.colpi.length ? 'mt-4 border-t border-slate-100 pt-3' : ''}>
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className={EYEBROW}>Gambe da combo</span>
+            <span className={EYEBROW}>Multipla</span>
             <span className={CHIP_OFF}>{trialChip(colpi.trial.gambe)}</span>
           </div>
           <ul className="divide-y divide-slate-100">
@@ -1082,8 +1087,8 @@ function ColpiCard({ colpi }: { colpi: V5Colpi }) {
           </ul>
           {colpi.gambe.length >= 2 ? (
             <p className="mt-2 text-[12px] leading-snug text-slate-500">
-              Più gambe sulla stessa partita si possono sommare, ma sono legate fra loro: la probabilità della combo
-              non è il prodotto delle singole.
+              Più linee da multipla sulla stessa partita si possono sommare, ma sono legate fra loro: la probabilità
+              della combo non è il prodotto delle probabilità di ciascuna.
             </p>
           ) : null}
         </div>

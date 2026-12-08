@@ -138,7 +138,7 @@ def fixture_reasons(f: Any, plays: list[Any], ctx: Context) -> list[dict[str, st
     for p in colpi:
         season = (p.legs_json or {}).get("p_season")
         versus = f", medie {season * 100:.0f}%" if season is not None else ""
-        out.append({"key": E_COLPO, "text": f"colpo scelto: {p.label} (modello {p.probability * 100:.0f}%{versus})"})
+        out.append({"key": E_COLPO, "text": f"singola: {p.label} (modello {p.probability * 100:.0f}%{versus})"})
     sides = (("casa", "home", f.home_team_api_id, f.home_team_history), ("ospite", "away", f.away_team_api_id, f.away_team_history))
     for label, side, team_id, _ in sides:
         text = absence_reason(label, (ctx.missing.get(int(f.id)) or {}).get(side) or [], ctx.games.get(int(team_id)) or [])

@@ -414,6 +414,7 @@ CONS_RESTART: dict[str, date] = {"porta_squadra": V53_FROM, "angoli": V53_FROM, 
 # --- Colpi scelti, in prova (08/12/2026, docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md) ----------------------------------
 # Poche giocate sui tiri in porta di squadra dove il modello si allontana dalle medie di stagione; gambe da combo a parte.
 # Non entrano nella scheda per mercato ne' nella sua prova.
+# A schermo (richiesta dell'utente, 08/12/2026): il colpo si chiama «singola», la gamba «multipla». Le chiavi restano.
 COLPO_PREFIX = "colpo_"
 GAMBA_PREFIX = "gamba_"
 COLPI_PREFIXES = (COLPO_PREFIX, GAMBA_PREFIX)
@@ -423,5 +424,5 @@ STATUS_GAMBA = "gamba_prova"
 STATUS_COLPO_OSS = "colpo_oss"
 STATUS_GAMBA_OSS = "gamba_oss"
 COLPI_SHOWN_STATUSES = (STATUS_COLPO, STATUS_GAMBA)
-SPECIALIST_LABELS.update({f"{COLPO_PREFIX}porta_{s}": "Colpo scelto, tiri in porta (in prova)" for s in ("tot", "casa", "osp")})
-SPECIALIST_LABELS.update({f"{GAMBA_PREFIX}porta_{s}": "Gamba da combo, tiri in porta (in prova)" for s in ("tot", "casa", "osp")})
+SPECIALIST_LABELS.update({f"{COLPO_PREFIX}porta_{s}": "Singola, tiri in porta (in prova)" for s in ("tot", "casa", "osp")})
+SPECIALIST_LABELS.update({f"{GAMBA_PREFIX}porta_{s}": "Multipla, tiri in porta (in prova)" for s in ("tot", "casa", "osp")})
