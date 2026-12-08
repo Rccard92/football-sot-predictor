@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
-from sqlalchemy import JSON, func, or_, select, text, update
+from sqlalchemy import JSON, case, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from app.services.api_football_client import ApiFootballError, ApiFootballQuotaExhausted
@@ -58,6 +58,8 @@ from app.services.cecchino_v4.live.normalize import (
     normalize_lineups,
     normalize_odds_item,
     normalize_players,
+    norm_player_name,
+    reconcile_roster,
     normalize_standings,
     link_player_name,
     player_lines_of,
@@ -946,9 +948,12 @@ def apply_full_item(ctx: JobContext, fx: CecchinoV4Fixture, item: dict[str, Any]
         if lineups is not None:
             fx.lineups_json = lineups
             fx.lineups_status = status
-    players = apply_lineup_starters(fx, normalize_players(item.get("players") or []))
+    # titolari dalla formazione finale della risposta; se non e' completa, da quella salvata prima della partita
+    players, final = reconcile_roster(item.get("lineups") or [], normalize_players(item.get("players") or []))
+    if not final:
+        players = apply_lineup_starters(fx, players)
     if players:
-        _merge_player_stats(ctx, fx, players)
+        _merge_player_stats(ctx, fx, players, final=final)
         if fx.players_fetched_at is None:
             fx.players_fetched_at = now
         fx.player_stats_fetched_at = now
@@ -997,23 +1002,107 @@ def _fill_full_season(ctx: JobContext, spend: Callable[[], None], counts: dict[s
 
 
 def _merge_player_stats(
-    ctx: JobContext, fx: CecchinoV4Fixture, players: list[dict[str, Any]], fields: tuple[str, ...] | None = None
+    ctx: JobContext, fx: CecchinoV4Fixture, players: list[dict[str, Any]], fields: tuple[str, ...] | None = None,
+    *, final: bool = False,
 ) -> int:
+    """Aggiorna o aggiunge le righe dei giocatori della partita; nessuna riga si cancella.
+
+    - Una riga vecchia senza codice (0 o negativo) con lo stesso nome prende il codice nuovo invece di essere doppiata.
+    - Una riga `lineup_only` (titolare che manca dalle statistiche) scrive solo il segno titolare, o si aggiunge.
+    - `final`: `players` e' l'elenco definitivo della partita (`reconcile_roster`); le righe rimaste fuori non sono
+      titolari (es. il doppione senza codice di un giocatore che poi ha avuto il suo)."""
     existing = {
         r.player_api_id: r
         for r in ctx.db.scalars(select(CecchinoV4PlayerMinutes).where(CecchinoV4PlayerMinutes.fixture_id == fx.id)).all()
     }
+    wanted = {p["player_api_id"] for p in players}
+    touched: set[int] = set()
     added = 0
     for p in players:
-        row = existing.get(p["player_api_id"])
+        p = dict(p)
+        lineup_only = bool(p.pop("lineup_only", False))
+        pid = p["player_api_id"]
+        row = existing.get(pid)
+        if row is None:
+            name = norm_player_name(p.get("player_name"))
+            row = next(
+                (r for old, r in existing.items()
+                 if old <= 0 and old not in wanted and old not in touched and r.team_api_id == p["team_api_id"]
+                 and name and norm_player_name(r.player_name) == name),
+                None,
+            )
+            if row is not None:
+                existing.pop(row.player_api_id)
+                row.player_api_id = pid
+                existing[pid] = row
         if row is None:
             ctx.db.add(CecchinoV4PlayerMinutes(fixture_id=fx.id, **p))
             added += 1
             continue
-        for field in fields or PLAYER_REFRESH_FIELDS:
+        touched.add(pid)
+        for field in (("started",) if lineup_only else (fields or PLAYER_REFRESH_FIELDS)):
             if field in p:
                 setattr(row, field, p.get(field))
+    if final:
+        for pid, row in existing.items():
+            if pid not in touched and row.started:
+                row.started = False
     return added
+
+
+# 08/12/2026: riparazione del segno titolare nelle partite 2026/27 gia' salvate (381 con una squadra non a undici).
+# Nessuna chiamata API: si rilegge la risposta completa gia' salvata e si riapplica `reconcile_roster`. Tocca solo le
+# partite ancora sbagliate, quindi dopo il primo giro non fa quasi niente; non cancella righe.
+STARTERS_REPAIR_LIMIT = 600
+
+
+def repair_starters_item(ctx: JobContext, fx: CecchinoV4Fixture, item: dict[str, Any]) -> bool:
+    players, final = reconcile_roster(item.get("lineups") or [], normalize_players(item.get("players") or []))
+    if not final or not players:
+        return False
+    _merge_player_stats(ctx, fx, players, final=True)
+    return True
+
+
+def _repair_starters(ctx: JobContext, counts: dict[str, int]) -> None:
+    starters = func.sum(case((CecchinoV4PlayerMinutes.started.is_(True), 1), else_=0))
+    season = select(CecchinoV4Fixture.id).where(CecchinoV4Fixture.season_label == FULL_SEASON_LABEL)
+    bad = (
+        select(CecchinoV4PlayerMinutes.fixture_id)
+        .where(CecchinoV4PlayerMinutes.fixture_id.in_(season))
+        .group_by(CecchinoV4PlayerMinutes.fixture_id, CecchinoV4PlayerMinutes.team_api_id)
+        .having(starters != 11)
+    )
+    todo = list(
+        ctx.db.scalars(
+            select(CecchinoV4Fixture)
+            .where(
+                CecchinoV4Fixture.season_label == FULL_SEASON_LABEL,
+                CecchinoV4Fixture.status.in_(tuple(FINAL_STATUSES)),
+                CecchinoV4Fixture.id.in_(bad),
+                CecchinoV4Fixture.id.in_(select(CecchinoV4FixtureFull.fixture_id)),
+            )
+            .order_by(CecchinoV4Fixture.kickoff_at.desc())
+            .limit(STARTERS_REPAIR_LIMIT)
+        ).all()
+    )
+    for n, fx in enumerate(todo, start=1):
+        full = ctx.db.get(CecchinoV4FixtureFull, fx.id)
+        item = full.payload_json if full is not None and isinstance(full.payload_json, dict) else None
+        ok = False
+        if item is not None:
+            try:  # una partita che non si lascia riparare non deve fermare il job: si annulla solo lei
+                with ctx.db.begin_nested():
+                    ok = repair_starters_item(ctx, fx, item)
+                    ctx.db.flush()
+            except Exception:  # noqa: BLE001
+                logger.exception("titolari: riparazione fallita per la partita %s", fx.id)
+                ok = False
+        counts["starters_repaired" if ok else "starters_unresolved"] += 1
+        if n % 50 == 0:
+            ctx.db.commit()
+            ctx.heartbeat(f"titolari {FULL_SEASON_LABEL}: {n}/{len(todo)}", None)
+    ctx.db.commit()
 
 
 # Stagioni passate (08/12/2026, richiesta dell'utente): tiri, tiri in porta, falli e cartellini di ogni giocatore e la
@@ -1123,12 +1212,14 @@ def job_history_players(ctx: JobContext) -> dict[str, Any]:
         "player_stats_fixtures": 0, "player_stats_rows_added": 0, "season_start_lists": 0, "season_start_fixtures": 0,
         "full_calls": 0, "full_fixtures": 0, "full_missing": 0,
         "past_full_calls": 0, "past_full_fixtures": 0, "past_full_missing": 0, "past_full_empty": 0, "past_player_rows_added": 0,
+        "starters_repaired": 0, "starters_unresolved": 0,
     }
 
     def spend() -> None:
         if ctx.client.calls - start_calls >= max_calls or api_calls_today(ctx.db) >= stop_today:
             raise _HistoryBudget()
 
+    _repair_starters(ctx, counts)  # nessuna chiamata API: prima di tutto, cosi' non dipende dal tetto del giorno
     try:
         _fill_season_start(ctx, spend, counts)  # partite di agosto e settembre 2026, mai caricate in V4
         _fill_full_season(ctx, spend, counts)  # tutto della stagione in corso, 20 partite a chiamata

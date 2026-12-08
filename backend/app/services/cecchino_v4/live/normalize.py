@@ -6,6 +6,8 @@ Nessun accesso a database o rete. Le chiavi di mercato seguono docs/v4/API.md.
 from __future__ import annotations
 
 import re
+import unicodedata
+import zlib
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any
@@ -248,8 +250,93 @@ def normalize_lineups(items: list[dict[str, Any]], home_team_api_id: int, away_t
 
 
 # --- giocatori -----------------------------------------------------------------------------------------
+def norm_player_name(name: Any) -> str:
+    """Nome senza accenti, punti e maiuscole, per riconoscere lo stesso giocatore fra formazione e statistiche."""
+    s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join(s.replace(".", " ").replace("-", " ").split())
+
+
+def synthetic_player_id(team_api_id: int, name: Any) -> int:
+    """Codice negativo e stabile per un giocatore che il fornitore da' senza codice (id nullo o 0): stessa squadra e
+    stesso nome danno sempre lo stesso codice, cosi' due sconosciuti della stessa partita non si sovrascrivono."""
+    return -(zlib.crc32(f"{team_api_id}:{norm_player_name(name)}".encode()) % 2_000_000_000 + 1)
+
+
+def same_player(a: Any, b: Any) -> bool:
+    """Stesso giocatore scritto in due modi: nome uguale, oppure stesso cognome e stessa iniziale («J. Schaken» e
+    «Jerayno Schaken»), oppure un nome che e' l'inizio dell'altro («Adrian Rodriguez» e «Adrian Rodriguez del Rosario»)."""
+    ta, tb = norm_player_name(a).split(), norm_player_name(b).split()
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        return True
+    if len(ta) < 2 or len(tb) < 2:
+        return False
+    short, long_ = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
+    return (ta[-1] == tb[-1] and ta[0][0] == tb[0][0]) or long_[: len(short)] == short
+
+
+def reconcile_roster(lineups: list[dict[str, Any]], players: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """Titolari dalla formazione FINALE della partita (`lineups` della risposta completa), righe da `normalize_players`.
+
+    08/12/2026: nel 2026/27 381 partite avevano una squadra con un numero di titolari diverso da undici, per tre motivi:
+    la formazione salvata un'ora prima era poi cambiata; il fornitore dava un titolare senza codice (o con un codice
+    nella formazione e un altro nelle statistiche); un titolare mancava dall'elenco delle statistiche. Qui ogni voce
+    dello startXI trova la sua riga: per codice, poi per nome; se manca, si crea una riga dalla formazione
+    (`lineup_only`: porta solo il segno titolare). Ritorna (righe, True) con undici titolari esatti per squadra, oppure
+    (righe invariate, False) se la formazione finale non ha due squadre da undici."""
+    teams: list[tuple[int, list[tuple[int | None, str, Any]]]] = []
+    for entry in lineups or []:
+        team_id = _int((entry.get("team") or {}).get("id"))
+        xi = [(_int(pl.get("id")), str(pl.get("name") or ""), pl.get("pos")) for pl in ((it or {}).get("player") or {} for it in entry.get("startXI") or [])]
+        if team_id is None or len(xi) != 11:
+            return players, False
+        teams.append((team_id, xi))
+    if len(teams) != 2 or teams[0][0] == teams[1][0]:
+        return players, False
+    out = [dict(p, started=False) for p in players]
+    for team_id, xi in teams:
+        rows = [p for p in out if p["team_api_id"] == team_id]
+        by_id = {p["player_api_id"]: p for p in rows}
+        taken: set[int] = set()
+        pending: list[tuple[int | None, str, Any]] = []
+        for pid, name, pos in xi:
+            row = by_id.get(pid) if pid is not None and pid > 0 else None
+            if row is not None and id(row) not in taken:
+                taken.add(id(row))
+                row["started"] = True
+            else:
+                pending.append((pid, name, pos))
+        for pid, name, pos in pending:
+            free = [p for p in rows if id(p) not in taken and same_player(p["player_name"], name)]
+            exact = [p for p in free if norm_player_name(p["player_name"]) == norm_player_name(name)]
+            played = [p for p in free if (p.get("minutes") or 0) > 0]
+            pick = next((group[0] for group in (exact, free, played) if len(group) == 1), None)
+            if pick is not None:
+                taken.add(id(pick))
+                pick["started"] = True
+                if pid is not None and pid > 0 and pid not in by_id:  # la formazione ha il codice vero, le statistiche no
+                    by_id.pop(pick["player_api_id"], None)
+                    pick["player_api_id"] = pid
+                    by_id[pid] = pick
+                continue
+            new_id = pid if pid is not None and pid > 0 else synthetic_player_id(team_id, name)
+            if new_id in by_id or not norm_player_name(name):
+                return players, False
+            row = {
+                "team_api_id": team_id, "player_api_id": new_id, "player_name": name[:128],
+                "position": (str(pos)[:4] if pos else None), "minutes": 0, "started": True, "lineup_only": True,
+            }
+            out.append(row)
+            rows.append(row)
+            by_id[new_id] = row
+            taken.add(id(row))
+    return out, True
+
+
 def normalize_players(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """/fixtures/players -> righe per `CecchinoV4PlayerMinutes` (senza fixture_id)."""
+    """/fixtures/players -> righe per `CecchinoV4PlayerMinutes` (senza fixture_id). Un giocatore senza codice (id nullo
+    o 0) prende un codice negativo stabile dal nome: prima se ne salvava uno solo per partita, con codice 0."""
     out: list[dict[str, Any]] = []
     seen: set[int] = set()
     for entry in items or []:
@@ -259,7 +346,11 @@ def normalize_players(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for row in entry.get("players") or []:
             p = row.get("player") or {}
             pid = _int(p.get("id"))
-            if pid is None or pid in seen:
+            if pid is None or pid <= 0:
+                if not norm_player_name(p.get("name")):
+                    continue
+                pid = synthetic_player_id(team_id, p.get("name"))
+            if pid in seen:
                 continue
             stats = (row.get("statistics") or [{}])[0] or {}
             games = stats.get("games") or {}

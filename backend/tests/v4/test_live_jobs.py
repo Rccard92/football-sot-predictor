@@ -433,6 +433,46 @@ def test_history_players_saves_full_fixtures_in_batches(db):
     assert [p for e, p in fake2.calls if e == "fixtures" and "ids" in p] == []  # gia' salvata: nessuna nuova chiamata
 
 
+def test_history_players_repairs_starters_from_saved_answer(db):
+    """08/12/2026: titolari sbagliati nelle partite gia' salvate, riparati dalla risposta completa senza chiamate."""
+    _run(db, "fixtures", params={"days": 0})
+    later = NOW + timedelta(days=1)
+    first, _ = _run(db, "history_players", now=later)
+    assert first.result_json["starters_repaired"] == 0
+    fx = _fixture(db, 1003)
+
+    def rows():
+        return db.scalars(select(CecchinoV4PlayerMinutes).where(CecchinoV4PlayerMinutes.fixture_id == fx.id)).all()
+
+    def starters():
+        return [sum(1 for r in rows() if r.team_api_id == team and r.started) for team in (496, 492)]
+
+    assert starters() == [11, 11]
+    by_id = {r.player_api_id: r for r in rows()}
+    assert by_id[301].started and by_id[301].team_api_id == 496 and not by_id[103].started  # titolari dalla formazione finale
+    # gli stessi guasti trovati nel 2026/27
+    by_id[301].started = False  # titolare non segnato
+    by_id[103].started = True  # subentrato segnato titolare
+    by_id[202].player_api_id = 0  # riga vecchia senza codice di un giocatore che il fornitore ora da' con il codice
+    db.add(CecchinoV4PlayerMinutes(fixture_id=fx.id, team_api_id=492, player_api_id=-5, player_name="Fantasma Senza Codice", minutes=0, started=True))
+    db.commit()
+    assert starters() == [11, 12]
+    before = len(rows())
+
+    job, fake = _run(db, "history_players", now=later)
+    assert job.status == "done", job.error_message
+    assert job.result_json["starters_repaired"] == 1 and job.result_json["starters_unresolved"] == 0
+    assert [p for e, p in fake.calls if e == "fixtures" and "ids" in p] == []  # nessuna chiamata per riparare
+    db.expire_all()
+    after = {r.player_api_id: r for r in rows()}
+    assert starters() == [11, 11] and len(after) == before  # nessuna riga cancellata, nessun doppione
+    assert after[301].started and not after[103].started and not after[-5].started
+    assert 0 not in after and after[202].player_name == "A. Buongiorno"  # la riga senza codice ha preso il suo codice
+
+    again, _ = _run(db, "history_players", now=later)
+    assert again.result_json["starters_repaired"] == 0 and again.result_json["starters_unresolved"] == 0
+
+
 class _PastOnly(FakeClient):
     """Senza l'elenco della stagione in corso: altrimenti la partita spostata in una stagione passata tornerebbe indietro."""
 
