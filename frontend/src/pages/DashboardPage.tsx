@@ -4,10 +4,8 @@ import { useAuth } from '../contexts/AuthContext'
 import {
   getJournalReport,
   listEntries,
-  OUTCOME_LABELS,
   type JournalEntry,
   type JournalReport,
-  type Outcome,
 } from '../lib/analystJournalApi'
 import {
   formatKickoffTime,
@@ -16,10 +14,7 @@ import {
   type CecchinoTodayListFixture,
   type CecchinoTodayListResponse,
 } from '../lib/cecchinoTodayApi'
-import { eur, getRecentProgRows, quotaText, type RecentProgRows, type RowState } from '../lib/progressionApi'
-
-/** Stato della riga di progressione -> stesso badge degli esiti del Diario. */
-const ROW_OUTCOME: Record<RowState, Outcome> = { in_corso: 'pending', vinta: 'won', persa: 'lost', nulla: 'void' }
+import { ProgressioniLive } from '../components/progression/ProgressioniLive'
 
 /** Dashboard (05/12/2026): pagina iniziale con i colori del marchio. Due blocchi, ognuno visibile solo a chi ha la scheda
  *  da cui vengono i dati: utile dal Diario analisi (in unita', perche' le giocate non hanno ancora la puntata in euro)
@@ -112,21 +107,6 @@ function Kpi({ label, value, tone = 'text-ink', hint, accent = false }: { label:
       <p className={`mt-2 text-[26px] font-semibold leading-none tabular-nums sm:text-[30px] ${tone}`}>{value}</p>
       {hint ? <p className="mt-2 text-[13px] text-muted">{hint}</p> : null}
     </div>
-  )
-}
-
-const OUTCOME_STYLE: Record<Outcome, string> = {
-  won: 'bg-win-bg text-win',
-  lost: 'bg-loss-bg text-loss',
-  void: 'bg-wait-bg text-wait',
-  pending: 'bg-brand-tint text-brand',
-}
-
-function OutcomeBadge({ outcome }: { outcome: Outcome }) {
-  return (
-    <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${OUTCOME_STYLE[outcome]}`}>
-      {OUTCOME_LABELS[outcome]}
-    </span>
   )
 }
 
@@ -339,8 +319,9 @@ export function DashboardPage() {
     [today],
   )
 
-  // 06/12/2026: riquadro «In progressione» e «In gioco adesso» dalle giocate in progressione, non da tutto il Diario
-  const prog = useLoad<RecentProgRows>(showDiario, () => getRecentProgRows(), [])
+  // 09/12/2026: «Progressioni live» in cima; «In gioco adesso» = giocate in progressione in campo o da giocare
+  const showProg = showDiario || canSee('progressioni')
+  const [openCount, setOpenCount] = useState<number | null>(null)
   // l'accesso amministratore d'emergenza non ha un utente: e' Antonio
   const name = me?.user?.first_name?.trim() || (me?.kind === 'emergency_admin' ? 'Antonio' : undefined)
   const total = report?.status === 'ok' ? report.data.total : null
@@ -371,6 +352,12 @@ export function DashboardPage() {
         </p>
       </header>
 
+      {showProg ? (
+        <div style={{ '--d': 1 } as CSSProperties}>
+          <ProgressioniLive isAdmin={isAdmin} onOpenCount={setOpenCount} />
+        </div>
+      ) : null}
+
       {showDiario ? (
         <div style={{ '--d': 1 } as CSSProperties} className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {report?.status === 'ok' ? (
@@ -395,8 +382,8 @@ export function DashboardPage() {
               />
               <Kpi
                 label="In gioco adesso"
-                value={prog?.status === 'ok' ? String(prog.data.open_count) : '—'}
-                hint={prog?.status === 'ok' ? (prog.data.open_count === 1 ? 'giocata aperta in progressione' : 'giocate aperte in progressione') : undefined}
+                value={openCount != null ? String(openCount) : '—'}
+                hint={openCount != null ? (openCount === 1 ? 'giocata aperta in progressione' : 'giocate aperte in progressione') : undefined}
               />
             </>
           ) : report?.status === 'error' ? (
@@ -461,7 +448,7 @@ export function DashboardPage() {
 
       <div style={{ '--d': 3 } as CSSProperties} className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {showToday ? (
-          <Card className={`p-4 sm:p-5 ${showDiario ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+          <Card className="p-4 sm:p-5 lg:col-span-12">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className={cardTitle}>Partite di oggi</h2>
               <Link
@@ -504,62 +491,6 @@ export function DashboardPage() {
           </Card>
         ) : null}
 
-        {showDiario ? (
-          <Card className={`p-4 sm:p-5 ${showToday ? 'lg:col-span-5' : 'lg:col-span-12'}`}>
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className={cardTitle}>In progressione</h2>
-              <Link
-                to="/progressioni"
-                className="rounded-xl px-2.5 py-1.5 text-[13px] font-semibold text-brand hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                Apri le Progressioni →
-              </Link>
-            </div>
-            {prog?.status === 'ok' ? (
-              prog.data.rows.length ? (
-                <ul className="-mx-2">
-                  {prog.data.rows.map((r) => {
-                    const profit = r.profit === null ? null : Number(r.profit)
-                    return (
-                      <li key={r.row_id} className="flex items-center gap-3 rounded-2xl px-2 py-2.5 hover:bg-surface-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[14px] font-medium text-ink">
-                            {r.home_team} <span className="text-muted">–</span> {r.away_team}
-                          </p>
-                          <p className="truncate text-[13px] text-muted">
-                            {r.market_label} · {quotaText(r.quota)} · {eur(r.stake)}
-                            {isAdmin && r.user_name ? ` · ${r.user_name}` : ''}
-                          </p>
-                          {r.live_note ? <p className="truncate text-[12px] text-muted">{r.live_note}</p> : null}
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          <OutcomeBadge outcome={ROW_OUTCOME[r.state]} />
-                          {profit !== null ? (
-                            <span className={`text-[13px] font-semibold tabular-nums ${toneOf(profit)}`}>{eur(r.profit, true)}</span>
-                          ) : (
-                            <span className="text-[13px] tabular-nums text-muted">{r.kickoff ? formatKickoffTime(r.kickoff) : dayLabel(r.day)}</span>
-                          )}
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : (
-                <p className="py-6 text-center text-[14px] text-muted">
-                  {prog.data.has_progression ? 'Nessuna giocata in progressione questo mese.' : 'Nessuna progressione aperta.'}
-                </p>
-              )
-            ) : prog?.status === 'error' ? (
-              <ErrorNote text={prog.message} />
-            ) : (
-              <div className="space-y-2">
-                {[0, 1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="h-12" />
-                ))}
-              </div>
-            )}
-          </Card>
-        ) : null}
       </div>
     </div>
   )

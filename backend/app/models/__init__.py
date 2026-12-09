@@ -82,6 +82,7 @@ from app.models.analyst_progression import (
     AnalystProgressionLog,
     AnalystProgressionMonth,
 )
+from app.models.push_notification import PushEvent, PushPrefs, PushSubscription
 from app.models.cecchino_v3 import (
     CecchinoV3EvaluatorPlay,
     CecchinoV3EvaluatorRun,
@@ -306,4 +307,7 @@ __all__ = [
     "CecchinoV5FoundQuote",
     "CecchinoV5MarketReport",
     "CecchinoV5Play",
+    "PushEvent",
+    "PushPrefs",
+    "PushSubscription",
 ]

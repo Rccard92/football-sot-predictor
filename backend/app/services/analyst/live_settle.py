@@ -254,6 +254,17 @@ def due_for_check(entry: AnalystEntry, now: datetime) -> bool:
     return True
 
 
+WATCH_UNTIL = FINAL_ONLY_FROM  # dopo, se il mercato non e' gia' chiuso, ci pensa due_for_check
+
+
+def due_for_watch(entry: AnalystEntry, now: datetime) -> bool:
+    """Punteggio dal vivo per la home (09/12/2026): anche le giocate che si chiudono solo a fine partita (1X2,
+    doppie chance) si chiedono dal calcio d'inizio, nello stesso gruppo da 20, per mostrare minuto e punteggio.
+    Non si decide nulla prima di FINAL_ONLY_FROM: lo fa sempre due_for_check."""
+    ko = _aware(entry.kickoff)
+    return ko is not None and timedelta(0) <= now - ko < WATCH_UNTIL
+
+
 def _provider_id(db: Session, entry: AnalystEntry) -> int | None:
     if entry.provider_fixture_id:
         return int(entry.provider_fixture_id)
@@ -313,13 +324,14 @@ def run_live_settle(
     out: dict[str, Any] = {"open": 0, "checked": 0, "calls": 0, "settled": 0, "skipped_cap": False, "errors": 0, "decisions": []}
     entries = open_progression_entries(db, now)
     out["open"] = len(entries)
-    todo: dict[int, list[AnalystEntry]] = {}
+    todo: dict[int, list[tuple[AnalystEntry, bool]]] = {}
     for e in entries:
-        if not due_for_check(e, now):
+        decide_now = due_for_check(e, now)
+        if not decide_now and not due_for_watch(e, now):
             continue
         pid = _provider_id(db, e)
         if pid:
-            todo.setdefault(pid, []).append(e)
+            todo.setdefault(pid, []).append((e, decide_now))
     if not todo:
         return out
     used = calls_today(db, now)
@@ -343,14 +355,20 @@ def run_live_settle(
             item = by_id.get(pid)
             if item is None:
                 continue
-            for e in todo[pid]:
+            for e, decide_now in todo[pid]:
                 out["checked"] += 1
                 info = dict(e.live_settle_json or {})
                 snap = snapshot(item, info.get("obs"), now)
-                outcome, phase = decide(e.market_key, snap)
                 info["last_check"] = now.isoformat()
-                info["obs"] = {"at": now.isoformat(), "total": snap["total"], "status": snap["status"], "minute": snap["minute"]}
+                # score (09/12/2026): il punteggio per le card della home e le notifiche dei gol
+                info["obs"] = {
+                    "at": now.isoformat(), "total": snap["total"], "status": snap["status"], "minute": snap["minute"],
+                    "score": _score(snap["goals"]),
+                }
                 e.live_settle_json = info
+                if not decide_now:
+                    continue
+                outcome, phase = decide(e.market_key, snap)
                 if outcome is None:
                     continue
                 _apply_live(e, outcome, phase or "finale", snap, now)
