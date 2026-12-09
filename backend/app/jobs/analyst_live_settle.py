@@ -44,6 +44,15 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:  # noqa: BLE001 - il ricontrollo non ferma la chiusura in diretta
             logger.exception("analyst_live_entry recheck fallito")
             db.rollback()
+        # notifiche push delle progressioni (09/12/2026): solo database, nessuna chiamata API-Football
+        if settings.push_enabled:
+            try:
+                from app.services.analyst.push_notify import notify_round
+
+                logger.info("progressioni push %s", json.dumps(notify_round(db), default=str, ensure_ascii=False))
+            except Exception:  # noqa: BLE001 - le notifiche non fermano la chiusura in diretta
+                logger.exception("progressioni push fallite")
+                db.rollback()
         return 0
     except Exception:  # noqa: BLE001
         logger.exception("analyst_live_settle fallito")

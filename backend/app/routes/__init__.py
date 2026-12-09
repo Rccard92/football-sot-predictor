@@ -37,6 +37,7 @@ from app.routes import (
     admin_users,
     analyst_journal,
     analyst_progression,
+    analyst_progression_live,
     auth,
     competitions,
     health,
@@ -57,6 +58,8 @@ api_router.include_router(admin_data_health.router, dependencies=_ADMIN_WRITES)
 api_router.include_router(admin_session_auth.router)
 api_router.include_router(auth.router)
 api_router.include_router(admin_users.router)
+# 09/12/2026: prima delle Progressioni, le cui rotte /{pid} catturerebbero /board e /push/...
+api_router.include_router(analyst_progression_live.router)
 api_router.include_router(analyst_progression.router)
 api_router.include_router(analyst_journal.router)
 api_router.include_router(admin_sportapi.router, dependencies=_ADMIN_WRITES)

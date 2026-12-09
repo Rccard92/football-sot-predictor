@@ -100,6 +100,12 @@ class Settings(BaseSettings):
     # Progressioni (06/12/2026): chiusura in diretta delle giocate in progressione (cron ogni 10 minuti)
     analyst_live_settle_enabled: bool = True
     analyst_live_settle_daily_cap: int = 100
+    # Notifiche push delle progressioni (09/12/2026): PUSH_ENABLED=false le spegne. Le chiavi VAPID, se non sono
+    # nelle variabili, il backend le crea da solo la prima volta e le tiene nel database (analyst_settings).
+    push_enabled: bool = True
+    push_vapid_subject: str = "https://cecchino.app"
+    push_vapid_public_key: str = ""
+    push_vapid_private_key: str = ""
     # Cecchino 1-X-2 v2 (09/11/2026): fattore campo; 1.0 e 1.0 lo spengono senza rilascio (verifica a 30 giorni)
     cecchino_home_factor_1: float = 1.25
     cecchino_home_factor_x: float = 1.05

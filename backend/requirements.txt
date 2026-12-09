@@ -18,3 +18,4 @@ pyarrow>=17.0.0,<23.0.0
 openpyxl>=3.1.0,<4.0.0
 # foto delle giocate del Diario (26/11/2026): riduzione a 1600 px e niente dati EXIF
 Pillow>=10.0.0,<13.0.0
+pywebpush>=1.14.1,<3.0.0  # notifiche push delle progressioni (09/12/2026): Web Push con chiavi VAPID
