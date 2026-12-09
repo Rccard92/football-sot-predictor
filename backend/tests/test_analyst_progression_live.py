@@ -216,6 +216,18 @@ def test_won_play_message_with_profit_and_bank(db):
     assert "Casa 1-0 Ospite" in won["body"] and "+" in won["body"] and "cassa 1." in won["body"]
 
 
+def test_postponed_play_message_says_stake_back(db):
+    prog = opened(db)
+    push.notify_round(db, NOW - timedelta(days=2), sender=FakeSender())
+    sub(db, "user:2")
+    add(db, prog, market="ONE_X", fid=1001, kickoff=NOW - timedelta(minutes=20))
+    ls.run_live_settle(db, FakeClient([item("PST", None, (0, 0))]), NOW)
+    sender = FakeSender()
+    push.notify_round(db, NOW, sender=sender)
+    void = next(p for _, p in sender.sent if p["title"] == "↩️ Giocata nulla per Cristian")
+    assert "partita rinviata" in void["body"] and "tornano in cassa" in void["body"]
+
+
 def test_goal_events_off_by_default(db):
     prog = opened(db)
     push.notify_round(db, NOW - timedelta(days=2), sender=FakeSender())

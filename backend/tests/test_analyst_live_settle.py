@@ -141,9 +141,17 @@ def test_extra_time_uses_ninety_minutes_score():
     assert verdict("DRAW", aet) == ("won", "finale")
 
 
-def test_postponed_or_not_started_never_settles():
-    for st in ("NS", "PST", "CANC", "ABD", "SUSP"):
+def test_not_started_or_suspended_never_settles_live():
+    # sospesa/interrotta puo' riprendere: in diretta non si chiude (ci pensa il Diario dopo 6 ore)
+    for st in ("NS", "TBD", "SUSP", "INT"):
         assert verdict("OVER_PT_0_5", item(st, None, (0, 0))) == (None, None)
+
+
+def test_postponed_or_cancelled_is_void_right_away():
+    # 09/12/2026: rinviata, cancellata, abbandonata, a tavolino = nulla, la puntata torna in cassa
+    for st in ("PST", "CANC", "ABD", "AWD", "WO"):
+        assert verdict("OVER_PT_0_5", item(st, None, (0, 0))) == ("void", "annullata")
+        assert verdict("ONE_X", item(st, None, (0, 0))) == ("void", "annullata")
 
 
 def test_due_for_check_waits_for_result_markets():
@@ -286,3 +294,101 @@ def test_morning_reconcile_confirms_or_corrects(db, no_cap):
     assert "corretta col finale ufficiale" in ls.live_note(e2)
     # rifatto: nessun cambio
     assert ls.reconcile_live_settled(db, NOW + timedelta(hours=17))["checked"] == 0
+
+
+# --- rinviate e annullate (09/12/2026) ------------------------------------------------------------------------
+
+
+def today_fx(db, e, status, *, scan=None, kickoff=None, fid_row=None, display=None):
+    fx = CecchinoTodayFixture(
+        id=fid_row or 7000 + e.id, scan_date=scan or calc.rome_day(e.kickoff), provider_source="api_football",
+        provider_fixture_id=e.provider_fixture_id, eligibility_status="eligible", fixture_status=status,
+        kickoff=kickoff or e.kickoff, match_display_status=display,
+    )
+    db.add(fx)
+    db.flush()
+    return fx
+
+
+def test_live_round_voids_postponed_result_market_and_returns_stake(db, no_cap):
+    prog = opened(db)
+    e = add_entry(db, prog, market="ONE_X", kickoff=NOW - timedelta(minutes=20))  # 1X2: di solito si decide solo dopo 100'
+    bank_before = pdb.state(db, prog, NOW, pdb.load_rules(db))
+    assert bank_before.exposure > 0
+    out = ls.run_live_settle(db, FakeClient([item("PST", None, (0, 0))]), NOW)
+    assert out["settled"] == 1 and out["decisions"][0]["outcome"] == "void"
+    db.refresh(e)
+    assert e.outcome == "void" and e.live_settle_json["void_status"] == "PST"
+    row = db.execute(select(AnalystProgressionEntry)).scalar_one()
+    assert row.outcome == "void" and row.profit == Decimal("0")
+    st = pdb.state(db, prog, NOW, pdb.load_rules(db))
+    assert st.exposure == Decimal("0")
+    assert ls.live_note(e) == "Partita rinviata: giocata nulla, la puntata torna in cassa"
+
+
+def test_cron_voids_old_postponed_play_through_the_diary(db, no_cap):
+    # come Mardin-Sariyer del 7/12: oltre le 12 ore della diretta, la chiude il Diario dal cron
+    prog = opened(db)
+    e = add_entry(db, prog, kickoff=NOW - timedelta(hours=14))
+    e.today_fixture_id = today_fx(db, e, "PST", display="postponed").id
+    db.commit()
+    out = ls.settle_from_journal(db, NOW)
+    assert out == {"entries": 1, "rows": 1}
+    db.refresh(e)
+    assert e.outcome == "void" and e.live_settle_json["void_status"] == "PST"
+    row = db.execute(select(AnalystProgressionEntry)).scalar_one()
+    assert row.outcome == "void" and row.profit == Decimal("0")
+    assert ls.settle_from_journal(db, NOW + timedelta(minutes=10)) == {"entries": 0, "rows": 0}
+
+
+def test_postponed_waits_for_settle_window_then_void(db, no_cap):
+    prog = opened(db)
+    e = add_entry(db, prog, kickoff=NOW - timedelta(minutes=60))
+    e.today_fixture_id = today_fx(db, e, "PST").id
+    db.commit()
+    assert ls.settle_from_journal(db, NOW)["entries"] == 0  # prima dei 110 minuti la chiusura del Diario non guarda
+    assert ls.settle_from_journal(db, NOW + timedelta(minutes=60))["entries"] == 1
+    db.refresh(e)
+    assert e.outcome == "void"
+
+
+def test_suspended_waits_six_hours(db, no_cap):
+    prog = opened(db)
+    e = add_entry(db, prog, kickoff=NOW - timedelta(hours=3))
+    e.today_fixture_id = today_fx(db, e, "SUSP").id
+    db.commit()
+    assert ls.settle_from_journal(db, NOW)["entries"] == 0
+    db.refresh(e)
+    assert e.outcome == "pending"
+    assert ls.settle_from_journal(db, NOW + timedelta(hours=4))["entries"] == 1
+    db.refresh(e)
+    assert e.outcome == "void" and e.live_settle_json["void_status"] == "SUSP"
+
+
+def test_cancelled_by_display_status_is_void(db, no_cap):
+    prog = opened(db)
+    e = add_entry(db, prog, kickoff=NOW - timedelta(hours=3))
+    e.today_fixture_id = today_fx(db, e, "NS", display="cancelled").id
+    db.commit()
+    assert ls.settle_from_journal(db, NOW)["entries"] == 1
+    db.refresh(e)
+    assert e.outcome == "void" and e.live_settle_json["void_status"] == "CANC"
+
+
+def test_moved_within_a_day_is_followed_later_is_void(db, no_cap):
+    prog = opened(db)
+    ko = NOW - timedelta(hours=3)
+    near = add_entry(db, prog, kickoff=ko, fid=2001)
+    far = add_entry(db, prog, kickoff=ko, fid=2002)
+    for e, delay in ((near, timedelta(hours=20)), (far, timedelta(days=5))):
+        e.today_fixture_id = today_fx(db, e, "PST").id
+        today_fx(db, e, "NS", scan=calc.rome_day(ko + delay), kickoff=ko + delay, fid_row=8000 + e.id)
+    db.commit()
+    ls.settle_from_journal(db, NOW)
+    db.refresh(near)
+    db.refresh(far)
+    # spostata di 20 ore: la giocata segue la partita, resta aperta
+    assert near.outcome == "pending" and near.today_fixture_id == 8000 + near.id
+    assert near.kickoff.replace(tzinfo=timezone.utc) == ko + timedelta(hours=20)
+    # spostata di 5 giorni: nulla, la puntata torna in cassa
+    assert far.outcome == "void" and far.today_fixture_id == 7000 + far.id
