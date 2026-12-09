@@ -271,8 +271,22 @@ def test_vapid_keys_generated_once():
 
 
 def test_live_routes_come_before_progression_pid_routes():
-    from app.routes import api_router
+    # le rotte generiche /{pid} e /{pid}/{action} delle Progressioni non devono catturare /board e /push/...
+    from starlette.routing import Match
 
-    paths = [getattr(r, "path", "") for r in api_router.routes]
-    assert paths.index("/api/analyst-journal/progressions/board") < paths.index("/api/analyst-journal/progressions/{pid}")
-    assert paths.index("/api/analyst-journal/progressions/push/subscribe") < paths.index("/api/analyst-journal/progressions/{pid}/{action}")
+    from app.main import app
+
+    def endpoint_for(method, path):
+        scope = {"type": "http", "method": method, "path": path, "root_path": "", "query_string": b"", "headers": []}
+        for route in app.router.routes:
+            match, _ = route.matches(scope)
+            if match == Match.FULL:
+                return route.endpoint.__name__
+        return None
+
+    base = "/api/analyst-journal/progressions"
+    assert endpoint_for("GET", f"{base}/board") == "get_board"
+    assert endpoint_for("GET", f"{base}/push/config") == "push_config"
+    assert endpoint_for("POST", f"{base}/push/subscribe") == "push_subscribe"
+    assert endpoint_for("POST", f"{base}/push/test") == "push_test"
+    assert endpoint_for("GET", f"{base}/7") == "get_progression"
