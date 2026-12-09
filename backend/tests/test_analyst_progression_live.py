@@ -270,23 +270,34 @@ def test_vapid_keys_generated_once():
     assert len(base64.urlsafe_b64decode(keys["private"] + "==")) == 32
 
 
-def test_live_routes_come_before_progression_pid_routes():
+def test_live_routes_come_before_progression_pid_routes(db, monkeypatch):
     # le rotte generiche /{pid} e /{pid}/{action} delle Progressioni non devono catturare /board e /push/...
-    from starlette.routing import Match
+    from fastapi.testclient import TestClient
 
+    from app.core.access_control import enforce_api_access
+    from app.core.database import get_db
+    from app.core.user_auth import KIND_EMERGENCY_ADMIN, Principal
     from app.main import app
+    from app.routes import analyst_progression_live as live_routes
+    from app.routes.analyst_journal import journal_principal
 
-    def endpoint_for(method, path):
-        scope = {"type": "http", "method": method, "path": path, "root_path": "", "query_string": b"", "headers": []}
-        for route in app.router.routes:
-            match, _ = route.matches(scope)
-            if match == Match.FULL:
-                return route.endpoint.__name__
-        return None
-
-    base = "/api/analyst-journal/progressions"
-    assert endpoint_for("GET", f"{base}/board") == "get_board"
-    assert endpoint_for("GET", f"{base}/push/config") == "push_config"
-    assert endpoint_for("POST", f"{base}/push/subscribe") == "push_subscribe"
-    assert endpoint_for("POST", f"{base}/push/test") == "push_test"
-    assert endpoint_for("GET", f"{base}/7") == "get_progression"
+    monkeypatch.setattr(live_routes, "board", lambda db, uid, now: {"sentinel": "board"})
+    monkeypatch.setattr(live_routes, "settle_entries", lambda *a, **k: 0)
+    monkeypatch.setattr(push, "send_test", lambda db, owner, now, sender=None: (0, 0))
+    app.dependency_overrides[enforce_api_access] = lambda: None
+    app.dependency_overrides[journal_principal] = lambda: Principal(kind=KIND_EMERGENCY_ADMIN, is_admin=True)
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        client = TestClient(app)
+        base = "/api/analyst-journal/progressions"
+        assert client.get(f"{base}/board").json() == {"sentinel": "board"}
+        cfg = client.get(f"{base}/push/config")
+        assert cfg.status_code == 200 and cfg.json()["public_key"] == "pub" and cfg.json()["is_admin"] is True
+        assert client.post(f"{base}/push/test").json() == {"sent": 0, "failed": 0, "devices": 0}
+        bad = client.post(f"{base}/push/subscribe", json={"subscription": {"endpoint": "http://x"}})
+        assert bad.status_code == 400 and bad.json()["detail"] == "Iscrizione non valida"
+        ok = client.post(f"{base}/push/subscribe", json={"subscription": {"endpoint": "https://push.example/a", "keys": {"p256dh": "k" * 20, "auth": "a" * 10}}})
+        assert ok.json() == {"ok": True, "devices": 1}
+        assert client.post(f"{base}/push/prefs", json={"events": {"goal": True}}).json()["prefs"]["events"]["goal"] is True
+    finally:
+        app.dependency_overrides.clear()
