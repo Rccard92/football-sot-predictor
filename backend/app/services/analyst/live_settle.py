@@ -15,7 +15,8 @@ il giorno e occupavano il tetto di esposizione. Decisioni dell'utente del 06/12/
   corregge, ricalcola la riga della progressione e lo scrive nel registro (reconcile_live_settled);
 - una chiamata API-Football per gruppi di 20 partite (fixtures?ids=), tetto di chiamate al giorno.
 
-Le partite rinviate, sospese o annullate non si chiudono qui: ci pensa la chiusura gia' esistente (settle_entries).
+Rinviate, cancellate, abbandonate o a tavolino (09/12/2026): giocata nulla subito, la puntata torna in cassa. Le sospese
+o interrotte no: possono riprendere; se restano ferme ci pensa la chiusura del Diario (settle_entries, dopo 6 ore).
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models.analyst_journal import ENTRY_LOST, ENTRY_PENDING, ENTRY_WON, AnalystEntry
+from app.models.analyst_journal import ENTRY_LOST, ENTRY_PENDING, ENTRY_VOID, ENTRY_WON, AnalystEntry
 from app.models.analyst_progression import AnalystProgression, AnalystProgressionEntry
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
 
@@ -46,6 +47,12 @@ FINAL_ONLY_FROM = timedelta(minutes=100)  # 1X2 e simili: si chiede solo da 100 
 ROME = ZoneInfo("Europe/Rome")
 
 FINISHED = frozenset({"FT", "AET", "PEN"})
+# 09/12/2026: rinviata, cancellata, abbandonata o assegnata a tavolino = giocata nulla subito (puntata in cassa)
+VOID_NOW = frozenset({"PST", "CANC", "ABD", "AWD", "WO"})
+VOID_LABELS = {
+    "PST": "rinviata", "CANC": "cancellata", "ABD": "abbandonata", "AWD": "assegnata a tavolino",
+    "WO": "assegnata a tavolino", "SUSP": "sospesa", "INT": "interrotta",
+}
 FIRST_HALF = "1H"
 AFTER_HALF = frozenset({"HT", "2H", "ET", "BT", "P"})  # primo tempo concluso, partita non finita
 AFTER_90 = frozenset({"ET", "BT", "P"})  # 90 minuti conclusi (supplementari, intervallo, rigori)
@@ -187,6 +194,9 @@ def decide(market_key: str, snap: dict[str, Any]) -> tuple[str | None, str | Non
     confirmed = int(snap.get("confirmed") or 0)
     is_pt = key in PT_LINES or key in PT_RESULT
 
+    if status in VOID_NOW:
+        return ENTRY_VOID, "annullata"
+
     if status in FINISHED:
         ft = snap.get("ft") or snap.get("goals")
         ht = snap.get("ht")
@@ -306,6 +316,8 @@ def _apply_live(entry: AnalystEntry, outcome: str, phase: str, snap: dict[str, A
             "verified": None,
         }
     )
+    if outcome == ENTRY_VOID:
+        info["void_status"] = snap.get("status")
     entry.settle_source = "live"
     entry.live_settle_json = info
 
@@ -366,7 +378,8 @@ def run_live_settle(
                     "score": _score(snap["goals"]),
                 }
                 e.live_settle_json = info
-                if not decide_now:
+                # rinviata/annullata: nulla appena il via e' passato, anche per i mercati 1X2 (09/12/2026)
+                if not decide_now and snap["status"] not in VOID_NOW:
                     continue
                 outcome, phase = decide(e.market_key, snap)
                 if outcome is None:
@@ -390,6 +403,35 @@ def run_live_settle(
             pdb.settle_rows(db, prog, now)
     db.commit()
     return out
+
+
+def settle_from_journal(db: Session, now: datetime | None = None) -> dict[str, int]:
+    """Chiusura del Diario anche dal cron (09/12/2026): rinviate e annullate, anche piu' vecchie di 12 ore, diventano
+    nulle senza che nessuno apra la pagina; le righe della progressione prendono l'esito (la puntata torna in cassa)."""
+    from app.services.analyst import progression_db as pdb
+    from app.services.analyst.journal import settle_entries
+
+    now = now or _now()
+    touched = settle_entries(db, now=now)
+    prog_ids = {
+        int(pid)
+        for (pid,) in db.execute(
+            select(AnalystProgressionEntry.progression_id)
+            .join(AnalystEntry, AnalystEntry.id == AnalystProgressionEntry.entry_id)
+            .where(
+                AnalystProgressionEntry.removed_at.is_(None),
+                AnalystProgressionEntry.profit.is_(None),
+                AnalystEntry.outcome != ENTRY_PENDING,
+            )
+        ).all()
+    }
+    rows = 0
+    for pid in sorted(prog_ids):
+        prog = db.get(AnalystProgression, pid)
+        if prog is not None:
+            rows += pdb.settle_rows(db, prog, now)
+    db.commit()
+    return {"entries": touched, "rows": rows}
 
 
 # --- ricontrollo del mattino ------------------------------------------------------------------------------------
@@ -466,9 +508,11 @@ def reconcile_live_settled(db: Session, now: datetime | None = None, *, lookback
 
 def live_note(entry: Any) -> str | None:
     """Testo breve per il Diario e le Progressioni: quando e come e' stata chiusa in diretta."""
+    info = getattr(entry, "live_settle_json", None) or {}
+    if getattr(entry, "outcome", None) == ENTRY_VOID and info.get("void_status"):
+        return f"Partita {VOID_LABELS.get(str(info['void_status']), 'annullata')}: giocata nulla, la puntata torna in cassa"
     if getattr(entry, "settle_source", None) != "live":
         return None
-    info = getattr(entry, "live_settle_json", None) or {}
     phase = info.get("phase")
     if phase == "in_corso":
         text = f"Chiusa in diretta al {info.get('minute')}' ({info.get('score')})"

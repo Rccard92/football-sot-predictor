@@ -34,6 +34,14 @@ def main(argv: list[str] | None = None) -> int:
         client = ApiFootballClient(usage_context=ApiUsageContext(job_id=JOB_ID))
         result = run_live_settle(db, client, daily_cap=int(settings.analyst_live_settle_daily_cap))
         logger.info("analyst_live_settle %s", json.dumps(result, default=str, ensure_ascii=False))
+        # rinviate/annullate e altre chiusure del Diario anche senza aprire la pagina (09/12/2026)
+        try:
+            from app.services.analyst.live_settle import settle_from_journal
+
+            logger.info("analyst_live_settle diario %s", json.dumps(settle_from_journal(db), default=str, ensure_ascii=False))
+        except Exception:  # noqa: BLE001 - non ferma il resto del giro
+            logger.exception("chiusura del Diario fallita")
+            db.rollback()
         # giocate LIVE del Diario (06/12/2026, punto 10): ricontrollo antitrucco 5 minuti dopo il salvataggio
         try:
             from app.services.analyst.live_entries import JOB_ID as LIVE_JOB_ID

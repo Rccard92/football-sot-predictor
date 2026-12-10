@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.core.constants import FINISHED_STATUSES
 from app.models.analyst_capitolato import PAPER_BLOCKED, PAPER_HYPOTHESIS_2, AnalystPaperPlay
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
-from app.services.analyst.journal import MARKET_BY_KEY, POSTPONED_GIVE_UP, SETTLE_AFTER, _CANCELLED, _POSTPONED
+from app.services.analyst.journal import MARKET_BY_KEY, POSTPONED_GIVE_UP, SETTLE_AFTER, _CANCELLED, _POSTPONED, _SUSPENDED
 
 KIND_LABELS = {PAPER_BLOCKED: "tolte dalle regole (sulla carta)", PAPER_HYPOTHESIS_2: "ipotesi 2 (sulla carta)"}
 
@@ -103,7 +103,7 @@ def settle_paper(db: Session, now: datetime | None = None) -> int:
             continue
         status = (fx.fixture_status or "").upper()
         kickoff = _aware(p.kickoff)
-        if status in _CANCELLED or (status in _POSTPONED and kickoff is not None and now - kickoff > POSTPONED_GIVE_UP):
+        if status in _CANCELLED or (status in (_POSTPONED | _SUSPENDED) and kickoff is not None and now - kickoff > POSTPONED_GIVE_UP):
             p.outcome, p.profit_units, p.settled_at = "void", 0.0, now
             touched += 1
             continue

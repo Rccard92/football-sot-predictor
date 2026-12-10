@@ -310,9 +310,15 @@ def collect(db: Session, now: datetime) -> list[dict[str, Any]]:
                 else:
                     title = f"↩️ Giocata nulla per {name}"
                 match = f"{e.home_team} {result} {e.away_team}" if result else _match(e)
+                if pe.outcome == "void":
+                    from app.services.analyst.live_settle import VOID_LABELS
+
+                    why = VOID_LABELS.get(str((e.live_settle_json or {}).get("void_status") or ""), "rinviata o annullata")
+                    body = f"{_match(e)} · {e.market_label} @{_quota(pe.quota)} · partita {why}: {_eur(pe.stake)} tornano in cassa"
+                else:
+                    body = f"{match} · {e.market_label} @{_quota(pe.quota)} · {_signed(pe.profit)}{tail}"
                 out.append({**base, "key": f"settled:{pe.id}", "kind": pe.outcome or "void", "pref": "settled",
-                            "title": title,
-                            "body": f"{match} · {e.market_label} @{_quota(pe.quota)} · {_signed(pe.profit)}{tail}"})
+                            "title": title, "body": body})
 
         for day in (yesterday, today):
             day_rows = [pe for pe, _ in rows if pe.day == day]

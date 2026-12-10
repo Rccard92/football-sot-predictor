@@ -101,8 +101,13 @@ def clean_answers(raw: Any) -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.items() if str(k) in keys and str(v) in ANSWER_VALUES}
 
 SETTLE_AFTER = timedelta(minutes=110)  # una partita non si chiude prima di ~2 ore dal calcio d'inizio
-POSTPONED_GIVE_UP = timedelta(days=7)  # rinviata senza nuova data per una settimana: nulla
-_POSTPONED = {"PST", "SUSP", "INT"}
+# 09/12/2026 (richiesta dell'utente): rinviata o annullata = giocata nulla subito, la puntata torna in cassa e libera
+# la progressione. Prima una rinviata restava aperta 7 giorni.
+POSTPONED_GIVE_UP = timedelta(days=7)  # solo per le giocate «di carta» (paper.py), senza soldi: regola di prima
+SUSPENDED_GIVE_UP = timedelta(hours=6)  # sospesa/interrotta ancora ferma 6 ore dopo il via: nulla
+MOVED_FOLLOW = timedelta(hours=24)  # spostata a meno di 24 ore dal via originale: la giocata segue la partita
+_POSTPONED = {"PST"}
+_SUSPENDED = {"SUSP", "INT"}
 _CANCELLED = {"CANC", "ABD", "AWD", "WO"}
 
 
@@ -279,8 +284,8 @@ def _settle_one(db: Session, entry: AnalystEntry, now: datetime) -> bool:
         status = status if status in _CANCELLED else "CANC"
     elif display == "postponed" and status not in _CANCELLED:
         status = status if status in _POSTPONED else "PST"
-    if status in _POSTPONED or status in _CANCELLED:
-        # partita spostata: se esiste la riga del nuovo giorno si segue quella
+    if status in _POSTPONED or status in _SUSPENDED or status in _CANCELLED:
+        # partita spostata entro 24 ore: se esiste la riga del nuovo giorno si segue quella
         moved = db.execute(
             select(CecchinoTodayFixture)
             .where(
@@ -290,14 +295,23 @@ def _settle_one(db: Session, entry: AnalystEntry, now: datetime) -> bool:
             )
             .order_by(CecchinoTodayFixture.scan_date.desc())
         ).scalars().first()
-        if moved is not None:
+        kickoff = _aware(entry.kickoff)
+        new_ko = _aware(moved.kickoff) if moved is not None else None
+        follow = (
+            moved is not None
+            and (moved.fixture_status or "").upper() not in (_POSTPONED | _SUSPENDED | _CANCELLED)
+            and (kickoff is None or new_ko is None or (new_ko != kickoff and new_ko - kickoff <= MOVED_FOLLOW))
+        )
+        if follow:
             entry.today_fixture_id = moved.id
             entry.kickoff = moved.kickoff
             entry.match_date = moved.scan_date
             return True
-        kickoff = _aware(entry.kickoff)
-        if status in _CANCELLED or (kickoff is not None and now - kickoff > POSTPONED_GIVE_UP):
+        if status in _CANCELLED or status in _POSTPONED or (kickoff is not None and now - kickoff > SUSPENDED_GIVE_UP):
             _apply(entry, ENTRY_VOID, None, None, now)
+            info = dict(entry.live_settle_json or {})
+            info["void_status"] = status  # per il testo «partita rinviata» su card e notifica
+            entry.live_settle_json = info
             return True
         return False
     if status not in FINISHED_STATUSES:
