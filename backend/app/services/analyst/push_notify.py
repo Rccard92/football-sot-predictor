@@ -274,7 +274,11 @@ def collect(db: Session, now: datetime) -> list[dict[str, Any]]:
         rows = rows_month
         if yesterday < prog.month:
             rows = pdb._rows(db, prog, calc.month_of(yesterday)) + rows_month
-        rows = [(pe, e) for pe, e in rows if pe.day >= yesterday]
+        # anche le giocate di giorni prima chiuse adesso (es. rinviata del 7/12 annullata il 10/12)
+        rows = [
+            (pe, e) for pe, e in rows
+            if pe.day >= yesterday or (pe.settled_at is not None and now - _aware(pe.settled_at) <= SETTLED_WINDOW)
+        ]
         base = {"analyst_user_id": prog.user_id, "url": "/"}
 
         for pe, e in rows:

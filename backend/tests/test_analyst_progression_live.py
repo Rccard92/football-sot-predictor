@@ -228,6 +228,25 @@ def test_postponed_play_message_says_stake_back(db):
     assert "partita rinviata" in void["body"] and "tornano in cassa" in void["body"]
 
 
+def test_old_postponed_play_closed_today_is_notified(db):
+    # rinviata di due giorni prima, annullata solo oggi: l'avviso parte lo stesso
+    prog = pdb.open_progression(db, 2, "1000.00", 1, 1, NOW - timedelta(days=5))
+    push.notify_round(db, NOW - timedelta(days=3), sender=FakeSender())
+    sub(db, "user:2")
+    e = add(db, prog, kickoff=NOW - timedelta(days=2))
+    fx = CecchinoTodayFixture(id=9100, scan_date=calc.rome_day(e.kickoff), provider_source="api_football",
+                              provider_fixture_id=e.provider_fixture_id, eligibility_status="eligible", fixture_status="PST",
+                              kickoff=e.kickoff)
+    db.add(fx)
+    e.today_fixture_id = fx.id
+    db.commit()
+    assert ls.settle_from_journal(db, NOW)["rows"] == 1
+    sender = FakeSender()
+    push.notify_round(db, NOW + timedelta(minutes=1), sender=sender)
+    titles = [p["title"] for _, p in sender.sent]
+    assert titles == ["↩️ Giocata nulla per Cristian"]
+
+
 def test_goal_events_off_by_default(db):
     prog = opened(db)
     push.notify_round(db, NOW - timedelta(days=2), sender=FakeSender())
