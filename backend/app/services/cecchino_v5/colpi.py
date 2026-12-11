@@ -229,10 +229,12 @@ def play_dict(
     p: Any, found: dict[str, Any] | None = None, analyst: dict[str, Any] | None = None, report: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     from app.services.cecchino_v5.bet365_markets import where_of_play
+    from app.services.cecchino_v5.quota_check import safe_safer_line
 
     legs = p.legs_json if isinstance(p.legs_json, dict) else {}
     return {
         "bet365_report": report, "bet365_where": where_of_play(p),
+        "safer": safe_safer_line(p),  # linea piu' sicura per la spia «quota molto alta» (quota_check.py)
         "play_id": int(p.id), "kind": kind_of(p.specialist), "label": p.label, "market_key": p.market_key,
         "probability": p.probability, "p_season": legs.get("p_season"), "thesis": legs.get("thesis"),
         "expected": p.expected, "expected_season": legs.get("expected_season"), "min_quota": legs.get("min_quota") or p.quota,

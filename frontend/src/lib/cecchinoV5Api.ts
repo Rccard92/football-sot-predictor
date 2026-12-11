@@ -313,6 +313,9 @@ export type V5SchedaState = 'affidabile' | 'in_prova' | 'non_affidabile' | 'escl
 
 export type V5FoundQuote = { quota: number; by: string | null; at: string | null }
 
+/** Linea più sicura (11/12/2026): per un «più di» la linea sotto, per un «meno di» quella sopra. */
+export type V5SaferLine = { market_key: string; label: string | null; line: number; direction: string; probability: number; min_quota: number }
+
 /** Segnalazione «non c'è su Bet365»: chi l'ha fatta e quando (null = nessuna). */
 export type V5MissingReport = { by: string | null; at: string | null }
 
@@ -344,6 +347,8 @@ export type V5SchedaPick = {
   bet365_report?: V5MissingReport | null
   /** dove si trova su Bet365, per i mercati verificati presenti in un punto del sito diverso da quello atteso */
   bet365_where?: string | null
+  /** linea più sicura della stessa giocata, per la spia «quota molto alta» (null per i giocatori) */
+  safer?: V5SaferLine | null
 }
 
 /** Prova del mercato (docs/v5/esami/SCHEDA_PROVA_PREREGISTRAZIONE.md) */
@@ -399,6 +404,8 @@ export type V5Colpo = {
   analyst: V5AnalystVerdict | null
   bet365_report?: V5MissingReport | null
   bet365_where?: string | null
+  /** linea più sicura della stessa giocata, per la spia «quota molto alta» (null per i giocatori) */
+  safer?: V5SaferLine | null
 }
 
 export type V5ColpiTrialSide = {
@@ -523,6 +530,8 @@ export type V5BoardPlay = {
   result: string | null
   bet365_report?: V5MissingReport | null
   bet365_where?: string | null
+  /** linea più sicura della stessa giocata, per la spia «quota molto alta» (null per i giocatori) */
+  safer?: V5SaferLine | null
   /** quota trovata, poi del book, poi la minima: quella con cui si ordina */
   best_quota: number | null
 }
