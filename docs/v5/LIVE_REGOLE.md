@@ -227,3 +227,23 @@ Swansea-Bolton.
   «Cecchino V5» e la scheda della partita mostrano, sotto i pulsanti, il punto del sito dove si trova la giocata
   (campo `bet365_where`; per le linee di una sola squadra si aggiunge «scegli la squadra dal menu»). Solo
   informazione: non cambia la giocata e sparisce a giocata chiusa.
+
+## Aggiornamento del 11/12/2026: tiri solo nei cinque maggiori e solo «più di»; angoli e cartellini in prova
+
+Il giorno 11/12 l'utente ha fatto 13 segnalazioni «Non c'è su Bet365», nella mattina, su: Ligue 2 (5),
+2. Bundesliga (2), Belgio, Championship, Portogallo, Segunda, Turchia e un «meno di» in Liga. Ha anche trovato
+3 quote nei campionati maggiori: Serie A, Bundesliga e Ligue 1, tutte su linee «più di». Sua decisione, lo
+stesso giorno:
+
+- **Tiri e tiri in porta di squadra** (`tiri_squadra`, `porta_squadra`) solo in Premier League, Liga, Serie A,
+  Bundesliga e Ligue 1 (`SHOT_LEAGUES`). Fuori da questi cinque il mercato si sigilla nascosto: si continua a
+  misurare, ma non si mostra. Vale anche per singole e multiple (tiri in porta di squadra), che restano osservate.
+  La regola supera la voce `PRESENT` del Championship, che resta solo per le giocate sigillate prima.
+- **Nei cinque maggiori solo il «più di»** (`OVER_ONLY`). La scheda sceglie la sua giocata fra le sole linee «più di».
+  Prima poteva proporre un «meno di», che su Bet365 non c'è. Una singola o una multipla «meno di» si sigilla
+  osservata, con il motivo «Su Bet365 per questo mercato c'è solo il «più di»».
+- **Angoli e cartellini** tornano in prova come gli altri mercati (`CONS_PRIOR_OFF` vuoto). Erano esclusi a priori dal
+  05/12: nella diagnosi della fase 2 avevano perso dove il book li quotava. Restano la bocciatura anticipata da 100
+  esiti e il giudizio a 300. Da nascosti, dal 05/12 all'11/12, avevano vinto 27 su 34 gli angoli e 26 su 34 i
+  cartellini, con una stima media del 73%. Sono troppo pochi esiti per dire che reggono: serve la prova.
+- Le giocate già sigillate non cambiano: la regola vale dal sigillo successivo, quello delle 10:00 del 12/12.
