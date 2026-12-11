@@ -80,9 +80,10 @@ def test_wilson_bounds():
 
 
 def test_judge_trial_early_failure_and_exit():
-    # sotto 100: in prova (angoli esclusi) anche se va male
+    # sotto 100: in prova anche se va male; dal 11/12/2026 anche angoli e cartellini (prima esclusi)
     assert s.gate_from_outcomes(outs(19, 7, 0.70, 1.50), "tiri_giocatore")["state"] == s.STATE_TRIAL
-    assert s.gate_from_outcomes(outs(40, 35, 0.70, 1.50), "angoli")["state"] == s.STATE_OFF
+    assert s.gate_from_outcomes(outs(40, 35, 0.70, 1.50), "angoli")["state"] == s.STATE_TRIAL
+    assert s.gate_from_outcomes(outs(40, 30, 0.70, 1.50), "cartellini")["state"] == s.STATE_TRIAL
     # da 100: anche nel caso migliore sotto la stima -> bocciato
     g = s.gate_from_outcomes(outs(100, 50, 0.70, 1.50), "tiri_giocatore")
     assert g["state"] == s.STATE_BAD and "caso migliore" in g["reason"]
@@ -115,7 +116,8 @@ def test_quality_filter_hides_flagged_picks():
 def test_live_row_states_and_reasons():
     g = s.gate_from_outcomes([], "cartellini")
     row = s.live_row("cartellini", "Cartellini", "team", [cand(0.70, 1.55, "STAT:cards:total:over:3.5")], g)
-    assert row["pick"] is None and row["reason"].startswith("Escluso")
+    # dal 11/12/2026 i cartellini non sono piu' esclusi a priori: in prova, la giocata si mostra
+    assert row["pick"] is not None and row["reason"] is None and row["state"] == s.STATE_TRIAL
     g = s.gate_from_outcomes([], "tiri_squadra")
     row = s.live_row("tiri_squadra", "Tiri", "team", [cand(0.70, 1.55)], g)
     assert row["pick"]["probability"] == 0.70 and row["reason"] is None

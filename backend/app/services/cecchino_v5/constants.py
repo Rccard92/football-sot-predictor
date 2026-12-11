@@ -345,8 +345,10 @@ CONS_GATE_FROM = date(2026, 12, 5)  # forza dinamica e giocatori dal vivo
 CONS_SHORT_HISTORY = 10  # partite nella forza dinamica sotto cui lo storico e' corto
 CONS_QUALITY_MIN = 50  # esiti con e senza bollino per confrontarli
 CONS_QUALITY_GAP = 0.05  # con bollino vincono piu' di 5 punti meno -> non si mostrano
-# esclusi finche' la prova non dice che reggono: dove il book li quota hanno perso (diagnosi fase 2)
-CONS_PRIOR_OFF = frozenset({"angoli", "cartellini"})
+# esclusi finche' la prova non dice che reggono. Angoli e cartellini lo erano dal 05/12 (dove il book li quota avevano
+# perso, diagnosi fase 2); dal 11/12/2026 l'utente li vuole vedere: tornano in prova come gli altri mercati, con la stessa
+# bocciatura anticipata da 100 esiti. Nascosti dal 05/12 avevano vinto 27 su 34 (angoli) e 26 su 34 (cartellini).
+CONS_PRIOR_OFF: frozenset[str] = frozenset()
 STATUS_CONS_SHOWN = "consiglio"
 STATUS_CONS_HIDDEN = "nascosta"  # sigillata per misurare il mercato, non mostrata come consiglio
 SPECIALIST_LABELS.update({f"{CONS_PREFIX}{k}": f"Scheda V5: {label.lower()}" for k, label, _, _ in CONS_MARKETS})

@@ -170,12 +170,13 @@ def test_place_colpi_seals_once_and_never_forces_a_pick(monkeypatch):
 
     added = []
     fake_db = SimpleNamespace(add=added.append)
-    # campionato dove Bet365 ha i tiri in porta di squadra (in Serie B i colpi restano osservati: test_cecchino_v5_bet365.py)
-    f1 = SimpleNamespace(id=1, match_date=DAY, league_code="E1", home_team="Monza", away_team="Como", home_team_history="a", away_team_history="b")
-    f2 = SimpleNamespace(id=2, match_date=DAY, league_code="E1", home_team="Bari", away_team="Pisa", home_team_history="c", away_team_history="d")
-    f3 = SimpleNamespace(id=3, match_date=DAY, league_code="E1", home_team="X", away_team="Y", home_team_history=None, away_team_history="d")
-    pick = c.Colpo(c.KIND_COLPO, "away", 6.5, "under", 0.59, 0.45, 6.12, 6.95, ["motivo"])
-    leg = c.Colpo(c.KIND_GAMBA, "away", 7.5, "under", 0.74, 0.64, 6.12, 6.95, ["motivo"])
+    # campionato dove Bet365 ha i tiri in porta di squadra, «piu' di» (fuori dai 5 maggiori, o con l'under, i colpi restano
+    # osservati: test_cecchino_v5_bet365.py)
+    f1 = SimpleNamespace(id=1, match_date=DAY, league_code="I1", home_team="Monza", away_team="Como", home_team_history="a", away_team_history="b")
+    f2 = SimpleNamespace(id=2, match_date=DAY, league_code="I1", home_team="Bari", away_team="Pisa", home_team_history="c", away_team_history="d")
+    f3 = SimpleNamespace(id=3, match_date=DAY, league_code="I1", home_team="X", away_team="Y", home_team_history=None, away_team_history="d")
+    pick = c.Colpo(c.KIND_COLPO, "away", 6.5, "over", 0.59, 0.45, 6.12, 6.95, ["motivo"])
+    leg = c.Colpo(c.KIND_GAMBA, "away", 7.5, "over", 0.74, 0.64, 6.12, 6.95, ["motivo"])
     weak = c.Colpo(c.KIND_COLPO, "home", 3.5, "over", 0.60, 0.51, 4.1, 3.7, ["motivo"])  # 9 punti: solo osservato
     assert pick.shown and leg.shown and not weak.shown
     monkeypatch.setattr(c, "season_state", lambda db, before: State())
@@ -184,7 +185,7 @@ def test_place_colpi_seals_once_and_never_forces_a_pick(monkeypatch):
     taken: set = set()
     pipeline._place_colpi(fake_db, [f1, f2, f3], None, taken, report, NOW)
     assert [(p.specialist, p.status, p.market_key, p.bookmaker_id) for p in added] == [
-        ("colpo_porta_osp", "colpo_prova", "STAT:sot:away:under:6.5", -1), ("gamba_porta_osp", "gamba_prova", "STAT:sot:away:under:7.5", -1),
+        ("colpo_porta_osp", "colpo_prova", "STAT:sot:away:over:6.5", -1), ("gamba_porta_osp", "gamba_prova", "STAT:sot:away:over:7.5", -1),
         ("colpo_porta_casa", "colpo_oss", "STAT:sot:home:over:3.5", -1),  # sotto la soglia: sigillato per misurare, non mostrato
     ]
     assert added[0].legs_json["shown"] is True and added[2].legs_json["shown"] is False
