@@ -247,3 +247,21 @@ stesso giorno:
   esiti e il giudizio a 300. Da nascosti, dal 05/12 all'11/12, avevano vinto 27 su 34 gli angoli e 26 su 34 i
   cartellini, con una stima media del 73%. Sono troppo pochi esiti per dire che reggono: serve la prova.
 - Le giocate già sigillate non cambiano: la regola vale dal sigillo successivo, quello delle 10:00 del 12/12.
+
+## Aggiornamento del 11/12/2026: verdetto sulla quota trovata
+
+Richiesta dell'utente: quando scrive la quota trovata su Bet365, la pagina deve dire subito se conviene giocarla.
+Codice: `frontend/src/lib/v5QuotaVerdict.ts` per il verdetto e `backend/app/services/cecchino_v5/quota_check.py` per
+la linea più sicura.
+
+- **Non conviene**: la quota è sotto la quota minima della giocata, cioè 1,05 / stima.
+- **Conviene**: la quota è uguale o sopra la quota minima.
+- **Quota molto più alta del previsto**: la probabilità che la quota fa pensare (1 / quota) è sotto la stima del
+  Cecchino di almeno 15 punti (`ALARM_GAP`). Bet365 vede la partita in modo molto diverso, quindi si controllano
+  notizie e formazioni. Esempio: Udinese over 5,5 tiri in porta, stima 64%, quota 2,25 (44%).
+- **Linea più sicura**: con la spia la pagina mostra la stessa giocata una linea più prudente: per un «più di» la linea
+  sotto, per un «meno di» quella sopra. Accanto ci sono la stima dello stesso modello e la quota minima. Per le singole
+  e le multiple si usa la stima grezza del modello dal vivo, per la scheda quella tarata del suo modello. Non c'è per
+  i mercati dei giocatori.
+- Il verdetto compare mentre si scrive la quota e resta sotto la quota salvata. È solo informazione: non cambia la
+  giocata sigillata, la sua prova, né la quota che conta per la prova (la quota trovata, come prima).
