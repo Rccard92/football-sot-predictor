@@ -658,8 +658,9 @@ export function QuotaVerdictLine({
   }
   if (v.kind === 'si') {
     return (
-      <span className="block text-[13px] text-win" data-testid="v5-quota-verdict" data-kind="si">
-        <b>Conviene.</b> Sopra la quota minima {num(minQuota)}.
+      <span className="block text-[13px] text-slate-600" data-testid="v5-quota-verdict" data-kind="si">
+        {/* text-win da solo e' scuro in Notte: si usa la coppia sfondo + testo, come le etichette «vinta» */}
+        <b className="rounded bg-win-bg px-1.5 py-0.5 text-win">Conviene</b> sopra la quota minima {num(minQuota)}.
       </span>
     )
   }
