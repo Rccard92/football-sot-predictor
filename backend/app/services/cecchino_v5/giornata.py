@@ -53,6 +53,7 @@ def play_row(p: Any, found: dict[str, Any] | None, analyst: dict[str, Any] | Non
     """Una giocata mostrata. `quota`: quella del book quando c'era al sigillo; `min_quota`: sotto non conviene;
     `best_quota`: quella che l'utente ha in mano (trovata, poi del book, poi la minima), per ordinare."""
     from app.services.cecchino_v5.analyst import market_text
+    from app.services.cecchino_v5.quota_check import safe_safer_line
     from app.services.cecchino_v5.scheda import BOOK_NAMES
 
     legs = p.legs_json if isinstance(p.legs_json, dict) else {}
@@ -68,6 +69,8 @@ def play_row(p: Any, found: dict[str, Any] | None, analyst: dict[str, Any] | Non
         "probability": p.probability, "level": level_of(p.probability), "p_season": legs.get("p_season"),
         "quota": quota, "bookmaker": book, "min_quota": min_quota, "found": found, "analyst": analyst, "result": p.result,
         "best_quota": (found or {}).get("quota") or quota or min_quota,
+        # linea piu' sicura per la spia «quota molto alta» (quota_check.py, 11/12/2026)
+        "safer": safe_safer_line(p),
     }
 
 

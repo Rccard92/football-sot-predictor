@@ -24,11 +24,13 @@ import {
   type V5ColpiTrialSide,
   type V5Colpo,
   type V5Scheda,
+  type V5SaferLine,
   type V5SchedaPick,
   type V5SchedaRow,
   type V5SchedaTrack,
   type V5Verdict,
 } from '../../lib/cecchinoV5Api'
+import { quotaVerdict } from '../../lib/v5QuotaVerdict'
 import {
   todayBadgeActive,
   todayBadgeMuted,
@@ -632,6 +634,49 @@ function MissingMarket({
   )
 }
 
+/** Verdetto sulla quota trovata (11/12/2026, richiesta dell'utente; regole in lib/v5QuotaVerdict.ts): non conviene
+ *  sotto la quota minima, conviene sopra, spia se è molto più alta del previsto, con la linea più sicura accanto. */
+export function QuotaVerdictLine({
+  quota,
+  minQuota,
+  probability,
+  safer,
+}: {
+  quota: number
+  minQuota: number | null | undefined
+  probability: number | null | undefined
+  safer?: V5SaferLine | null
+}) {
+  const v = quotaVerdict(quota, minQuota, probability)
+  if (!v || minQuota == null || probability == null) return null
+  if (v.kind === 'no') {
+    return (
+      <span className="block text-[13px] text-loss" data-testid="v5-quota-verdict" data-kind="no">
+        <b>Non conviene.</b> Sotto la quota minima {num(minQuota)}: a {num(quota)} il rischio non vale la vincita.
+      </span>
+    )
+  }
+  if (v.kind === 'si') {
+    return (
+      <span className="block text-[13px] text-win" data-testid="v5-quota-verdict" data-kind="si">
+        <b>Conviene.</b> Sopra la quota minima {num(minQuota)}.
+      </span>
+    )
+  }
+  return (
+    <span className="block text-[13px] text-warn" data-testid="v5-quota-verdict" data-kind="alta">
+      <b>Quota molto più alta del previsto.</b> A {num(quota)} Bet365 la vede al {pct(v.implied)}, il Cecchino al {pct(probability)}:
+      controlla notizie e formazioni prima di giocarla.
+      {safer ? (
+        <span className="mt-0.5 block text-slate-600" data-testid="v5-quota-safer">
+          Più sicura: <b className="text-slate-800">{safer.label ?? safer.market_key}</b>, stimata {pct(safer.probability)}, conviene da{' '}
+          {num(safer.min_quota)} in su.
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
 export function FoundQuote({
   pick,
   cta = false,
@@ -639,7 +684,9 @@ export function FoundQuote({
   quotaClosed = false,
   onChange,
 }: {
-  pick: Pick<V5SchedaPick, 'play_id' | 'result' | 'found' | 'min_quota' | 'bet365_report' | 'bet365_where'>
+  pick: Pick<V5SchedaPick, 'play_id' | 'result' | 'found' | 'min_quota' | 'bet365_report' | 'bet365_where' | 'safer'> & {
+    probability?: number | null
+  }
   cta?: boolean
   /** partita già iniziata: la quota non si registra più, resta solo «Non c'è su Bet365» */
   quotaClosed?: boolean
@@ -657,6 +704,9 @@ export function FoundQuote({
     return found ? <span> · quota trovata <b className="text-slate-800">{num(found.quota)}</b></span> : null
   }
   const playId = pick.play_id
+  // verdetto mentre si scrive la quota, prima di salvarla
+  const typedRaw = Number(value.replace(',', '.'))
+  const typed = value.trim() !== '' && Number.isFinite(typedRaw) && typedRaw >= 1.01 && typedRaw <= 100 ? typedRaw : null
   async function save() {
     const q = Number(value.replace(',', '.'))
     if (!Number.isFinite(q) || q < 1.01 || q > 100) {
@@ -706,6 +756,11 @@ export function FoundQuote({
         </button>
         )}
         <MissingMarket playId={playId} initial={pick.bet365_report ?? null} block={!buttons && cta && !found} buttons={buttons} onChange={onChange} />
+        {found ? (
+          <span className={buttons ? 'basis-full' : 'mt-1 block'}>
+            <QuotaVerdictLine quota={found.quota} minQuota={pick.min_quota} probability={pick.probability} safer={pick.safer} />
+          </span>
+        ) : null}
         {pick.bet365_where ? (
           <span className={buttons ? 'basis-full text-[13px] text-slate-500' : 'mt-1 block text-[13px] text-slate-500'} data-testid="v5-bet365-where">
             Su Bet365: <span className="font-medium text-slate-700">{pick.bet365_where}</span>
@@ -741,6 +796,11 @@ export function FoundQuote({
         </button>
       </div>
       {error ? <p className="mt-1 text-[13px] text-rose-700">{error}</p> : null}
+      {typed != null ? (
+        <span className="mt-1 block">
+          <QuotaVerdictLine quota={typed} minQuota={pick.min_quota} probability={pick.probability} safer={pick.safer} />
+        </span>
+      ) : null}
     </div>
   )
 }

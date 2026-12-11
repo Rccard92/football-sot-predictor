@@ -456,6 +456,12 @@ def live_row(
     }
 
 
+def _safer(play: Any) -> dict[str, Any] | None:
+    from app.services.cecchino_v5.quota_check import safe_safer_line
+
+    return safe_safer_line(play)
+
+
 def _bet365_where(play: Any) -> str | None:
     from app.services.cecchino_v5.bet365_markets import where_of_play
 
@@ -489,6 +495,8 @@ def sealed_row(
         "bet365_report": report,
         # dove si trova su Bet365, per i mercati verificati presenti ma in un punto diverso da quello atteso
         "bet365_where": _bet365_where(play),
+        # linea piu' sicura per la spia «quota molto alta» (quota_check.py, 11/12/2026)
+        "safer": _safer(play),
     }
     return {
         "market": market, "label": label, "kind": kind, "state": g["state"], "track": g,
