@@ -36,20 +36,52 @@ MISSING: dict[str, frozenset[str]] = {
 PRESENT: dict[str, dict[str, str]] = {
     # Championship, 5 segnalazioni del 08/12/2026: le schede «Tiri» e «Altro» sono vuote, ma le linee ci sono in
     # «Bet Builder Max» (Millwall 1,5-6,5 e totale 4,5-9,5, piu' di e meno di). L'utente ha confermato lo stesso giorno
-    # che li' Bet365 accetta anche una sola selezione: il mercato vale quindi anche come singola.
+    # che li' Bet365 accetta anche una sola selezione: il mercato vale quindi anche come singola. Dal 11/12/2026 la regola
+    # dei tiri (SHOT_LEAGUES, decisione dell'utente) lo esclude comunque fuori dai cinque campionati maggiori: la riga
+    # resta per le giocate gia' sigillate prima.
     "E1": {"porta_squadra": "Bet Builder Max › Totale tiri in porta"},
 }
 # passo in piu' per le linee di una sola squadra (la sezione si apre sul totale della partita)
 PRESENT_TEAM_STEP: dict[str, dict[str, str]] = {
     "E1": {"porta_squadra": "scegli la squadra dal menu"},
 }
+# Tiri e tiri in porta di squadra (11/12/2026, decisione dell'utente dopo 13 segnalazioni dello stesso giorno su Ligue 2,
+# 2. Bundesliga, Segunda, Championship, Belgio, Portogallo, Turchia e un under in Liga): su Bet365 si giocano solo nei
+# cinque campionati maggiori, e li' solo come «piu' di». Fuori da questi cinque il mercato si sigilla nascosto (si
+# continua a misurare); nei cinque l'«under» non si propone. Vale per la scheda e per singole e multiple.
+SHOT_MARKETS: frozenset[str] = frozenset({"tiri_squadra", "porta_squadra"})
+SHOT_LEAGUES: frozenset[str] = frozenset({"E0", "SP1", "I1", "D1", "F1"})
+OVER_ONLY: dict[str, frozenset[str]] = {code: SHOT_MARKETS for code in SHOT_LEAGUES}
 REASON = "Su Bet365 questo mercato non c'è in questo campionato."
+REASON_UNDER = "Su Bet365 per questo mercato c'è solo il «più di»."
 MARKET_LABELS: dict[str, str] = {key: label for key, label, _kind, _stat in CONS_MARKETS}
 COLPI_MARKET = "porta_squadra"  # singole e multiple sono linee sui tiri in porta di squadra
 
 
 def missing(league_code: str | None, market: str | None) -> bool:
-    return bool(league_code and market and market in MISSING.get(league_code, frozenset()))
+    if not (league_code and market):
+        return False
+    if market in SHOT_MARKETS and league_code not in SHOT_LEAGUES:
+        return True
+    return market in MISSING.get(league_code, frozenset())
+
+
+def direction_of(market_key: str | None) -> str | None:
+    """STAT:<stat>:<lato>:<over|under>:<linea> -> over/under; None per le altre chiavi."""
+    parts = (market_key or "").split(":")
+    return parts[3] if len(parts) == 5 and parts[0] == "STAT" else None
+
+
+def direction_ok(league_code: str | None, market: str | None, market_key: str | None) -> bool:
+    """La direzione della linea si gioca su Bet365? Falso solo per l'«under» dove c'e' solo il «piu' di»."""
+    return not (market in OVER_ONLY.get(league_code or "", frozenset()) and direction_of(market_key) == "under")
+
+
+def playable_cands(league_code: str | None, market: str, cands: list[Any] | None) -> list[Any] | None:
+    """Le linee candidate della scheda che su Bet365 si possono giocare (None resta None: partita non stimabile)."""
+    if cands is None:
+        return None
+    return [c for c in cands if direction_ok(league_code, market, c.market_key)]
 
 
 def present(league_code: str | None, market: str | None) -> str | None:
@@ -189,6 +221,10 @@ def summary(db: Session) -> dict[str, Any]:
              "markets": [{"market": m, "label": MARKET_LABELS.get(m, m), "where": where} for m, where in sorted(markets.items())]}
             for code, markets in sorted(PRESENT.items())
         ],
+        "shots_rule": {
+            "markets": sorted(SHOT_MARKETS), "leagues": sorted(SHOT_LEAGUES), "only": "over",
+            "text": "Tiri e tiri in porta di squadra solo in Premier, Liga, Serie A, Bundesliga e Ligue 1, solo «più di» (11/12/2026).",
+        },
         "note": "Una segnalazione non esclude da sola il mercato: si verifica e si aggiorna MISSING (assente) o PRESENT "
                 "(c'e', con il punto del sito dove si trova) in bet365_markets.py.",
     }

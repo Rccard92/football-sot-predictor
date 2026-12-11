@@ -553,6 +553,7 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
     affidabile o e' escluso: si sigilla lo stesso, cosi' il mercato si misura sempre."""
     from app.services.cecchino_v5.bet365_markets import REASON as BET365_REASON
     from app.services.cecchino_v5.bet365_markets import missing as bet365_missing
+    from app.services.cecchino_v5.bet365_markets import playable_cands
     from app.services.cecchino_v5.players_live import ALL_PREFIXES
     from app.services.cecchino_v5.scheda import (
         cons_key,
@@ -587,7 +588,7 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
             except Exception as exc:  # noqa: BLE001 - una partita sbagliata non ferma la lista
                 report.errors.append(f"{key} {f.id}: {exc.__class__.__name__}: {exc}"[:300])
                 continue
-            c = pick(cands)
+            c = pick(playable_cands(f.league_code, market, cands))  # dove Bet365 ha solo il «piu' di», niente under
             if c is None:
                 continue
             g = gate(track, market)
@@ -609,7 +610,7 @@ def _place_scheda(db: Session, fixtures, odds, hist: History, taken, report: V5R
 def _place_colpi(db: Session, fixtures, hist: History, taken, report: V5Report, now: datetime) -> None:
     """Colpi scelti e gambe da combo (colpi.py): una volta sola per partita, lato e tipo. Nessun minimo: se nessuna
     linea passa la regola, per quella partita non si sigilla niente."""
-    from app.services.cecchino_v5.bet365_markets import COLPI_MARKET, REASON, missing
+    from app.services.cecchino_v5.bet365_markets import COLPI_MARKET, REASON, REASON_UNDER, direction_ok, missing
     from app.services.cecchino_v5.colpi import OBSERVED_STATUS, RULES, fixture_colpi, season_state, specialist_key
 
     status_of = {kind: status for kind, _prefix, status, _band, _minimum in RULES}
@@ -630,9 +631,13 @@ def _place_colpi(db: Session, fixtures, hist: History, taken, report: V5Report, 
             cand = Candidate(f, c.market_key, round(c.expected, 3), c.probability, c.probability, c.min_quota, -1, None)
             legs = c.legs()
             shown = c.shown
-            if shown and missing(f.league_code, COLPI_MARKET):  # su Bet365 non si gioca: resta osservato, non si mostra
+            # su Bet365 non si gioca (mercato assente, o under dove c'e' solo il «piu' di»): resta osservato, non si mostra
+            blocked = REASON if missing(f.league_code, COLPI_MARKET) else (
+                None if direction_ok(f.league_code, COLPI_MARKET, c.market_key) else REASON_UNDER
+            )
+            if shown and blocked:
                 shown = False
-                legs = {**legs, "shown": False, "reason": REASON}
+                legs = {**legs, "shown": False, "reason": blocked}
             _insert(db, key, status_of[c.kind] if shown else OBSERVED_STATUS[c.kind], cand, now, legs)
             taken.add((key, f.id))
             report.created[key] = report.created.get(key, 0) + 1

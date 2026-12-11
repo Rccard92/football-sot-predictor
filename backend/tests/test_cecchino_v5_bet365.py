@@ -22,20 +22,44 @@ def test_only_verified_markets_are_excluded():
     # Serie B, letta sul sito il 08/12/2026: niente tiri e tiri in porta di squadra, falli, parate
     assert b.missing("I2", "porta_squadra") and b.missing("I2", "tiri_squadra") and b.missing("I2", "falli_giocatore") and b.missing("I2", "parate")
     assert not b.missing("I2", "angoli") and not b.missing("I2", "cartellini") and not b.missing("I2", "tiri_giocatore") and not b.missing("I2", "porta_giocatore")
-    # dove c'e' un dubbio non si esclude niente: lo dira' l'utente con il pulsante
-    for league in ("I1", "E0", "E2", "E3", "SP1", "SP2", "D1", "D2", "F1", "F2", "N1", "B1", "P1", "T1"):
+    # nei cinque campionati maggiori ci sono tutti i mercati
+    for league in ("I1", "E0", "SP1", "D1", "F1"):
         assert not any(b.missing(league, market) for market in b.MARKET_LABELS), league
-    assert not b.missing(None, "angoli") and not b.missing("I2", None)
+    # 11/12/2026, decisione dell'utente: fuori dai cinque maggiori niente tiri e tiri in porta di squadra; il resto resta
+    for league in ("E2", "E3", "SP2", "D2", "F2", "N1", "B1", "P1", "T1"):
+        assert b.missing(league, "tiri_squadra") and b.missing(league, "porta_squadra"), league
+        assert not any(b.missing(league, m) for m in b.MARKET_LABELS if m not in b.SHOT_MARKETS), league
+    assert not b.missing(None, "angoli") and not b.missing("I2", None) and not b.missing(None, "porta_squadra")
     for markets in b.MISSING.values():
         assert set(markets) <= set(b.MARKET_LABELS)  # solo mercati che la scheda conosce
+
+
+def test_shots_only_over_in_the_big_five():
+    assert b.direction_of("STAT:sot:home:under:5.5") == "under" and b.direction_of("STAT:shots:total:over:25.5") == "over"
+    assert b.direction_of("PLAYER:fouls:1:99") is None and b.direction_of(None) is None
+    for league in ("I1", "E0", "SP1", "D1", "F1"):
+        assert b.direction_ok(league, "porta_squadra", "STAT:sot:home:over:5.5")
+        assert not b.direction_ok(league, "porta_squadra", "STAT:sot:total:under:10.5")
+        assert not b.direction_ok(league, "tiri_squadra", "STAT:shots:away:under:12.5")
+        # angoli e cartellini: anche l'under
+        assert b.direction_ok(league, "angoli", "STAT:corners:total:under:11.5")
+        assert b.direction_ok(league, "cartellini", "STAT:cards:total:under:5.5")
+    cands = [s.Cand("STAT:sot:home:under:7.5", "u", 0.70, None, -1), s.Cand("STAT:sot:home:over:3.5", "o", 0.68, None, -1)]
+    assert [x.market_key for x in b.playable_cands("I1", "porta_squadra", cands)] == ["STAT:sot:home:over:3.5"]
+    assert len(b.playable_cands("I1", "angoli", cands)) == 2 and b.playable_cands("I1", "porta_squadra", None) is None
+    # la scheda sceglie fra le linee giocabili: l'over al 68%, non l'under al 70% che senza la regola vincerebbe
+    assert s.pick(cands).market_key == "STAT:sot:home:under:7.5"
+    assert s.pick(b.playable_cands("I1", "porta_squadra", cands)).market_key == "STAT:sot:home:over:3.5"
 
 
 def test_championship_after_the_first_reports():
     # 08/12/2026: falli del giocatore segnalati 3 volte e assenti dal sito, come le parate (tre partite lette)
     assert b.missing("E1", "falli_giocatore") and b.missing("E1", "parate")
-    # i tiri in porta di squadra sono stati segnalati 5 volte ma ci sono, dentro Bet Builder Max: restano proposti
-    assert not b.missing("E1", "porta_squadra") and "Bet Builder Max" in b.present("E1", "porta_squadra")
-    for market in ("tiri_squadra", "angoli", "cartellini", "tiri_giocatore", "porta_giocatore"):
+    # i tiri in porta di squadra erano dentro Bet Builder Max (la riga resta per le giocate gia' sigillate), ma dal
+    # 11/12/2026 la regola dei tiri li esclude fuori dai cinque maggiori
+    assert b.missing("E1", "porta_squadra") and "Bet Builder Max" in b.present("E1", "porta_squadra")
+    assert b.missing("E1", "tiri_squadra") and b.present("E1", "tiri_squadra") is None
+    for market in ("angoli", "cartellini", "tiri_giocatore", "porta_giocatore"):
         assert not b.missing("E1", market) and b.present("E1", market) is None
     assert b.present(None, "porta_squadra") is None and b.present("E1", None) is None and b.present("I2", "porta_squadra") is None
     # un mercato non puo' essere insieme assente e presente
@@ -56,7 +80,7 @@ def test_summary_tells_reviewed_reports_from_new_ones(db):  # noqa: F811
         b.save_report(db, USER, play_id, now=NOW)
     summary = b.summary(db)
     rows = {(r["league_code"], r["market"]): r for r in summary["reports"]}
-    assert rows[("E1", "porta_squadra")]["already_excluded"] is False and "Bet Builder Max" in rows[("E1", "porta_squadra")]["verified_present"]
+    assert rows[("E1", "porta_squadra")]["already_excluded"] is True and "Bet Builder Max" in rows[("E1", "porta_squadra")]["verified_present"]
     assert rows[("E1", "falli_giocatore")]["already_excluded"] is True and rows[("E1", "falli_giocatore")]["verified_present"] is None
     assert rows[("E1", "angoli")]["already_excluded"] is False and rows[("E1", "angoli")]["verified_present"] is None
     assert summary["to_review"] == 1 and summary["reports"][0]["market"] == "angoli"  # da guardare resta solo il nuovo
@@ -75,6 +99,7 @@ def test_summary_tells_reviewed_reports_from_new_ones(db):  # noqa: F811
     assert [x["league_code"] for x in summary["excluded"]] == ["E1", "I2"]
     assert summary["present"] == [{"league_code": "E1", "competition": "Championship", "markets": [
         {"market": "porta_squadra", "label": "Tiri in porta di squadra", "where": b.PRESENT["E1"]["porta_squadra"]}]}]
+    assert summary["shots_rule"]["leagues"] == ["D1", "E0", "F1", "I1", "SP1"] and summary["shots_rule"]["only"] == "over"
 
 
 def test_scheda_row_is_blocked_where_bet365_has_no_market():
@@ -96,14 +121,19 @@ def test_colpi_stay_observed_where_bet365_has_no_team_shots(monkeypatch):
     fake_db = SimpleNamespace(add=added.append)
     serie_b = SimpleNamespace(id=1, match_date=DAY, league_code="I2", home_team="Monza", away_team="Como", home_team_history="a", away_team_history="b")
     champ = SimpleNamespace(id=2, match_date=DAY, league_code="E1", home_team="Leeds", away_team="Hull", home_team_history="c", away_team_history="d")
-    pick = c.Colpo(c.KIND_COLPO, "away", 6.5, "under", 0.59, 0.45, 6.12, 6.95, ["motivo"])
-    assert pick.shown
+    serie_a = SimpleNamespace(id=3, match_date=DAY, league_code="I1", home_team="Udinese", away_team="Frosinone", home_team_history="e", away_team_history="f")
+    serie_a_under = SimpleNamespace(id=4, match_date=DAY, league_code="I1", home_team="Lecce", away_team="Pisa", home_team_history="g", away_team_history="h")
+    under = c.Colpo(c.KIND_COLPO, "away", 6.5, "under", 0.59, 0.45, 6.12, 6.95, ["motivo"])
+    over = c.Colpo(c.KIND_COLPO, "home", 5.5, "over", 0.59, 0.45, 6.12, 5.2, ["motivo"])
+    assert under.shown and over.shown
     monkeypatch.setattr(c, "season_state", lambda db, before: State())
-    monkeypatch.setattr(c, "fixture_colpi", lambda hist, st, f: [pick])
-    pipeline._place_colpi(fake_db, [serie_b, champ], None, set(), SimpleNamespace(created={}, errors=[]), NOW)
+    monkeypatch.setattr(c, "fixture_colpi", lambda hist, st, f: [over if f.id == 3 else under])
+    pipeline._place_colpi(fake_db, [serie_b, champ, serie_a, serie_a_under], None, set(), SimpleNamespace(created={}, errors=[]), NOW)
     by_fixture = {p.fixture_id: p for p in added}
-    assert by_fixture[1].status == "colpo_oss" and by_fixture[1].legs_json["shown"] is False and by_fixture[1].legs_json["reason"] == b.REASON
-    assert by_fixture[2].status == "colpo_prova" and by_fixture[2].legs_json["shown"] is True  # in Championship si gioca
+    for fid in (1, 2):  # Serie B e, dal 11/12/2026, Championship: fuori dai cinque maggiori
+        assert by_fixture[fid].status == "colpo_oss" and by_fixture[fid].legs_json["shown"] is False and by_fixture[fid].legs_json["reason"] == b.REASON
+    assert by_fixture[3].status == "colpo_prova" and by_fixture[3].legs_json["shown"] is True  # Serie A, «piu' di»: si gioca
+    assert by_fixture[4].status == "colpo_oss" and by_fixture[4].legs_json["reason"] == b.REASON_UNDER  # Serie A, under: no
 
 
 def test_report_is_saved_listed_and_cancelled_without_deleting(db):  # noqa: F811

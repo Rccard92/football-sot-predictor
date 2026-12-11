@@ -517,6 +517,7 @@ def scheda_block(
             cands = team_candidates(hist, f, books, stat) if hist is not None else None
         else:
             cands = player_candidates(player_rows, stat) if player_rows else None
+        cands = b365.playable_cands(league, market, cands)  # dove Bet365 ha solo il «piu' di», niente under
         rows.append(live_row(market, label, kind, cands, g, b365.REASON if b365.missing(league, market) else None))
     return {
         "rows": rows,
