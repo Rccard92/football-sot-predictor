@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -94,6 +95,11 @@ class AnalystProgressionEntry(Base, TimestampMixin):
     calo_pct: Mapped[Decimal | None] = mapped_column(Numeric(6, 2, asdecimal=True), nullable=True)
     calo_peak: Mapped[Decimal | None] = mapped_column(_EUR, nullable=True)
     stake_note: Mapped[str | None] = mapped_column(Text, nullable=True)  # stake cambiato dall'amministratore: motivo
+    # schedina da 2 gare (risposte di Giovanni del 12/12/2026): le gambe [{"entry_id": 12, "quota": "1.36"}, ...].
+    # entry_id = la gara che inizia prima, active_key NULL (la stessa giocata puo' stare anche da singola),
+    # quota = quota totale presa. combo_key = una sola volta la stessa coppia; torna NULL quando si toglie.
+    legs_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    combo_key: Mapped[str | None] = mapped_column(String(60), nullable=True, unique=True)
 
 
 class AnalystProgressionMonth(Base, TimestampMixin):

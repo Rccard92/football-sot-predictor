@@ -1562,6 +1562,8 @@ def update_entry(entry_id: int, body: dict[str, Any], principal: Principal = Dep
         market = MARKET_BY_KEY.get(str(body["market_key"]))
         if market is None:
             raise HTTPException(status_code=400, detail="Pronostico non valido")
+        if market["key"] != entry.market_key and _in_combo(db, entry.id):
+            raise HTTPException(status_code=409, detail="La giocata è in una schedina della progressione: prima togli la schedina")
         if market["key"] != entry.market_key:
             # segno cambiato: la chiusura gia' letta non vale piu', il giro la rilegge
             entry.closing_quota = entry.closing_bookmaker = entry.closing_at = entry.closing_status = entry.closing_note = None
@@ -1617,12 +1619,21 @@ def update_entry(entry_id: int, body: dict[str, Any], principal: Principal = Dep
     return {"entry": entry_payload(entry)}
 
 
+def _in_combo(db: Session, entry_id: int) -> bool:
+    """Gamba di una schedina in progressione (12/12/2026): il segno della schedina e' quello dell'acquisto."""
+    from app.services.analyst.progression_combo import active_combos, leg_ids
+
+    return any(entry_id in leg_ids(pe) for pe in active_combos(db))
+
+
 @router.delete("/entries/{entry_id}")
 def delete_entry(entry_id: int, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Solo prima del calcio d'inizio (per correggere un errore): dopo, la giocata resta nello storico."""
     entry = _own_entry(db, principal, entry_id)
     if is_locked(entry):
         raise HTTPException(status_code=400, detail="La partita è iniziata: la giocata resta nel diario")
+    if _in_combo(db, entry.id):
+        raise HTTPException(status_code=409, detail="La giocata è in una schedina della progressione: prima togli la schedina")
     db.delete(entry)
     db.commit()
     return {"deleted": entry_id}

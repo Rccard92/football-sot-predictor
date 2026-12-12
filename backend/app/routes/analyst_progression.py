@@ -26,6 +26,7 @@ from app.routes.analyst_journal import _health_token, _writer, journal_principal
 from app.services.analyst import progression as calc
 from app.services.analyst import progression_db as pdb
 from app.services.analyst.journal import settle_entries
+from app.services.analyst.progression_refresh import refresh_before_stake, status as refresh_status
 
 router = APIRouter(prefix="/analyst-journal/progressions", tags=["analyst-progressions"])
 
@@ -143,6 +144,7 @@ def get_progression(pid: int, principal: Principal = Depends(journal_principal),
     out = pdb.detail(db, prog, now)
     out["can_admin"] = principal.is_admin
     out["is_owner"] = principal.user is not None and principal.user.id == prog.user_id
+    out["refresh"] = refresh_status(db, now)  # 12/12/2026: ora dell'ultimo controllo delle partite
     return out
 
 
@@ -194,7 +196,7 @@ def export_months(pid: int, principal: Principal = Depends(journal_principal), d
     for m in data["months"]:
         for r in pdb.month_rows(db, prog, date.fromisoformat(m["month"])):
             rows.append([
-                m["month"][:7], r["day"], f"{r['home_team']} – {r['away_team']}", r["league_name"], r["market_label"], num(r["quota"]),
+                m["month"][:7], r["day"], r["title"], r["league_name"], r["market_label"], num(r["quota"]),
                 num(r["bank_morning"]), num(r["stake"]), r["state"], num(r["profit"]), num(r["bank_after"]), r["exception_reason"] or "",
                 " · ".join(x for x in (r.get("live_badge"), r.get("live_annulled"), r.get("late_note")) if x),
                 " · ".join(x for x in (r.get("stake_formula"), r.get("stake_note")) if x),
@@ -218,6 +220,7 @@ def check_entry(pid: int, entry_id: int, principal: Principal = Depends(journal_
     if entry is None:
         raise HTTPException(status_code=404, detail="Giocata non trovata")
     now = _now()
+    refresh_before_stake(db, now)  # 12/12/2026: la puntata parte dalla cassa di adesso
     _refresh(db, prog.user_id, now)
     db.refresh(prog)
     return pdb.check_entry(db, prog, entry, now)
@@ -255,6 +258,39 @@ def remove_entry(pid: int, entry_id: int, body: dict[str, Any], principal: Princ
     prog = _own(db, principal, pid)
     _run(pdb.remove_entry, db, prog, entry_id, str(body.get("reason") or ""), _uid(principal))
     return {"removed": True}
+
+
+@router.post("/{pid}/combos/check")
+def check_combo(pid: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Conferma della schedina da 2 gare (12/12/2026): quota totale, puntata e controlli. Non scrive nulla."""
+    prog = _visible(db, principal, pid)
+    now = _now()
+    refresh_before_stake(db, now)
+    _refresh(db, prog.user_id, now)
+    db.refresh(prog)
+    return _run(pdb.check_combo, db, prog, body.get("entry_ids"), body.get("quota"), now)
+
+
+@router.post("/{pid}/combos")
+def add_combo(pid: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    prog = _own(db, principal, pid)
+    settle_entries(db, user_id=prog.user_id)
+    return {"added": _run(pdb.add_combo, db, prog, body.get("entry_ids"), body.get("quota"), _uid(principal))}
+
+
+@router.post("/{pid}/combos/{row_id}/remove")
+def remove_combo(pid: int, row_id: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    prog = _own(db, principal, pid)
+    _run(pdb.remove_entry, db, prog, None, str(body.get("reason") or ""), _uid(principal), row_id=row_id)
+    return {"removed": True}
+
+
+@router.post("/{pid}/combos/{row_id}/stake")
+def set_combo_stake(pid: int, row_id: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    _admin(principal)
+    prog = _visible(db, principal, pid)
+    _run(pdb.set_stake, db, prog, None, str(body.get("stake") or "").replace(",", "."), str(body.get("reason") or ""), _uid(principal), row_id=row_id)
+    return {"ok": True}
 
 
 @router.post("/{pid}/pct-request")

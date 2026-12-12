@@ -253,10 +253,13 @@ def test_exception_needs_reason(db):
 
 def test_exposure_cap_blocks(db):
     prog = opened(db, bank="1024.24")
-    for _ in range(10):
-        pdb.add_entry(db, prog, entry(db), 2, NOW)  # 10 x 10,24 = 102,40 <= 102,42
+    # 12/12/2026: ogni puntata e' l'1% della cassa DISPONIBILE, quindi cala un po' (10,24 - 10,14 - 10,04 - 9,94 …);
+    # il tetto resta il 10% della cassa chiusa (102,42): dieci giocate fanno 97,94, l'undicesima (9,26) lo supera
+    stakes = [pdb.add_entry(db, prog, entry(db), 2, NOW)["stake"] for _ in range(10)]
+    assert stakes[:4] == ["10.24", "10.14", "10.04", "9.94"]
     chk = pdb.check_entry(db, prog, entry(db), NOW)
-    assert chk["exposure_after"] == "112.64" and not chk["checks"][3]["ok"]
+    assert chk["exposure_before"] == "97.94" and chk["exposure_after"] == "107.20" and chk["exposure_cap"] == "102.42"
+    assert not chk["checks"][3]["ok"]
 
 
 def test_settle_and_next_day_bank(db):

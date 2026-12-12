@@ -13,7 +13,8 @@ il giorno e occupavano il tetto di esposizione. Decisioni dell'utente del 06/12/
   e' gia' visto a un controllo di almeno 5 minuti prima); intervallo e fine partita valgono subito;
 - il giro delle 06:00 ricontrolla ogni giocata chiusa qui con il finale ufficiale di Today: se l'esito non torna lo
   corregge, ricalcola la riga della progressione e lo scrive nel registro (reconcile_live_settled);
-- una chiamata API-Football per gruppi di 20 partite (fixtures?ids=), tetto di chiamate al giorno.
+- una chiamata API-Football per gruppi di 20 partite (fixtures?ids=), tetto di chiamate al giorno;
+- schedine (12/12/2026): si controllano le gambe finche' la schedina e' aperta; persa alla prima gamba persa.
 
 Rinviate, cancellate, abbandonate o a tavolino (09/12/2026): giocata nulla subito, la puntata torna in cassa. Le sospese
 o interrotte no: possono riprendere; se restano ferme ci pensa la chiusura del Diario (settle_entries, dopo 6 ore).
@@ -26,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.analyst_journal import ENTRY_LOST, ENTRY_PENDING, ENTRY_VOID, ENTRY_WON, AnalystEntry
@@ -37,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 JOB_ID = "analyst_live_settle"
 BATCH = 20
-DAILY_CALL_CAP = 100
+DAILY_CALL_CAP = 400
 GOAL_CONFIRM_MIN = 5  # minuti di gioco dopo il gol prima di darlo per buono (VAR)
 OBS_CONFIRM = timedelta(minutes=5)  # un punteggio gia' visto almeno 5 minuti prima vale come confermato
 LOOKBACK = timedelta(hours=12)  # giocate con calcio d'inizio nelle ultime 12 ore (il resto lo chiude il mattino)
@@ -235,14 +236,17 @@ def decide(market_key: str, snap: dict[str, Any]) -> tuple[str | None, str | Non
 
 
 def open_progression_entries(db: Session, now: datetime) -> list[AnalystEntry]:
-    """Giocate aperte messe in progressione (riga non tolta), partite nelle ultime 12 ore."""
+    """Giocate aperte messe in progressione (riga non tolta), da sole o in una schedina aperta, partite nelle ultime 12 ore."""
+    from app.services.analyst.progression_combo import active_combos, leg_ids
+
     # niente DISTINCT sulle righe intere: Postgres non confronta le colonne json; si filtra per id
     in_progression = select(AnalystProgressionEntry.entry_id).where(
         AnalystProgressionEntry.removed_at.is_(None),
         AnalystProgressionEntry.profit.is_(None),
     )
+    legs = [i for pe in active_combos(db, open_only=True) for i in leg_ids(pe)]
     q = select(AnalystEntry).where(
-        AnalystEntry.id.in_(in_progression),
+        or_(AnalystEntry.id.in_(in_progression), AnalystEntry.id.in_(legs)),
         AnalystEntry.outcome == ENTRY_PENDING,
         AnalystEntry.kickoff.is_not(None),
         AnalystEntry.kickoff <= now,
@@ -331,6 +335,7 @@ def run_live_settle(
 ) -> dict[str, Any]:
     """Un giro: chiede le partite delle giocate aperte in progressione e chiude quelle con esito certo."""
     from app.services.analyst import progression_db as pdb
+    from app.services.analyst.progression_combo import rows_with_entry
 
     now = now or _now()
     out: dict[str, Any] = {"open": 0, "checked": 0, "calls": 0, "settled": 0, "skipped_cap": False, "errors": 0, "decisions": []}
@@ -390,12 +395,7 @@ def run_live_settle(
                     {"entry_id": e.id, "match": f"{e.home_team} - {e.away_team}", "market": e.market_key, "outcome": outcome, "phase": phase,
                      "minute": snap["minute"], "score": _score(snap["goals"])}
                 )
-                for (prog_id,) in db.execute(
-                    select(AnalystProgressionEntry.progression_id).where(
-                        AnalystProgressionEntry.entry_id == e.id, AnalystProgressionEntry.removed_at.is_(None)
-                    )
-                ).all():
-                    touched_progressions.add(int(prog_id))
+                touched_progressions.update(int(pe.progression_id) for pe in rows_with_entry(db, e.id))
     db.flush()
     for prog_id in touched_progressions:
         prog = db.get(AnalystProgression, prog_id)
@@ -416,12 +416,9 @@ def settle_from_journal(db: Session, now: datetime | None = None) -> dict[str, i
     prog_ids = {
         int(pid)
         for (pid,) in db.execute(
-            select(AnalystProgressionEntry.progression_id)
-            .join(AnalystEntry, AnalystEntry.id == AnalystProgressionEntry.entry_id)
-            .where(
+            select(AnalystProgressionEntry.progression_id).where(
                 AnalystProgressionEntry.removed_at.is_(None),
                 AnalystProgressionEntry.profit.is_(None),
-                AnalystEntry.outcome != ENTRY_PENDING,
             )
         ).all()
     }
@@ -442,6 +439,7 @@ def reconcile_live_settled(db: Session, now: datetime | None = None, *, lookback
     ricalcola le righe della progressione e lo scrive nel registro. Si puo' rifare senza danni."""
     from app.core.constants import FINISHED_STATUSES
     from app.services.analyst import progression as calc
+    from app.services.analyst import progression_combo as combo
     from app.services.analyst import progression_db as pdb
     from app.services.analyst.journal import _apply
 
@@ -483,18 +481,21 @@ def reconcile_live_settled(db: Session, now: datetime | None = None, *, lookback
         e.live_settle_json = info
         out["corrected"] += 1
         label = {"won": "vinta", "lost": "persa"}
-        for pe in db.execute(
-            select(AnalystProgressionEntry).where(AnalystProgressionEntry.entry_id == e.id, AnalystProgressionEntry.removed_at.is_(None))
-        ).scalars().all():
+        for pe in combo.rows_with_entry(db, e.id):
             if pe.profit is None:
                 continue  # la riga prendera' l'esito giusto con settle_rows
-            pe.outcome = official
-            pe.profit = calc.outcome_profit(pe.stake, pe.quota, official)
-            pe.settled_at = now
+            # la schedina si ricalcola da tutte le gambe: puo' restare com'era, cambiare o tornare in corso
+            outcome, profit = combo.row_result(db, pe, e)
+            if outcome == pe.outcome and profit is not None and calc.D(profit) == calc.D(pe.profit):
+                continue
+            pe.outcome = outcome
+            pe.profit = profit
+            pe.settled_at = now if outcome else None
             pdb.log(
                 db, pe.progression_id, None, "correzione",
                 f"{e.home_team} - {e.away_team} ({e.market_label}): chiusa in diretta {label.get(before, before)}, "
-                f"il finale ufficiale {_score(ft) or '—'} la da' {label.get(official, official)}. Esito corretto.",
+                f"il finale ufficiale {_score(ft) or '—'} la da' {label.get(official, official)}. "
+                + (f"Schedina: {label.get(outcome or '', 'di nuovo in corso')}." if combo.is_combo(pe) else "Esito corretto."),
                 now,
             )
             db.flush()

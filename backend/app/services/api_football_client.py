@@ -179,7 +179,12 @@ class ApiFootballClient:
         timeout_s: float = 60.0,
         usage_db: Any | None = None,
         usage_context: ApiUsageContext | None = None,
+        single_attempt: bool = False,
     ) -> None:
+        # single_attempt (12/12/2026): chi aspetta davanti a una pagina non fa ritentativi ne' attese del limite al
+        # minuto (fino a 110 secondi): se il provider non risponde subito si riprova al controllo dopo.
+        self._max_attempts = 1 if single_attempt else MAX_RETRIES
+        self._rate_limit_waits = 0 if single_attempt else len(RATE_LIMIT_WAITS_S)
         settings = get_settings()
         self._base_url = (base_url or settings.api_football_base_url).rstrip("/") + "/"
         self._api_key = api_key if api_key is not None else settings.api_football_key
@@ -260,7 +265,7 @@ class ApiFootballClient:
         attempt = 0
         rate_limit_waits = 0
 
-        while attempt < MAX_RETRIES:
+        while attempt < self._max_attempts:
             attempt += 1
             _pace_before_request()
             started = time.perf_counter()
@@ -305,7 +310,7 @@ class ApiFootballClient:
 
                 if resp.status_code == 429:
                     # Limite al minuto: attese dedicate che non consumano i ritentativi.
-                    if rate_limit_waits < len(RATE_LIMIT_WAITS_S):
+                    if rate_limit_waits < self._rate_limit_waits:
                         wait = _rate_limit_wait_seconds(resp, rate_limit_waits)
                         rate_limit_waits += 1
                         attempt -= 1
@@ -321,7 +326,7 @@ class ApiFootballClient:
                         f"HTTP 429: limite al minuto API-Football ancora attivo su {path}",
                     )
 
-                if resp.status_code in TRANSIENT_STATUS and attempt < MAX_RETRIES:
+                if resp.status_code in TRANSIENT_STATUS and attempt < self._max_attempts:
                     wait = BACKOFF_BASE_S * (2 ** (attempt - 1))
                     time.sleep(wait)
                     continue
@@ -352,7 +357,7 @@ class ApiFootballClient:
                         resp=e.response,
                         errors=err_errors,
                     )
-                if e.response is not None and e.response.status_code in TRANSIENT_STATUS and attempt < MAX_RETRIES:
+                if e.response is not None and e.response.status_code in TRANSIENT_STATUS and attempt < self._max_attempts:
                     wait = BACKOFF_BASE_S * (2 ** (attempt - 1))
                     time.sleep(wait)
                     continue
@@ -365,7 +370,7 @@ class ApiFootballClient:
                 ) from e
             except httpx.RequestError as e:
                 last_exc = e
-                if attempt < MAX_RETRIES:
+                if attempt < self._max_attempts:
                     time.sleep(BACKOFF_BASE_S * (2 ** (attempt - 1)))
                     continue
                 logger.exception("api_football request failed")

@@ -1,7 +1,7 @@
 /** «Progressioni live» della home e notifiche push (09/12/2026). Importi come testo con 2 decimali ("1024.24"). */
 
 import { AdminHttpError } from './api'
-import type { RowState } from './progressionApi'
+import type { ProgLeg, RowState } from './progressionApi'
 
 function apiBase(): string {
   const raw = import.meta.env.VITE_API_BASE_URL
@@ -71,7 +71,12 @@ export type BoardRow = {
   settled_at: string | null
   live_note: string | null
   is_exception: boolean
+  /** schedina da 2 gare (12/12/2026): loghi, minuto e punteggio stanno su ogni gara */
+  kind?: 'singola' | 'schedina'
+  legs?: BoardLeg[]
 }
+
+export type BoardLeg = ProgLeg & { home_logo?: string | null; away_logo?: string | null; watch: Watch | null }
 
 export type BoardAnalyst = {
   user_id: number
@@ -82,6 +87,9 @@ export type BoardAnalyst = {
   status_label: string
   pct: string
   bank_now: string
+  /** cassa chiusa meno le puntate in corso (12/12/2026) */
+  bank_available?: string
+  exposure?: string
   month_start_bank: string
   month_profit: string
   month_profit_pct: string | null

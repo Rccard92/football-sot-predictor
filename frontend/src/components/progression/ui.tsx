@@ -41,7 +41,7 @@ const ROW_TONE: Record<RowState, string> = {
 const ROW_LABEL: Record<RowState, string> = { vinta: 'Vinta', persa: 'Persa', in_corso: 'In corso', nulla: 'Nulla' }
 
 export function OutcomeBadge({ state }: { state: RowState }) {
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-[13px] font-semibold ${ROW_TONE[state]}`}>{ROW_LABEL[state]}</span>
+  return <span className={`inline-flex shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[13px] font-semibold ${ROW_TONE[state]}`}>{ROW_LABEL[state]}</span>
 }
 
 export function Bar({ value, tone = 'bg-brand', label }: { value: number; tone?: string; label: string }) {
@@ -53,9 +53,9 @@ export function Bar({ value, tone = 'bg-brand', label }: { value: number; tone?:
   )
 }
 
-export function Stat({ label, value, sub, tone, children }: { label: string; value: string; sub?: string; tone?: string; children?: ReactNode }) {
+export function Stat({ label, value, sub, tone, children, className = '' }: { label: string; value: string; sub?: string; tone?: string; children?: ReactNode; className?: string }) {
   return (
-    <Card className="p-4">
+    <Card className={`p-4 ${className}`}>
       <p className="text-[13px] font-medium text-muted">{label}</p>
       <p className={`mt-1 text-[22px] font-semibold leading-tight tabular-nums ${tone ?? 'text-ink'}`}>{value}</p>
       {children}

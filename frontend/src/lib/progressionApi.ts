@@ -94,7 +94,31 @@ export type ProgSummary = {
   next_stake_examples?: { quota: string; stake: string }[]
   day_cap_pct?: string
   day_cap?: string
+  // cassa in tempo reale (12/12/2026)
+  /** cassa chiusa meno le puntate in corso: da qui si calcola la prossima puntata */
+  bank_available?: string
+  bank_if_all_won?: string
+  /** perdendo tutte le giocate aperte si arriverebbe allo stop: niente nuove giocate finché non si chiudono */
+  stop_worst_blocked?: boolean
 }
+
+/** Una gara della schedina (12/12/2026). */
+export type ProgLeg = {
+  entry_id: number
+  home_team: string
+  away_team: string
+  league_name: string | null
+  kickoff: string | null
+  market_label: string
+  quota: string
+  state: RowState
+  result_ht: string | null
+  result_ft: string | null
+  live_note: string | null
+}
+
+/** Ultimo controllo delle partite in corso (12/12/2026). */
+export type ProgRefresh = { last_check: string | null; in_play: number; every_seconds: number }
 
 export type ProgRow = {
   row_id: number
@@ -130,7 +154,18 @@ export type ProgRow = {
   stake_formula?: string | null
   /** stake cambiato dall'amministratore: motivo */
   stake_note?: string | null
+  /** momento dell'acquisto (12/12/2026) */
+  added_at?: string | null
+  kind?: 'singola' | 'schedina'
+  /** «Casa – Ospite», per la schedina le due gare */
+  title?: string
+  legs?: ProgLeg[]
+  /** schedina con una gara nulla: quota che paga adesso */
+  paying_quota?: string | null
 }
+
+/** Nome della riga: la gara, o le due gare della schedina. */
+export const rowTitle = (r: { title?: string; home_team: string; away_team: string }) => r.title ?? `${r.home_team} – ${r.away_team}`
 
 export type PctOption = { pct: number; label: string; enabled: boolean; reason: string | null }
 
@@ -147,6 +182,7 @@ export type ProgDetail = {
   is_owner: boolean
   /** quote delle ultime 200 giocate chiuse (simulazione d'esempio) */
   odds_sample?: string[]
+  refresh?: ProgRefresh
 }
 
 export type ProgMonth = {
@@ -227,7 +263,19 @@ export type AddCheck = {
   day_stake_total?: string
   day_stake_after?: string
   day_cap?: string
+  /** cassa disponibile dopo questa giocata (12/12/2026) */
+  bank_after_stake?: string
 }
+
+/** Conferma della schedina da 2 gare (12/12/2026): stessi campi della singola, più le gare e la quota totale. */
+export type ComboCheck = Omit<AddCheck, 'entry_id' | 'home_team' | 'away_team' | 'market_label'> & {
+  entry_ids: number[]
+  legs: ProgLeg[]
+  quota_product: string
+}
+
+/** Schedina in cui sta una giocata del Diario. */
+export type EntryCombo = { row_id: number; progression_id: number; stake: string; quota: string; with: string; can_remove: boolean }
 
 /** Stake che la progressione darebbe adesso a una quota (modulo «Aggiungi al diario», 07/12/2026). */
 export type StakePreview = {
@@ -249,6 +297,9 @@ export type EntryProgression = {
   stake: string | null
   can_remove: boolean
   reason: string | null
+  /** schedine (12/12/2026) */
+  combos?: EntryCombo[]
+  can_combo?: boolean
 }
 
 export const listProgressions = () => request<ProgList>('')
@@ -264,6 +315,17 @@ export const addEntry = (id: number, entryId: number) => send<{ added: AddCheck 
 export const stakePreview = (id: number, quota: number | string) => request<StakePreview>(`/${id}/stake-preview?quota=${encodeURIComponent(String(quota))}`)
 export const setProgStake = (id: number, entryId: number, stake: string, reason: string) =>
   send<{ ok: boolean }>('POST', `/${id}/entries/${entryId}/stake`, { stake, reason })
+export const setComboStake = (id: number, rowId: number, stake: string, reason: string) =>
+  send<{ ok: boolean }>('POST', `/${id}/combos/${rowId}/stake`, { stake, reason })
+export const checkCombo = (id: number, entryIds: number[], quota: string | null) =>
+  send<ComboCheck>('POST', `/${id}/combos/check`, { entry_ids: entryIds, quota })
+export const addCombo = (id: number, entryIds: number[], quota: string | null) =>
+  send<{ added: ComboCheck & { row_id: number } }>('POST', `/${id}/combos`, { entry_ids: entryIds, quota })
+export const removeCombo = (id: number, rowId: number, reason: string) =>
+  send<{ removed: boolean }>('POST', `/${id}/combos/${rowId}/remove`, { reason })
+/** Controlla le partite in corso se l'ultimo controllo è vecchio: una sola chiamata per tutti ogni 2 minuti. */
+export const refreshLive = (manual = false) =>
+  send<ProgRefresh & { checked: boolean; settled: number; reason: string | null }>('POST', `/refresh${manual ? '?manual=true' : ''}`)
 export const removeEntry = (id: number, entryId: number, reason: string) => send<{ removed: boolean }>('POST', `/${id}/entries/${entryId}/remove`, { reason })
 export const requestPct = (id: number, pct: number) => send<{ ok: boolean }>('POST', `/${id}/pct-request`, { pct })
 export const approvePct = (id: number) => send<{ ok: boolean }>('POST', `/${id}/pct-approve`)

@@ -177,13 +177,15 @@ def test_add_uses_reference_bank_quota_and_calo(db):
     lg = db.execute(select(AnalystProgressionLog.detail).where(AnalystProgressionLog.action == "aggiunta")).scalar_one()
     assert lg == "Giovanni Prova mette in progressione Benevento – Padova, Over 1,5 a 1,36 (20,26 €: 2% × coeff. quota 1,054 × calo 1)."
     # la carta usa la stessa cassa di riferimento del salvataggio (punto 1)
+    # 12/12/2026: con 20,26 in gioco la prossima puntata parte dalla cassa disponibile 940,75; i tetti restano sulla chiusa
     s = pdb.detail(db, prog, NOW)["progression"]
-    assert s["reference_bank"] == "961.01" and s["next_stake"] == "19.22"
-    assert s["next_stake_formula"] == "2% × coeff. a quota 1,40 × calo 1 = 19,22 €"
-    assert s["next_stake_examples"] == [{"quota": "1.30", "stake": "22.19"}, {"quota": "2.00", "stake": "12.16"}]
-    assert s["day_cap"] == "115.32" and s["day_cap_pct"] == "12"
+    assert s["bank_now"] == "961.01" and s["bank_available"] == "940.75" and s["reference_bank"] == "940.75"
+    assert s["next_stake"] == "18.82"
+    assert s["next_stake_formula"] == "2% × coeff. a quota 1,40 × calo 1 = 18,82 €"
+    assert s["next_stake_examples"] == [{"quota": "1.30", "stake": "21.73"}, {"quota": "2.00", "stake": "11.90"}]
+    assert s["day_cap"] == "115.32" and s["day_cap_pct"] == "12" and s["exposure_cap"] == "96.10"
     # stessa cifra dall'anteprima del modulo «Aggiungi al diario»
-    assert pdb.stake_preview(db, prog, "1.36", NOW)["stake"] == "20.26"
+    assert pdb.stake_preview(db, prog, "1.40", NOW)["stake"] == "18.82"
 
 
 def test_calo_reduces_stake_and_hwm_untouched(db):
@@ -192,6 +194,7 @@ def test_calo_reduces_stake_and_hwm_untouched(db):
         e = entry(db, kickoff=NOW + timedelta(hours=2))
         pdb.add_entry(db, prog, e, 2, NOW)
     for pe, e in pdb._rows(db, prog):
+        pe.stake = E("20.00")  # il collaudo ha tre puntate uguali (dal 12/12 la seconda e la terza calano un po')
         e.outcome = "lost"
     db.commit()
     pdb.settle_rows(db, prog, NOW + timedelta(hours=5))
@@ -240,6 +243,7 @@ def test_peak_carries_after_loss_month(db):
     for _ in range(3):
         pdb.add_entry(db, prog, entry(db, kickoff=NOW + timedelta(hours=2)), 2, NOW)
     for pe, e in pdb._rows(db, prog):
+        pe.stake = E("20.00")
         e.outcome = "lost"
     db.commit()
     jan = datetime(2027, 1, 1, 0, 5, tzinfo=timezone.utc)
@@ -272,14 +276,23 @@ def _no_exposure_cap(db):
     pdb.save_rules(db, {**pdb.load_rules(db), "exposure_cap_pct": "100"}, 1, NOW)
 
 
+def _same_stakes(db, prog, stake="19.22"):
+    """Le puntate del collaudo di Giovanni (7/12): tutte uguali, come sulla cassa chiusa."""
+    for pe, _ in pdb._rows(db, prog):
+        pe.stake = E(stake)
+    db.commit()
+
+
 def test_day_cap_reached_not_exceeded(db):
     prog = opened(db)
     _no_exposure_cap(db)  # isola il tetto del giorno
     for _ in range(6):
-        pdb.add_entry(db, prog, entry(db), 2, NOW)  # 6 x 19,22 = 115,32: tocca il tetto, entra
+        pdb.add_entry(db, prog, entry(db), 2, NOW)
+    _same_stakes(db, prog)  # 6 x 19,22 = 115,32: tocca il tetto
     chk = pdb.check_entry(db, prog, entry(db), NOW)
     day = {c["key"]: c for c in chk["checks"]}["day_cap"]
-    assert chk["day_stake_total"] == "115.32" and chk["day_stake_after"] == "134.54" and chk["day_cap"] == "115.32"
+    # 12/12/2026: la settima parte dalla cassa disponibile (961,01 - 115,32 = 845,69 -> 16,91); il tetto resta sulla chiusa
+    assert chk["day_stake_total"] == "115.32" and chk["day_stake_after"] == "132.23" and chk["day_cap"] == "115.32"
     assert not day["ok"] and day["reason"] == "tetto del giorno 12%"
     # un altro giorno ha il suo tetto
     tomorrow = entry(db, kickoff=NOW + timedelta(days=1, hours=6))
@@ -292,6 +305,7 @@ def test_void_frees_day_cap_at_once(db):
     plays = [entry(db) for _ in range(6)]
     for e in plays:
         pdb.add_entry(db, prog, e, 2, NOW)
+    _same_stakes(db, prog)
     plays[0].outcome = "void"  # gara nulla: lo stake si libera subito
     db.commit()
     pdb.settle_rows(db, prog, NOW)
@@ -303,11 +317,13 @@ def test_both_caps_give_both_reasons(db):
     prog = opened(db)  # esposizione 10% = 96,10
     plays = [entry(db) for _ in range(5)]
     for e in plays:
-        pdb.add_entry(db, prog, e, 2, NOW)  # 5 x 19,22 = 96,10
-    # una sesta giocata grossa (quota 1,25 -> 24,03) supera esposizione (120,13 > 96,10) e giorno (120,13 > 115,32)
+        pdb.add_entry(db, prog, e, 2, NOW)
+    _same_stakes(db, prog)  # 5 x 19,22 = 96,10
+    # una sesta giocata grossa (quota 1,25: 21,62 sulla cassa disponibile 864,91) supera esposizione (117,72 > 96,10)
+    # e giorno (117,72 > 115,32)
     with pytest.raises(pdb.ProgressionError) as err:
         pdb.add_entry(db, prog, entry(db, quota=1.25), 2, NOW)
-    assert "tetto del 10% della cassa di riferimento" in err.value.detail and "tetto del giorno 12%" in err.value.detail
+    assert "tetto del 10% della cassa" in err.value.detail and "tetto del giorno 12%" in err.value.detail
 
 
 def test_saved_stakes_never_recalculated(db):

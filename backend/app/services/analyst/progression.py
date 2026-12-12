@@ -254,6 +254,48 @@ def open_exposure(rows: Iterable["Row"]) -> Decimal:
     return q2(sum((q2(r.stake) for r in rows if r.profit is None), ZERO))
 
 
+def available_bank(bank: Any, rows: Iterable["Row"]) -> Decimal:
+    """Cassa disponibile (12/12/2026, punto 2) = cassa chiusa - puntate in corso, al centesimo: e' la cassa su cui si
+    calcola la prossima puntata (punto 4) ed e' anche il caso peggiore per lo stop del mese (punto 5)."""
+    return q2(q2(bank) - open_exposure(rows))
+
+
+# --- schedine da 2 gare (risposte di Giovanni del 12/12/2026) -------------------------------------------------
+
+COMBO_LEGS = 2
+COMBO_QUOTA_TOLERANCE = Decimal("0.20")  # quota totale scritta a mano: al massimo il 20% lontana dal prodotto
+
+
+def combo_quota(quotas: Iterable[Any]) -> Decimal:
+    """Quota totale = prodotto delle quote delle gambe, a due decimali come sul bookmaker: 1,36 x 1,40 = 1,90."""
+    total = Decimal(1)
+    for q in quotas:
+        total *= D(q)
+    return q2(total)
+
+
+def combo_effective_quota(total: Any, legs: Iterable[tuple[Any, str | None]]) -> Decimal:
+    """Quota che paga davvero (punto 6): una gamba nulla vale 1, quindi la quota totale si divide per la sua quota."""
+    q = D(total)
+    for leg_quota, outcome in legs:
+        if outcome == "void" and D(leg_quota) > 0:
+            q /= D(leg_quota)
+    return max(Decimal(1), q)
+
+
+def combo_result(stake: Any, total: Any, legs: list[tuple[Any, str | None]]) -> tuple[str | None, Decimal | None]:
+    """Esito della schedina (punto 3): persa alla prima gamba persa, vinta quando l'ultima e' decisa; le gambe nulle
+    valgono 1; tutte nulle = nulla. (None, None) finche' non e' decisa."""
+    outcomes = [o for _, o in legs]
+    if "lost" in outcomes:
+        return "lost", outcome_profit(stake, total, "lost")
+    if not outcomes or any(o not in ("won", "void") for o in outcomes):
+        return None, None
+    if all(o == "void" for o in outcomes):
+        return "void", ZERO
+    return "won", outcome_profit(stake, combo_effective_quota(total, legs), "won")
+
+
 def clv_text(clv_values: list[float]) -> str:
     """«CLV −6,3% su 54 giocate» (prompt del 05/12, punto 1: il numero di giocate sempre accanto al CLV)."""
     n = len(clv_values)

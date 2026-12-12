@@ -5,10 +5,14 @@ import { ChecklistEditor } from '../components/analyst/ChecklistEditor'
 import { MatchTable } from '../components/analyst/MatchTable'
 import { LiveAnnulledText, LiveBadge, LiveReview } from '../components/analyst/LiveSave'
 import {
+  ComboBar,
   ConfirmAddSheet,
+  ConfirmComboSheet,
+  EntryComboCell,
   EntryProgressionCell,
   GiocateProgressionHeader,
   RemoveSheet,
+  type ComboPick,
   type ProgressionTarget,
 } from '../components/progression/GiocateProgression'
 import { ProgressioniHome } from './ProgressioniPage'
@@ -181,7 +185,7 @@ export function DiarioAnalisiPage() {
         </div>
       </header>
 
-      <div className="inline-flex overflow-hidden rounded-xl border border-slate-200 bg-slate-100/80 p-1" role="tablist">
+      <div className="flex w-fit max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-100/80 p-1" role="tablist">
         {(
           [
             ['tabella', 'Tabella'],
@@ -197,7 +201,7 @@ export function DiarioAnalisiPage() {
             role="tab"
             aria-selected={tab === key}
             onClick={() => setTab(key)}
-            className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${tab === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-semibold sm:px-4 ${tab === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
           >
             {label}
           </button>
@@ -381,6 +385,17 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
   // 06/12/2026 (Prompt P): la progressione di chi guarda e il riquadro aperto (conferma o tolta)
   const [mine, setMine] = useState<ProgSummary | null>(null)
   const [sheet, setSheet] = useState<{ kind: 'add' | 'remove'; target: ProgressionTarget } | null>(null)
+  // 12/12/2026: le due gare scelte per la schedina
+  const [picks, setPicks] = useState<ComboPick[]>([])
+  const [comboOpen, setComboOpen] = useState(false)
+  const togglePick = (e: JournalEntry) =>
+    setPicks((prev) =>
+      prev.some((p) => p.entryId === e.id)
+        ? prev.filter((p) => p.entryId !== e.id)
+        : mine && prev.length < 2
+          ? [...prev, { progressionId: mine.id, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: commaLabel(e.market_label) }]
+          : prev,
+    )
   const fetchMine = useCallback(() => listProgressions().then((r) => setMine(r.mine && r.mine.status !== 'chiusa' ? r.mine : null), () => setMine(null)), [])
   useEffect(() => {
     void fetchMine()
@@ -492,7 +507,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                   </span>
                   <EntryNotesLine entry={e} />
                 </button>
-                {(e.progression && e.progression.state !== 'none') || e.live ? (
+                {(e.progression && (e.progression.state !== 'none' || e.progression.combos?.length || e.progression.can_combo)) || e.live ? (
                   <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5 lg:pl-[138px]">
                     {e.progression && e.progression.state !== 'none' ? (
                       <EntryProgressionCell
@@ -502,6 +517,14 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                         onRemove={() => setSheet({ kind: 'remove', target: { progressionId: e.progression!.progression_id!, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: commaLabel(e.market_label) } })}
                       />
                     ) : null}
+                    <EntryComboCell
+                      value={e.progression}
+                      mine={mine !== null && meta.user_id === e.user_id}
+                      picked={picks.some((p) => p.entryId === e.id)}
+                      full={picks.length >= 2}
+                      onPick={() => togglePick(e)}
+                      onRemove={(c) => setSheet({ kind: 'remove', target: { progressionId: c.progression_id, entryId: e.id, rowId: c.row_id, game: `${e.home_team} – ${e.away_team} + ${c.with}`, sign: `schedina a quota ${quota2(Number(c.quota))}` } })}
+                    />
                     {/* 06/12/2026 (correzioni, punto 10): giocata LIVE, con conferma o annullamento dell'amministratore */}
                     <LiveBadge live={e.live} />
                     {e.late ? <LiveAnnulledText text={`registrata a posteriori: ${e.late.reason ?? ''}`} /> : null}
@@ -514,6 +537,19 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
           </section>
         )
       })}
+      <ComboBar picks={picks} onClear={() => setPicks([])} onCreate={() => setComboOpen(true)} />
+      {comboOpen && picks.length === 2 ? (
+        <ConfirmComboSheet
+          picks={picks}
+          onClose={() => setComboOpen(false)}
+          onDone={() => {
+            setComboOpen(false)
+            setPicks([])
+            void fetchEntries()
+            void fetchMine()
+          }}
+        />
+      ) : null}
       {sheet?.kind === 'add' ? (
         <ConfirmAddSheet target={sheet.target} onClose={() => setSheet(null)} onDone={() => { setSheet(null); void fetchEntries(); void fetchMine() }} />
       ) : null}
