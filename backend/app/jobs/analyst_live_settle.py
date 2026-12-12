@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from datetime import datetime, timezone
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
@@ -26,14 +27,19 @@ def main(argv: list[str] | None = None) -> int:
         logger.info("analyst_live_settle in pausa (ANALYST_LIVE_SETTLE_ENABLED=false)")
         return 0
     from app.services.analyst.live_settle import JOB_ID, run_live_settle
+    from app.services.analyst.progression_refresh import MANUAL_EVERY, claim
     from app.services.api_football_client import ApiFootballClient
     from app.services.api_usage_context import ApiUsageContext
 
     db = SessionLocal()
     try:
         client = ApiFootballClient(usage_context=ApiUsageContext(job_id=JOB_ID))
-        result = run_live_settle(db, client, daily_cap=int(settings.analyst_live_settle_daily_cap))
-        logger.info("analyst_live_settle %s", json.dumps(result, default=str, ensure_ascii=False))
+        # 12/12/2026: turno condiviso con la pagina Progressione, che a partite in corso controlla ogni 2 minuti
+        if claim(db, datetime.now(timezone.utc), MANUAL_EVERY):
+            result = run_live_settle(db, client, daily_cap=int(settings.analyst_live_settle_daily_cap))
+            logger.info("analyst_live_settle %s", json.dumps(result, default=str, ensure_ascii=False))
+        else:
+            logger.info("analyst_live_settle: partite appena controllate dalla pagina Progressione")
         # rinviate/annullate e altre chiusure del Diario anche senza aprire la pagina (09/12/2026)
         try:
             from app.services.analyst.live_settle import settle_from_journal

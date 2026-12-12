@@ -18,6 +18,7 @@ from app.routes.analyst_journal import journal_principal
 from app.services.analyst import push_notify as push
 from app.services.analyst.journal import settle_entries
 from app.services.analyst.progression_board import board
+from app.services.analyst.progression_refresh import refresh
 
 router = APIRouter(prefix="/analyst-journal/progressions", tags=["analyst-progressions-live"])
 
@@ -41,6 +42,13 @@ def get_board(principal: Principal = Depends(journal_principal), db: Session = D
         return {"now": now.isoformat(), "has_progression": False, "analysts": [], "live": [], "upcoming": [], "closed": []}
     settle_entries(db, user_id=uid, now=now)
     return board(db, uid, now)
+
+
+@router.post("/refresh")
+def refresh_live(manual: bool = False, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Cassa in tempo reale (12/12/2026): controlla le partite in corso se l'ultimo controllo e' vecchio. Una sola
+    chiamata per tutti: se un'altra pagina lo ha appena fatto torna solo l'ora dell'ultimo controllo."""
+    return refresh(db, _now(), manual=manual)
 
 
 @router.get("/push/config")

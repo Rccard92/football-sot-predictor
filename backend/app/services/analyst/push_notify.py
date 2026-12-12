@@ -38,6 +38,7 @@ from app.models.analyst_progression import PROG_CLOSED, AnalystProgression, Anal
 from app.models.app_user import ROLE_ADMIN, AppUser
 from app.models.push_notification import PushEvent, PushPrefs, PushSubscription
 from app.services.analyst import progression as calc
+from app.services.analyst import progression_combo as combo
 from app.services.analyst import progression_db as pdb
 
 logger = logging.getLogger(__name__)
@@ -256,6 +257,47 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def _combo_events(
+    db: Session, pe: AnalystProgressionEntry, e: AnalystEntry, name: str, base: dict[str, Any], bank: Any, singles: set[int], now: datetime
+) -> list[dict[str, Any]]:
+    """Avvisi di una schedina (12/12/2026): acquisto, inizio e gol di ogni gara, esito. Se una gara e' anche una
+    singola in progressione, inizio e gol li manda gia' la singola."""
+    out: list[dict[str, Any]] = []
+    games = combo.title(db, pe, e)
+    play = f"quota {_quota(pe.quota)} · {_eur(pe.stake)}"
+    ko = _aware(pe.kickoff)
+    added = _aware(pe.added_at)
+    if pe.profit is None and added is not None and now - added <= ADDED_WINDOW and (ko is None or ko > now - timedelta(minutes=30)):
+        out.append({**base, "key": f"added:{pe.id}", "kind": "added", "pref": "added",
+                    "title": f"🎯 {name}: nuova schedina in progressione", "body": f"{games} · {play}" + (f" · {_when(ko, now)}" if ko else "")})
+    for quota, x in combo.legs(db, pe) if pe.profit is None else []:
+        if x.id in singles:
+            continue
+        obs = (x.live_settle_json or {}).get("obs") or {}
+        status = str(obs.get("status") or "").upper()
+        start = _aware(x.kickoff)
+        started = status in STARTED or (not status and start is not None and timedelta(0) <= now - start <= timedelta(minutes=20))
+        if start is not None and started and timedelta(0) <= now - start <= STARTED_WINDOW:
+            out.append({**base, "key": f"started:{pe.id}:{x.id}", "kind": "started", "pref": "started",
+                        "title": f"▶️ Schedina di {name}: gara iniziata", "body": f"{_match(x)} · {x.market_label} @{_quota(quota)}"})
+        score = obs.get("score")
+        seen = _aware(_parse(obs.get("at")))
+        if score and score != "0-0" and seen is not None and now - seen <= GOAL_FRESH and status in STARTED:
+            minute = obs.get("minute")
+            out.append({**base, "key": f"goal:{pe.id}:{x.id}:{score}", "kind": "goal", "pref": "goal",
+                        "title": f"⚽ {x.home_team} {score} {x.away_team}",
+                        "body": (f"{minute}' · " if minute else "") + f"schedina di {name}: {x.market_label} @{_quota(quota)}"})
+    settled = _aware(pe.settled_at)
+    if pe.profit is not None and settled is not None and now - settled <= SETTLED_WINDOW:
+        title = {"won": f"✅ {name} ha vinto la schedina", "lost": f"❌ {name} ha perso la schedina"}.get(pe.outcome or "", f"↩️ Schedina nulla per {name}")
+        tail = f"{_eur(pe.stake)} tornano in cassa" if pe.outcome == "void" else _signed(pe.profit)
+        if bank is not None and pe.outcome != "void":
+            tail += f" · cassa {_eur(bank)}"
+        out.append({**base, "key": f"settled:{pe.id}", "kind": pe.outcome or "void", "pref": "settled", "title": title,
+                    "body": f"{games} · quota {_quota(pe.quota)} · {tail}"})
+    return out
+
+
 def collect(db: Session, now: datetime) -> list[dict[str, Any]]:
     """Tutti gli avvisi maturati adesso (anche quelli gia' mandati: li scarta notify_round con la chiave)."""
     from app.services.analyst.progression_board import first_names
@@ -280,8 +322,12 @@ def collect(db: Session, now: datetime) -> list[dict[str, Any]]:
             if pe.day >= yesterday or (pe.settled_at is not None and now - _aware(pe.settled_at) <= SETTLED_WINDOW)
         ]
         base = {"analyst_user_id": prog.user_id, "url": "/"}
+        singles = {e.id for pe, e in rows if not combo.is_combo(pe)}
 
         for pe, e in rows:
+            if combo.is_combo(pe):
+                out.extend(_combo_events(db, pe, e, name, base, after.get(pe.id), singles, now))
+                continue
             ko = _aware(pe.kickoff)
             obs = (e.live_settle_json or {}).get("obs") or {}
             status = str(obs.get("status") or "").upper()

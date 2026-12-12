@@ -22,6 +22,7 @@ from app.models.analyst_progression import PROG_CLOSED, AnalystProgression, Anal
 from app.models.app_user import AppUser
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
 from app.services.analyst import progression as calc
+from app.services.analyst import progression_combo as combo
 from app.services.analyst import progression_db as pdb
 
 ROME = ZoneInfo("Europe/Rome")
@@ -151,6 +152,8 @@ def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
                 "status_label": summ["status_label"],
                 "pct": summ["pct"],
                 "bank_now": summ["bank_now"],
+                "bank_available": summ["bank_available"],
+                "exposure": summ["exposure"],
                 "month_start_bank": summ["month_start_bank"],
                 "month_profit": summ["month_profit"],
                 "month_profit_pct": summ["month_profit_pct"],
@@ -168,13 +171,13 @@ def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
             }
         )
         for pe, e in rows:
-            item = pdb._row_payload(pe, e, after_by_id.get(pe.id))
+            item = pdb._row_payload(db, pe, e, after_by_id.get(pe.id))
             item["user_id"] = prog.user_id
             item["user_name"] = nm.get(prog.user_id)
             item["progression_id"] = prog.id
             items.append((pe, e, item))
 
-    logo_map = logos(db, [e for _, e, _ in items])
+    logo_map = logos(db, [x for pe, e, _ in items for x in combo.entries_of(db, pe, e)])
     live: list[tuple[datetime, dict[str, Any]]] = []
     upcoming: list[tuple[datetime, dict[str, Any]]] = []
     closed: list[tuple[datetime, dict[str, Any]]] = []
@@ -188,6 +191,12 @@ def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
         item["result_ft"] = e.result_ft
         item["result_ht"] = e.result_ht
         item["settled_at"] = _aware(pe.settled_at).isoformat() if pe.settled_at else None
+        if combo.is_combo(pe):  # schedina: loghi, minuto e punteggio stanno su ogni gara
+            item.update({"watch": None, "result_ft": None, "result_ht": None, "home_logo": None, "away_logo": None, "league_logo": None})
+            by_id = {x.id: x for _, x in combo.legs(db, pe)}
+            for leg in item["legs"]:
+                leg.update(logo_map.get(leg["entry_id"], {}))
+                leg["watch"] = watch_payload(by_id[leg["entry_id"]])
         if pe.profit is not None:
             done = _aware(pe.settled_at) or ko
             if done >= since:
@@ -207,5 +216,5 @@ def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
         "live": [i for _, i in live],
         "upcoming": [i for _, i in upcoming],
         "closed": [i for _, i in closed[:CLOSED_LIMIT]],
-        "refresh_note": "Minuto e punteggio si aggiornano ogni 10 minuti circa.",
+        "refresh_note": "Minuto e punteggio si aggiornano ogni 10 minuti circa, ogni 2 con la pagina Progressioni aperta.",
     }

@@ -32,6 +32,7 @@ from app.models.analyst_progression import (
 )
 from app.models.app_user import ROLE_ADMIN, AppUser
 from app.services.analyst import progression as calc
+from app.services.analyst import progression_combo as combo
 from app.services.analyst.leagues import league_admitted
 from app.services.analyst.live_entries import add_open as live_add_open
 from app.services.analyst.late_entries import is_late, late_text
@@ -129,9 +130,12 @@ def settle_rows(db: Session, prog: AnalystProgression, now: datetime | None = No
     now = now or _now()
     touched = 0
     for pe, e in _rows(db, prog):
-        if pe.profit is None and e.outcome in SETTLED:
-            pe.outcome = e.outcome
-            pe.profit = calc.outcome_profit(pe.stake, pe.quota, e.outcome)
+        if pe.profit is not None:
+            continue
+        outcome, profit = combo.row_result(db, pe, e)
+        if outcome is not None:
+            pe.outcome = outcome
+            pe.profit = profit
             pe.settled_at = now
             touched += 1
     if touched:
@@ -267,6 +271,8 @@ class State:
     peak: Decimal = Decimal(0)
     calo: Decimal = Decimal(0)
     coef_calo: Decimal = Decimal(1)
+    # cassa in tempo reale (12/12/2026, punto 2): se vincono tutte le giocate aperte
+    if_all_won: Decimal = Decimal(0)
 
 
 def _peak_start(db: Session, prog: AnalystProgression) -> Decimal:
@@ -292,27 +298,73 @@ def state(db: Session, prog: AnalystProgression, now: datetime, rules: dict[str,
     today = calc.rome_day(now)
     morning = calc.bank_morning(prog.month_start_bank, crow, today)
     bank = calc.bank_now(prog.month_start_bank, crow)
-    # cassa di riferimento (07/12/2026, punto 1) = cassa dopo le giocate CHIUSE adesso, al centesimo: la usano la carta,
-    # il salvataggio, il tetto di esposizione e il tetto del giorno
-    ref = calc.q2(bank)
+    # 12/12/2026: la puntata si calcola sulla cassa DISPONIBILE (chiusa - puntate in corso, punto 4). Il calo e i tetti
+    # (esposizione, giorno) restano sulla cassa chiusa: una giocata aperta non e' una perdita, e il caso peggiore lo
+    # guarda lo stop del mese (punto 5)
+    closed = calc.q2(bank)
+    ref = calc.available_bank(bank, crow)
     peak = calc.calo_peak(_peak_start(db, prog), prog.month_start_bank, crow)
-    calo = calc.calo_pct(peak, ref)
+    calo = calc.calo_pct(peak, closed)
+    to_collect = sum((calc.D(pe.stake) * combo.paying_quota(db, pe) for pe, _ in rows if pe.profit is None), Decimal(0))
     return State(
         rows=rows,
         calc_rows=crow,
         bank_now=bank,
         bank_morning=morning,
         exposure=calc.open_exposure(crow),
-        cap=calc.exposure_cap(ref, rules["exposure_cap_pct"]),
+        cap=calc.exposure_cap(closed, rules["exposure_cap_pct"]),
         stop=calc.stop_level(prog.month_start_bank, rules["stop_pct"]),
         reference_bank=ref,
         peak=peak,
         calo=calo,
         coef_calo=calc.coef_calo(calo),
+        if_all_won=calc.q2(ref + to_collect),
     )
 
 
-def _row_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decimal | None) -> dict[str, Any]:
+def _leg_payload(quota: Decimal, e: AnalystEntry) -> dict[str, Any]:
+    return {
+        "entry_id": e.id,
+        "home_team": e.home_team,
+        "away_team": e.away_team,
+        "league_name": e.league_name,
+        "kickoff": _aware(e.kickoff).isoformat() if e.kickoff else None,
+        "market_label": e.market_label,
+        "quota": f"{quota:.2f}",
+        "state": {"won": "vinta", "lost": "persa", "void": "nulla"}.get(e.outcome or "", "in_corso"),
+        "result_ht": e.result_ht,
+        "result_ft": e.result_ft,
+        "live_note": live_note(e),
+    }
+
+
+def _row_payload(db: Session, pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decimal | None) -> dict[str, Any]:
+    out = _single_payload(pe, e, bank_after)
+    out.update({"kind": "singola", "title": f"{e.home_team} – {e.away_team}", "legs": [], "paying_quota": None})
+    out["added_at"] = _aware(pe.added_at).isoformat() if pe.added_at else None
+    if not combo.is_combo(pe):
+        return out
+    # schedina (12/12/2026): una riga sola con le due gare; squadre e segno riassumono le gambe per chi non le legge
+    legs = combo.legs(db, pe)
+    paying = combo.paying_quota(db, pe)
+    games = [f"{x.home_team} – {x.away_team}" for _, x in legs]
+    out.update(
+        {
+            "kind": "schedina",
+            "title": " + ".join(games),
+            "legs": [_leg_payload(q, x) for q, x in legs],
+            "paying_quota": f"{paying:.2f}" if calc.q2(paying) != calc.q2(pe.quota) else None,
+            "home_team": games[0] if games else e.home_team,
+            "away_team": games[1] if len(games) > 1 else "",
+            "league_name": " + ".join(dict.fromkeys(x.league_name or "n.d." for _, x in legs)),
+            "market_label": " + ".join(x.market_label for _, x in legs),
+            "live_note": None, "live": None, "live_badge": None, "live_annulled": None, "late_note": None,
+        }
+    )
+    return out
+
+
+def _single_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decimal | None) -> dict[str, Any]:
     if pe.profit is None:
         state_ = "in_corso"
     else:
@@ -397,6 +449,16 @@ def _stake_card(prog: AnalystProgression, st: State, rules: dict[str, Any]) -> d
         return _money(calc.quota_stake(st.reference_bank, prog.pct, q, st.coef_calo))
 
     return {
+        # cassa in tempo reale (12/12/2026, punto 2): disponibile = chiusa - puntate in corso
+        "bank_available": _money(st.reference_bank),
+        "bank_if_all_won": _money(st.if_all_won),
+        # punto 5: con le giocate aperte tutte perse la prossima puntata porterebbe allo stop -> niente nuove giocate
+        # finche' non si chiudono (non e' lo stop del mese: quello scatta solo su perdite vere)
+        "stop_worst_blocked": bool(
+            prog.status == PROG_ACTIVE
+            and st.exposure > 0
+            and st.reference_bank - calc.quota_stake(st.reference_bank, prog.pct, calc.STAKE_REF_QUOTA, st.coef_calo) <= st.stop
+        ),
         "reference_bank": _money(st.reference_bank),
         "calo_peak": _money(st.peak),
         "calo_pct": f"{st.calo:.2f}",
@@ -405,7 +467,7 @@ def _stake_card(prog: AnalystProgression, st: State, rules: dict[str, Any]) -> d
         "next_stake_formula": f"{calc.fmt_pct(prog.pct)}% × coeff. a quota 1,40 × calo {calc.fmt_coef_calo(st.coef_calo)} = {calc.fmt_eur(at('1.40'))} €",
         "next_stake_examples": [{"quota": q, "stake": at(q)} for q in ("1.30", "2.00")],
         "day_cap_pct": f"{calc.D(rules['day_cap_pct']):g}",
-        "day_cap": _money(calc.day_cap(st.reference_bank, rules["day_cap_pct"])),
+        "day_cap": _money(calc.day_cap(st.bank_now, rules["day_cap_pct"])),
     }
 
 
@@ -425,7 +487,7 @@ def recent_rows(db: Session, user_id: int | None, now: datetime, limit: int = 8)
         rows = _rows(db, prog, prog.month)
         afters = calc.running_banks(prog.month_start_bank, _calc_rows(rows))
         for (pe, e), a in zip(rows, afters):
-            item = _row_payload(pe, e, a)
+            item = _row_payload(db, pe, e, a)
             item["user_name"] = nm.get(prog.user_id)
             ko = _aware(pe.kickoff) or epoch
             (opened if pe.profit is None else closed).append((ko, item))
@@ -449,7 +511,7 @@ def detail(db: Session, prog: AnalystProgression, now: datetime) -> dict[str, An
     ).scalars().first()
     return {
         "progression": summary(db, prog, now, rules, nm),
-        "rows": [_row_payload(pe, e, a) for (pe, e), a in zip(st.rows, afters)],
+        "rows": [_row_payload(db, pe, e, a) for (pe, e), a in zip(st.rows, afters)],
         "chart": [{"day": d.isoformat(), "bank": _money(b)} for d, b in calc.day_end_banks(prog.month_start_bank, st.calc_rows)],
         "menu": calc.pct_menu(clvs, rules),
         "clv": {"plays": len(clvs), "mean_pct": round(sum(clvs) / len(clvs) * 100, 1) if clvs else None},
@@ -543,7 +605,7 @@ def month_rows(db: Session, prog: AnalystProgression, month: date) -> list[dict[
     if start is None:
         start = prog.month_start_bank
     afters = calc.running_banks(start, _calc_rows(rows))
-    return [_row_payload(pe, e, a) for (pe, e), a in zip(rows, afters)]
+    return [_row_payload(db, pe, e, a) for (pe, e), a in zip(rows, afters)]
 
 
 # --- aggiunta e tolta -----------------------------------------------------------------------------------
@@ -578,7 +640,86 @@ def _match_key(e: AnalystEntry) -> tuple:
 def _counts_for_day(pe: AnalystProgressionEntry, e: AnalystEntry) -> bool:
     """Per il tetto del giorno contano le giocate in progressione non nulle (risposta 6 di Giovanni, 08/12/2026:
     se la gara diventa nulla lo stake si libera subito)."""
-    return pe.outcome != "void" and e.outcome != "void"
+    return pe.outcome != "void" and (combo.is_combo(pe) or e.outcome != "void")
+
+
+def _bank_checks(
+    prog: AnalystProgression, st: State, rules: dict[str, Any], stake: Decimal, day: date, others: list[tuple[AnalystProgressionEntry, AnalystEntry]]
+) -> dict[str, Any]:
+    """I controlli sui soldi, uguali per singole e schedine: esposizione, stop del mese sul caso peggiore, tetto del
+    giorno. I tetti sono in percentuale della cassa chiusa; lo stop guarda la cassa come se le giocate aperte e questa
+    fossero tutte perse (12/12/2026, punto 5)."""
+    exposure_after = st.exposure + stake
+    day_total = calc.q2(sum((calc.q2(pe.stake) for pe, x in others if pe.day == day and _counts_for_day(pe, x)), Decimal(0)))
+    day_after = day_total + stake
+    dcap = calc.day_cap(st.bank_now, rules["day_cap_pct"])
+    day_pct = f"{calc.D(rules['day_cap_pct']):g}"
+    worst = st.reference_bank - stake
+    real_ok = prog.status == PROG_ACTIVE and st.bank_now > st.stop
+    stop_reason = None
+    if not real_ok:
+        stop_reason = "Stop del mese raggiunto: nessuna nuova giocata fino al 1° del mese"
+    elif worst <= st.stop:
+        stop_reason = (
+            f"Se le giocate aperte e questa andassero tutte perse la cassa scenderebbe a {calc.fmt_eur(worst)} €, allo stop del mese "
+            f"({calc.fmt_eur(st.stop)} €). Si sblocca quando si chiudono le giocate in corso"
+        )
+    return {
+        "exposure_after": exposure_after,
+        "day_total": day_total,
+        "day_after": day_after,
+        "day_cap": dcap,
+        "exposure": {
+            "key": "exposure",
+            "label": f"Esposizione dopo: {calc.fmt_eur(exposure_after)} € (massimo {calc.fmt_eur(st.cap)} €)",
+            "ok": exposure_after <= st.cap,
+            "reason": None if exposure_after <= st.cap else f"Supera il tetto del {calc.D(rules['exposure_cap_pct']):g}% della cassa",
+        },
+        "stop": {
+            "key": "stop",
+            "label": f"Stop del mese lontano: se perdono tutte restano {calc.fmt_eur(worst)} € (stop a {calc.fmt_eur(st.stop)} €)",
+            "ok": stop_reason is None,
+            "reason": stop_reason,
+        },
+        "day": {
+            "key": "day_cap",
+            "label": f"Stake del giorno dopo: {calc.fmt_eur(day_after)} € (massimo {calc.fmt_eur(dcap)} €, {day_pct}%)",
+            "ok": day_after <= dcap,
+            "reason": None if day_after <= dcap else f"tetto del giorno {day_pct}%",
+        },
+    }
+
+
+def _bank_fields(prog: AnalystProgression, st: State, stake: Decimal, quota: Any, coef_q: Decimal, money: dict[str, Any], day: date) -> dict[str, Any]:
+    """Campi della conferma uguali per singole e schedine (le chiavi con _ restano sul server)."""
+    ref = st.reference_bank
+    return {
+        "pct": f"{calc.D(prog.pct):g}",
+        "bank_morning": _money(ref),  # colonna «Cassa al salvataggio»: dal 12/12/2026 la cassa disponibile
+        "stake": _money(stake),
+        "reference_bank": _money(ref),
+        "bank_after_stake": _money(ref - stake),
+        "stake_coef_quota": f"{coef_q:.6f}",
+        "stake_coef_calo": f"{st.coef_calo:.2f}",
+        "calo_pct": f"{st.calo:.2f}",
+        "calo_peak": _money(st.peak),
+        "stake_formula": calc.stake_formula(prog.pct, coef_q, st.coef_calo),
+        "day": day.isoformat(),
+        "day_stake_total": _money(money["day_total"]),
+        "day_stake_after": _money(money["day_after"]),
+        "day_cap": _money(money["day_cap"]),
+        "potential_win": _money(calc.potential_win(stake, quota)),
+        "exposure_before": _money(st.exposure),
+        "exposure_after": _money(money["exposure_after"]),
+        "exposure_cap": _money(st.cap),
+        "_day": day,
+        "_morning": ref,
+        "_stake": stake,
+        "_coef_quota": coef_q,
+        "_coef_calo": st.coef_calo,
+        "_calo": st.calo,
+        "_peak": calc.q2(st.peak),
+    }
 
 
 def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: datetime) -> dict[str, Any]:
@@ -588,22 +729,16 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
     rules = load_rules(db)
     st = state(db, prog, now, rules)
     day = calc.rome_day(_aware(e.kickoff), e.match_date)
-    ref = st.reference_bank
     coef_q = calc.coef_quota(e.quota)
-    stake = calc.quota_stake(ref, prog.pct, e.quota, st.coef_calo)
-    exposure_after = st.exposure + stake
-    cap = st.cap
-    others = [(pe, x) for pe, x in st.rows if x.id != e.id]
-    same_match = any(_match_key(x) == _match_key(e) for _, x in others)
-    day_total = calc.q2(sum((calc.q2(pe.stake) for pe, x in others if pe.day == day and _counts_for_day(pe, x)), Decimal(0)))
-    day_after = day_total + stake
-    dcap = calc.day_cap(ref, rules["day_cap_pct"])
-    day_pct = f"{calc.D(rules['day_cap_pct']):g}"
+    stake = calc.quota_stake(st.reference_bank, prog.pct, e.quota, st.coef_calo)
+    others = [(pe, x) for pe, x in st.rows if combo.is_combo(pe) or x.id != e.id]
+    # una sola singola per partita; la stessa partita puo' stare anche in una schedina (risposta del 12/12/2026)
+    same_match = any(_match_key(x) == _match_key(e) for pe, x in others if not combo.is_combo(pe))
+    money = _bank_checks(prog, st, rules, stake, day, others)
     exc = is_exception(db, e)
     reason = (e.exception_reason or "").strip()
     res = reserve_in(e.home_team, e.away_team)
     admitted = league_admitted(e.country_name, e.league_name)
-    pct_up = ((st.bank_now / calc.D(prog.month_start_bank)) - 1) * 100 if calc.D(prog.month_start_bank) else Decimal(0)
     # giocata LIVE (punto 10): si mette in progressione solo subito dopo il salvataggio, poi non si toglie mai
     live_ok = live_add_open(e, now)
     # registrata a posteriori da un amministratore (06/12/2026): la gara e' iniziata ma la giocata e' stata presa
@@ -632,30 +767,15 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
             "ok": (not exc) or bool(reason),
             "reason": None if (not exc) or reason else "Eccezione senza motivo scritto nella giocata",
         },
-        {
-            "key": "exposure",
-            "label": f"Esposizione dopo: {calc.fmt_eur(exposure_after)} € (massimo {calc.fmt_eur(cap)} €)",
-            "ok": exposure_after <= cap,
-            "reason": None if exposure_after <= cap else f"Supera il tetto del {calc.D(rules['exposure_cap_pct']):g}% della cassa di riferimento",
-        },
-        {
-            "key": "stop",
-            "label": f"Stop del mese lontano (cassa {pct_up:+.1f}%)".replace(".", ","),
-            "ok": prog.status == PROG_ACTIVE and st.bank_now > st.stop,
-            "reason": None if prog.status == PROG_ACTIVE and st.bank_now > st.stop else "Stop del mese raggiunto: nessuna nuova giocata fino al 1° del mese",
-        },
+        money["exposure"],
+        money["stop"],
         {
             "key": "one_per_match",
             "label": "Prima giocata in progressione su questa partita",
             "ok": not same_match,
             "reason": "già una giocata su questa partita" if same_match else None,
         },
-        {
-            "key": "day_cap",
-            "label": f"Stake del giorno dopo: {calc.fmt_eur(day_after)} € (massimo {calc.fmt_eur(dcap)} €, {day_pct}%)",
-            "ok": day_after <= dcap,
-            "reason": None if day_after <= dcap else f"tetto del giorno {day_pct}%",
-        },
+        money["day"],
     ]
     return {
         "entry_id": e.id,
@@ -664,34 +784,11 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
         "market_label": e.market_label,
         "quota": f"{calc.D(e.quota):.2f}",
         "kickoff": _aware(e.kickoff).isoformat() if e.kickoff else None,
-        "pct": f"{calc.D(prog.pct):g}",
-        "bank_morning": _money(ref),  # dal 07/12/2026 e' la cassa di riferimento (colonna «Cassa al salvataggio»)
-        "stake": _money(stake),
-        "reference_bank": _money(ref),
-        "stake_coef_quota": f"{coef_q:.6f}",
-        "stake_coef_calo": f"{st.coef_calo:.2f}",
-        "calo_pct": f"{st.calo:.2f}",
-        "calo_peak": _money(st.peak),
-        "stake_formula": calc.stake_formula(prog.pct, coef_q, st.coef_calo),
-        "day": day.isoformat(),
-        "day_stake_total": _money(day_total),
-        "day_stake_after": _money(day_after),
-        "day_cap": _money(dcap),
-        "potential_win": _money(calc.potential_win(stake, e.quota)),
-        "exposure_before": _money(st.exposure),
-        "exposure_after": _money(exposure_after),
-        "exposure_cap": _money(cap),
+        **_bank_fields(prog, st, stake, e.quota, coef_q, money, day),
         "checks": checks,
         "ok": all(c["ok"] for c in checks),
         "is_exception": exc,
         "exception_reason": reason or None,
-        "_day": day,
-        "_morning": ref,
-        "_stake": stake,
-        "_coef_quota": coef_q,
-        "_coef_calo": st.coef_calo,
-        "_calo": st.calo,
-        "_peak": calc.q2(st.peak),
     }
 
 
@@ -722,19 +819,28 @@ def check_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, now: dat
     return out
 
 
-def add_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, user_id: int | None, now: datetime | None = None) -> dict[str, Any]:
-    now = now or _now()
+def _ready_to_add(db: Session, prog: AnalystProgression, now: datetime) -> None:
+    """Prima di ogni acquisto: esiti arrivati e mesi passati chiusi, cosi' la cassa e' quella di adesso."""
     ensure_month_closes(db, now, prog.id)
     settle_rows(db, prog, now)
     if prog.month != calc.month_of(calc.rome_day(now)):
         raise ProgressionError(409, "Chiusura del mese precedente in attesa degli ultimi esiti: riprova più tardi")
+
+
+def _refuse_if_failed(chk: dict[str, Any]) -> None:
+    if not chk["ok"]:
+        failed = "; ".join(c["reason"] or c["label"] for c in chk["checks"] if not c["ok"])
+        raise ProgressionError(409, f"Non si può aggiungere: {failed}")
+
+
+def add_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, user_id: int | None, now: datetime | None = None) -> dict[str, Any]:
+    now = now or _now()
+    _ready_to_add(db, prog, now)
     pre = preconditions(db, prog, e)
     if pre:
         raise ProgressionError(409, pre)
     chk = add_checks(db, prog, e, now)
-    if not chk["ok"]:
-        failed = "; ".join(c["reason"] or c["label"] for c in chk["checks"] if not c["ok"])
-        raise ProgressionError(409, f"Non si può aggiungere: {failed}")
+    _refuse_if_failed(chk)
     pe = AnalystProgressionEntry(
         progression_id=prog.id,
         entry_id=e.id,
@@ -768,24 +874,192 @@ def add_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, user_id: i
     return _public(chk)
 
 
-def remove_entry(db: Session, prog: AnalystProgression, entry_id: int, reason: str, user_id: int | None, now: datetime | None = None) -> None:
+# --- schedine da 2 gare (risposte di Giovanni del 12/12/2026) ------------------------------------------------
+
+
+def combo_entries(db: Session, prog: AnalystProgression, entry_ids: Any) -> list[AnalystEntry]:
+    """Le due giocate scelte, nell'ordine del via. Errore se non sono due giocate diverse dell'analista."""
+    try:
+        ids = list(dict.fromkeys(int(i) for i in entry_ids or []))
+    except (TypeError, ValueError):
+        raise ProgressionError(400, "Giocate della schedina non valide") from None
+    if len(ids) != calc.COMBO_LEGS:
+        raise ProgressionError(400, f"Una schedina ha esattamente {calc.COMBO_LEGS} gare")
+    out = [db.get(AnalystEntry, i) for i in ids]
+    if any(e is None for e in out):
+        raise ProgressionError(404, "Giocata non trovata")
+    if any(e.user_id != prog.user_id for e in out):
+        raise ProgressionError(403, "La giocata non è dell'analista di questa progressione")
+    far = datetime.max.replace(tzinfo=timezone.utc)
+    return sorted(out, key=lambda e: (_aware(e.kickoff) or far, e.id))
+
+
+def combo_total_quota(entries: list[AnalystEntry], quota: Any) -> Decimal:
+    """Quota totale presa davvero: quella scritta dall'analista (il bookmaker arrotonda a modo suo) o il prodotto."""
+    product = calc.combo_quota(e.quota for e in entries)
+    if quota in (None, ""):
+        return product
+    try:
+        q = calc.q2(str(quota).replace(",", "."))
+    except Exception:  # noqa: BLE001
+        raise ProgressionError(400, "Quota totale non valida") from None
+    if not q > 1 or abs(q / product - 1) > calc.COMBO_QUOTA_TOLERANCE:
+        raise ProgressionError(400, f"Quota totale non valida: il prodotto delle due quote è {calc.fmt_quota(product)}")
+    return q
+
+
+def combo_checks(db: Session, prog: AnalystProgression, entries: list[AnalystEntry], total: Decimal, now: datetime) -> dict[str, Any]:
+    """Gli stessi controlli della singola, sulle due gare insieme. La puntata segue la quota totale con la stessa
+    formula. Una partita gia' in una singola puo' stare nella schedina; in due schedine no."""
+    rules = load_rules(db)
+    st = state(db, prog, now, rules)
+    first = entries[0]
+    day = calc.rome_day(_aware(first.kickoff), first.match_date)
+    coef_q = calc.coef_quota(total)
+    stake = calc.quota_stake(st.reference_bank, prog.pct, total, st.coef_calo)
+    money = _bank_checks(prog, st, rules, stake, day, st.rows)
+    keys = [_match_key(e) for e in entries]
+    used = {_match_key(x) for pe, _ in st.rows if combo.is_combo(pe) and pe.outcome != "void" for _, x in combo.legs(db, pe)}
+    twice = [e for e, k in zip(entries, keys) if k in used]
+    started = [e for e in entries if _started(e, now) or is_live(e)]
+    outside = [e for e in entries if not league_admitted(e.country_name, e.league_name) or reserve_in(e.home_team, e.away_team)]
+    exceptions = [e for e in entries if is_exception(db, e)]
+    no_reason = [e for e in exceptions if not (e.exception_reason or "").strip()]
+    reasons = "; ".join((e.exception_reason or "").strip() for e in exceptions if (e.exception_reason or "").strip())
+
+    def games(items: list[AnalystEntry]) -> str:
+        return ", ".join(f"{e.home_team} – {e.away_team}" for e in items)
+
+    def check(key: str, label: str, reason: str | None) -> dict[str, Any]:
+        return {"key": key, "label": label, "ok": reason is None, "reason": reason}
+
+    checks = [
+        check("not_started", "Nessuna delle due gare è iniziata", f"Già iniziata o live: {games(started)}" if started else None),
+        check("different", "Due partite diverse", "Le due giocate sono sulla stessa partita" if len(set(keys)) < len(keys) else None),
+        check("admitted", "Campionati ammessi, nessuna squadra riserva", f"Non ammessa: {games(outside)}" if outside else None),
+        check(
+            "rules",
+            f"Eccezione: {reasons}" if exceptions and not no_reason else "Dentro le regole del Diario (non eccezione)",
+            f"Eccezione senza motivo scritto: {games(no_reason)}" if no_reason else None,
+        ),
+        money["exposure"],
+        money["stop"],
+        check("one_combo", "Nessuna delle due gare è già in un'altra schedina", f"Già in un'altra schedina: {games(twice)}" if twice else None),
+        money["day"],
+    ]
+    return {
+        "entry_ids": [e.id for e in entries],
+        "legs": [_leg_payload(calc.D(e.quota), e) for e in entries],
+        "quota": f"{total:.2f}",
+        "quota_product": f"{calc.combo_quota(e.quota for e in entries):.2f}",
+        "kickoff": _aware(first.kickoff).isoformat() if first.kickoff else None,
+        **_bank_fields(prog, st, stake, total, coef_q, money, day),
+        "checks": checks,
+        "ok": all(c["ok"] for c in checks),
+        "is_exception": bool(exceptions),
+        "exception_reason": reasons or None,
+    }
+
+
+def combo_preconditions(db: Session, prog: AnalystProgression, entries: list[AnalystEntry]) -> str | None:
+    if prog.status == PROG_CLOSED:
+        return "Progressione chiusa"
+    if prog.status == PROG_PAUSED:
+        return "Progressione in pausa"
+    if any(calc.month_of(calc.rome_day(_aware(e.kickoff), e.match_date)) != prog.month for e in entries):
+        return "Le due gare devono essere nel mese in corso della progressione"
+    if any(e.outcome in SETTLED for e in entries):
+        return "Una delle due giocate è già chiusa"
+    key = combo.combo_key([e.id for e in entries])
+    if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.combo_key == key)).first() is not None:
+        return "Questa schedina è già in progressione"
+    return None
+
+
+def check_combo(db: Session, prog: AnalystProgression, entry_ids: Any, quota: Any, now: datetime) -> dict[str, Any]:
+    entries = combo_entries(db, prog, entry_ids)
+    total = combo_total_quota(entries, quota)
+    chk = combo_checks(db, prog, entries, total, now)
+    pre = combo_preconditions(db, prog, entries)
+    return {**_public(chk), "blocked": pre, "ok": chk["ok"] and pre is None}
+
+
+def add_combo(db: Session, prog: AnalystProgression, entry_ids: Any, quota: Any, user_id: int | None, now: datetime | None = None) -> dict[str, Any]:
+    now = now or _now()
+    entries = combo_entries(db, prog, entry_ids)
+    total = combo_total_quota(entries, quota)
+    _ready_to_add(db, prog, now)
+    pre = combo_preconditions(db, prog, entries)
+    if pre:
+        raise ProgressionError(409, pre)
+    chk = combo_checks(db, prog, entries, total, now)
+    _refuse_if_failed(chk)
+    first = entries[0]
+    pe = AnalystProgressionEntry(
+        progression_id=prog.id,
+        entry_id=first.id,
+        active_key=None,  # la stessa giocata puo' stare in progressione anche da singola
+        combo_key=combo.combo_key([e.id for e in entries]),
+        legs_json=[{"entry_id": e.id, "quota": str(calc.D(e.quota))} for e in entries],
+        day=chk["_day"],
+        kickoff=first.kickoff,
+        quota=total,
+        pct=prog.pct,
+        bank_morning=chk["_morning"],
+        stake=chk["_stake"],
+        is_exception=bool(chk["is_exception"]),
+        exception_reason=chk["exception_reason"],
+        added_at=now,
+        added_by=user_id,
+        coef_quota=calc.q6(chk["_coef_quota"]),
+        coef_calo=chk["_coef_calo"],
+        calo_pct=chk["_calo"],
+        calo_peak=chk["_peak"],
+    )
+    db.add(pe)
+    who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
+    log(
+        db, prog.id, user_id, "aggiunta",
+        f"{who} mette in progressione la {combo.text(db, pe, first)} a quota {calc.fmt_quota(total)} "
+        f"({calc.fmt_eur(pe.stake)} €: {chk['stake_formula']})."
+        + (f" Eccezione: {pe.exception_reason}" if pe.is_exception else ""),
+        now,
+    )
+    db.commit()
+    return {**_public(chk), "row_id": pe.id}
+
+
+def _active_row(db: Session, prog: AnalystProgression, entry_id: int | None, row_id: int | None) -> AnalystProgressionEntry:
+    """La riga attiva di una singola (id della giocata) o di una schedina (id della riga)."""
+    q = select(AnalystProgressionEntry).where(AnalystProgressionEntry.progression_id == prog.id)
+    if row_id is not None:
+        q = q.where(AnalystProgressionEntry.id == row_id, AnalystProgressionEntry.combo_key.is_not(None))
+    else:
+        q = q.where(AnalystProgressionEntry.active_key == entry_id)
+    pe = db.execute(q).scalar_one_or_none()
+    if pe is None:
+        raise ProgressionError(404, "La giocata non è in questa progressione")
+    return pe
+
+
+def remove_entry(
+    db: Session, prog: AnalystProgression, entry_id: int | None, reason: str, user_id: int | None, now: datetime | None = None, *, row_id: int | None = None
+) -> None:
+    """Toglie una singola (entry_id) o una schedina (row_id), solo prima del via: la puntata torna subito disponibile."""
     now = now or _now()
     reason = " ".join((reason or "").split())
     if len(reason) < REMOVE_MIN:
         raise ProgressionError(400, f"Il motivo deve avere almeno {REMOVE_MIN} caratteri")
-    pe = db.execute(
-        select(AnalystProgressionEntry).where(AnalystProgressionEntry.progression_id == prog.id, AnalystProgressionEntry.active_key == entry_id)
-    ).scalar_one_or_none()
-    if pe is None:
-        raise ProgressionError(404, "La giocata non è in questa progressione")
-    e = db.get(AnalystEntry, entry_id)
-    if e is not None and _started(e, now):
+    pe = _active_row(db, prog, entry_id, row_id)
+    e = db.get(AnalystEntry, pe.entry_id)
+    if e is not None and any(_started(x, now) for x in combo.entries_of(db, pe, e)):
         raise ProgressionError(409, "La gara è iniziata: la giocata resta bloccata nella progressione")
+    game = combo.text(db, pe, e) if e else f"giocata {entry_id}"
     pe.active_key = None
+    pe.combo_key = None
     pe.removed_at = now
     pe.removed_by = user_id
     pe.remove_reason = reason
-    game = f"{e.home_team} – {e.away_team}, {e.market_label}" if e else f"giocata {entry_id}"
     who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
     log(db, prog.id, user_id, "tolta", f"{who} toglie dalla progressione {game}. Motivo: {reason}", now)
     db.commit()
@@ -817,7 +1091,9 @@ def stake_preview(db: Session, prog: AnalystProgression, quota: Any, now: dateti
     }
 
 
-def set_stake(db: Session, prog: AnalystProgression, entry_id: int, stake: Any, reason: str, user_id: int | None, now: datetime | None = None) -> None:
+def set_stake(
+    db: Session, prog: AnalystProgression, entry_id: int | None, stake: Any, reason: str, user_id: int | None, now: datetime | None = None, *, row_id: int | None = None
+) -> None:
     """Lo stake e' calcolato e bloccato (07/12/2026, punto 3): lo cambia solo l'amministratore, con il motivo nel
     Registro, e solo finche' la giocata non e' chiusa."""
     now = now or _now()
@@ -830,11 +1106,7 @@ def set_stake(db: Session, prog: AnalystProgression, entry_id: int, stake: Any, 
         raise ProgressionError(400, "Stake non valido") from None
     if new <= 0:
         raise ProgressionError(400, "Stake non valido")
-    pe = db.execute(
-        select(AnalystProgressionEntry).where(AnalystProgressionEntry.progression_id == prog.id, AnalystProgressionEntry.active_key == entry_id)
-    ).scalar_one_or_none()
-    if pe is None:
-        raise ProgressionError(404, "La giocata non è in questa progressione")
+    pe = _active_row(db, prog, entry_id, row_id)
     if pe.profit is not None:
         raise ProgressionError(409, "Giocata già chiusa: lo stake non si cambia più")
     old = calc.q2(pe.stake)
@@ -842,10 +1114,10 @@ def set_stake(db: Session, prog: AnalystProgression, entry_id: int, stake: Any, 
         raise ProgressionError(409, "Lo stake è già questo")
     pe.stake = new
     pe.stake_note = reason
-    e = db.get(AnalystEntry, entry_id)
-    if e is not None and e.stake is not None and calc.q2(e.stake) == old:
+    e = db.get(AnalystEntry, pe.entry_id)
+    if e is not None and not combo.is_combo(pe) and e.stake is not None and calc.q2(e.stake) == old:
         e.stake = float(new)  # la puntata del Diario era quella della progressione: resta uguale
-    game = f"{e.home_team} – {e.away_team}, {e.market_label}" if e else f"giocata {entry_id}"
+    game = combo.text(db, pe, e) if e else f"giocata {entry_id}"
     log(
         db, prog.id, user_id, "stake",
         f"Stake di {game} cambiato dall'amministratore: {calc.fmt_eur(old)} € → {calc.fmt_eur(new)} €. Motivo: {reason}",
@@ -1153,6 +1425,42 @@ def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dic
             select(AnalystProgressionEntry).where(AnalystProgressionEntry.active_key.in_([e.id for e in entries]))
         ).scalars()
     }
+    # schedine (12/12/2026): la stessa giocata puo' essere anche una gamba
+    in_combos: dict[int, list[dict[str, Any]]] = {}
+    for pe in combo.active_combos(db, progression_ids={p.id for p in progs.values()}) if progs else []:
+        legs = combo.legs(db, pe)
+        locked = any(_started(x, now) for _, x in legs)
+        for _, x in legs:
+            others = [f"{o.home_team} – {o.away_team}" for _, o in legs if o.id != x.id]
+            in_combos.setdefault(x.id, []).append(
+                {
+                    "row_id": pe.id,
+                    "progression_id": pe.progression_id,
+                    "stake": _money(pe.stake),
+                    "quota": f"{calc.D(pe.quota):.2f}",
+                    "with": " + ".join(others),
+                    "can_remove": not locked,
+                }
+            )
+    out = _entry_states(entries, progs, active, now)
+    for e in entries:
+        prog = progs.get(e.user_id)
+        out[e.id]["combos"] = in_combos.get(e.id, [])
+        # si puo' scegliere per una schedina: progressione attiva, gara non iniziata, non live, non gia' in una schedina
+        out[e.id]["can_combo"] = bool(
+            prog is not None
+            and prog.status == PROG_ACTIVE
+            and not _started(e, now)
+            and not is_live(e)
+            and not in_combos.get(e.id)
+            and calc.month_of(calc.rome_day(_aware(e.kickoff), e.match_date)) == prog.month
+        )
+    return out
+
+
+def _entry_states(
+    entries: list[AnalystEntry], progs: dict[int, AnalystProgression], active: dict[int, AnalystProgressionEntry], now: datetime
+) -> dict[int, dict[str, Any]]:
     out: dict[int, dict[str, Any]] = {}
     for e in entries:
         pe = active.get(e.id)

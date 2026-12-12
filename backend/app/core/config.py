@@ -99,7 +99,9 @@ class Settings(BaseSettings):
     analyst_extras_enabled: bool = True
     # Progressioni (06/12/2026): chiusura in diretta delle giocate in progressione (cron ogni 10 minuti)
     analyst_live_settle_enabled: bool = True
-    analyst_live_settle_daily_cap: int = 100
+    # 12/12/2026: da 100 a 400 chiamate al giorno (5% delle 7.500), perche' con la pagina Progressione aperta le partite
+    # in corso si controllano ogni 2 minuti. Le ultime 100 restano al cron (progression_refresh.CRON_RESERVE)
+    analyst_live_settle_daily_cap: int = 400
     # Notifiche push delle progressioni (09/12/2026): PUSH_ENABLED=false le spegne. Le chiavi VAPID, se non sono
     # nelle variabili, il backend le crea da solo la prima volta e le tiene nel database (analyst_settings).
     push_enabled: bool = True
