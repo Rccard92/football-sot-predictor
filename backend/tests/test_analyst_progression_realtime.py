@@ -30,10 +30,12 @@ def opened(db, pct=2, bank="1000.00"):
     return pdb.open_progression(db, 2, bank, pct, 1, NOW - timedelta(days=1))
 
 
-def diary(db, *, home="Casa", market="OVER_PT_0_5", kickoff=NOW - timedelta(minutes=30), quota=1.40, fid=1001, outcome="pending"):
-    """Giocata del Diario non ancora in progressione."""
+def diary(db, *, home="Casa", market="OVER_PT_0_5", kickoff=NOW - timedelta(minutes=30), quota=1.40, fid=None, outcome="pending"):
+    """Giocata del Diario non ancora in progressione (senza fid: ogni giocata e' una partita diversa)."""
+    eid = next(_ids)
+    fid = fid or 50_000 + eid
     e = AnalystEntry(
-        id=next(_ids), user_id=2, match_date=calc.rome_day(kickoff), kickoff=kickoff, league_name="Serie A",
+        id=eid, user_id=2, match_date=calc.rome_day(kickoff), kickoff=kickoff, league_name="Serie A",
         country_name="Italy", home_team=home, away_team="Ospite", source="today", market_key=market, market_label=market,
         quota=quota, outcome=outcome, provider_fixture_id=fid, is_exception=False, answers_json={},
     )
@@ -174,7 +176,7 @@ def test_combo_uses_total_quota_and_same_formula(db):
     assert pe.stake == calc.quota_stake("1000", 2, "1.88")
     row = pdb.detail(db, prog, MORNING)["rows"][0]
     assert row["kind"] == "schedina" and len(row["legs"]) == 2 and "Roma" in row["title"] and "Lazio" in row["title"]
-    text = db.execute(select(AnalystProgressionLog.text).order_by(AnalystProgressionLog.id.desc())).scalars().first()
+    text = db.execute(select(AnalystProgressionLog.detail).order_by(AnalystProgressionLog.id.desc())).scalars().first()
     assert "schedina" in text and "1,88" in text
 
 
