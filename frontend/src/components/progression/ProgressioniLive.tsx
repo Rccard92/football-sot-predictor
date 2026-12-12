@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { getBoard, type Board, type BoardAnalyst, type BoardRow } from '../../lib/progressionLiveApi'
+import { getBoard, type Board, type BoardAnalyst, type BoardLeg, type BoardRow } from '../../lib/progressionLiveApi'
 import { eur, quotaText } from '../../lib/progressionApi'
 import { PushPanel } from './PushPanel'
 import { usePushState } from './usePushState'
@@ -127,6 +127,51 @@ function SectionHead({ title, count, children }: { title: string; count: number;
 }
 
 /* ---------------------------------------------------------------- card */
+
+const LEG_TONE: Record<string, string> = { vinta: 'text-brand', persa: 'text-loss', nulla: 'text-muted', in_corso: 'text-ink' }
+
+/** Una gara della schedina (12/12/2026): loghi, punteggio o orario, segno e quota. */
+function LegLine({ l, now }: { l: BoardLeg; now: Date }) {
+  const w = l.watch
+  const ko = l.kickoff ? new Date(l.kickoff) : null
+  const score = l.result_ft ?? w?.score ?? null
+  const when = l.state !== 'in_corso' ? { vinta: 'vinta', persa: 'persa', nulla: 'nulla, vale 1' }[l.state] : w?.in_play ? (w.status === 'HT' ? 'intervallo' : w.minute != null ? `${w.minute}'` : w.status_label) : ko ? `${dayWord(ko, now)} ${hhmm(ko)}` : ''
+  return (
+    <li className="min-w-0">
+      <p className="flex min-w-0 items-center gap-1.5 text-[14px] font-medium text-ink">
+        <TeamLogo src={l.home_logo ?? null} name={l.home_team} size={18} />
+        <span className="truncate">{l.home_team}</span>
+        <span className="shrink-0 rounded-md bg-surface-2 px-1.5 text-[13px] font-bold tabular-nums">{score ?? '–'}</span>
+        <span className="truncate">{l.away_team}</span>
+        <TeamLogo src={l.away_logo ?? null} name={l.away_team} size={18} />
+      </p>
+      <p className="mt-0.5 truncate text-[12px] text-muted">
+        {l.market_label} @{quotaText(l.quota)} · <span className={`font-semibold ${LEG_TONE[l.state] ?? ''}`}>{when}</span>
+      </p>
+    </li>
+  )
+}
+
+/** Schedina «In campo» o «Da giocare». */
+function ComboCard({ r, color, now }: { r: BoardRow; color: string; now: Date }) {
+  const ko = r.kickoff ? new Date(r.kickoff) : null
+  return (
+    <article className="rounded-3xl border border-line bg-surface p-4 shadow-card">
+      <div className="flex items-center justify-between gap-2">
+        <AnalystTag name={r.user_name ?? 'Analista'} color={color} />
+        {ko && ko > now ? <span className="shrink-0 text-[12px] font-semibold text-brand">{countdown(ko, now)}</span> : null}
+      </div>
+      <ul className="mt-3 space-y-2">
+        {(r.legs ?? []).map((l) => (
+          <LegLine key={l.entry_id} l={l} now={now} />
+        ))}
+      </ul>
+      <div className="mt-3 border-t border-line pt-3">
+        <MarketLine r={{ ...r, market_label: 'Schedina' }} />
+      </div>
+    </article>
+  )
+}
 
 function LivePill({ r }: { r: BoardRow }) {
   const w = r.watch
@@ -255,15 +300,23 @@ function ClosedRow({ r, color, now }: { r: BoardRow; color: string; now: Date })
             {r.user_name} · {ko ? `${dayWord(ko, now)} ${hhmm(ko)}` : r.day}
           </span>
         </div>
-        <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[14px] font-medium text-ink">
-          <TeamLogo src={r.home_logo} name={r.home_team} size={18} />
-          <span className="truncate">{r.home_team}</span>
-          <span className="shrink-0 rounded-md bg-surface-2 px-1.5 text-[13px] font-bold tabular-nums">{r.result_ft ?? '–'}</span>
-          <span className="truncate">{r.away_team}</span>
-          <TeamLogo src={r.away_logo} name={r.away_team} size={18} />
-        </p>
+        {r.legs?.length ? (
+          <ul className="mt-1.5 space-y-1.5">
+            {r.legs.map((l) => (
+              <LegLine key={l.entry_id} l={l} now={now} />
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[14px] font-medium text-ink">
+            <TeamLogo src={r.home_logo} name={r.home_team} size={18} />
+            <span className="truncate">{r.home_team}</span>
+            <span className="shrink-0 rounded-md bg-surface-2 px-1.5 text-[13px] font-bold tabular-nums">{r.result_ft ?? '–'}</span>
+            <span className="truncate">{r.away_team}</span>
+            <TeamLogo src={r.away_logo} name={r.away_team} size={18} />
+          </p>
+        )}
         <p className="mt-1 truncate text-[13px] text-muted">
-          {r.market_label} @{quotaText(r.quota)} · {eur(r.stake)}
+          {r.legs?.length ? 'Schedina' : r.market_label} @{quotaText(r.quota)} · {eur(r.stake)}
         </p>
         {r.live_note ? <p className="truncate text-[12px] text-muted">{r.live_note}</p> : null}
       </div>
@@ -292,8 +345,9 @@ function AnalystCard({ a, color }: { a: BoardAnalyst; color: string }) {
           </p>
         </div>
         <div className="text-right">
-          <p className="text-[12px] text-muted">Cassa</p>
-          <p className="text-[18px] font-bold leading-tight tabular-nums text-ink">{eur(a.bank_now)}</p>
+          <p className="text-[12px] text-muted">{a.bank_available ? 'Cassa disponibile' : 'Cassa'}</p>
+          <p className="text-[18px] font-bold leading-tight tabular-nums text-ink">{eur(a.bank_available ?? a.bank_now)}</p>
+          {Number(a.exposure) > 0 ? <p className="text-[12px] tabular-nums text-muted">in gioco {eur(a.exposure)}</p> : null}
         </div>
       </div>
       <div className="mt-3 grid grid-cols-3 gap-2">
@@ -445,9 +499,13 @@ export function ProgressioniLive({ isAdmin, onOpenCount }: { isAdmin: boolean; o
             <SectionHead title="In campo" count={live.length} />
             {live.length ? (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {live.map((r) => (
-                  <LiveCard key={r.row_id} r={r} color={color(r.user_id)} />
-                ))}
+                {live.map((r) =>
+                  r.legs?.length ? (
+                    <ComboCard key={r.row_id} r={r} color={color(r.user_id)} now={now} />
+                  ) : (
+                    <LiveCard key={r.row_id} r={r} color={color(r.user_id)} />
+                  ),
+                )}
               </div>
             ) : (
               <p className="rounded-2xl bg-surface-2 px-4 py-3 text-[13px] text-muted">Nessuna partita in corso adesso.</p>
@@ -458,9 +516,13 @@ export function ProgressioniLive({ isAdmin, onOpenCount }: { isAdmin: boolean; o
             <SectionHead title="Da giocare" count={upcoming.length} />
             {upcoming.length ? (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {upcoming.map((r) => (
-                  <UpcomingCard key={r.row_id} r={r} color={color(r.user_id)} now={now} />
-                ))}
+                {upcoming.map((r) =>
+                  r.legs?.length ? (
+                    <ComboCard key={r.row_id} r={r} color={color(r.user_id)} now={now} />
+                  ) : (
+                    <UpcomingCard key={r.row_id} r={r} color={color(r.user_id)} now={now} />
+                  ),
+                )}
               </div>
             ) : (
               <p className="rounded-2xl bg-surface-2 px-4 py-3 text-[13px] text-muted">Nessuna giocata in attesa.</p>

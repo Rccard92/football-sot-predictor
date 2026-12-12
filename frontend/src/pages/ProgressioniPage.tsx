@@ -20,13 +20,17 @@ import {
   nextMonthName,
   openProgression,
   quotaText,
+  refreshLive,
   requestPct,
+  rowTitle,
   saveProgRules,
+  setComboStake,
   setProgressionStatus,
   setProgStake,
   thousands,
   type AdminOverview,
   type ProgDetail,
+  type ProgLeg,
   type ProgList,
   type ProgMonth,
   type ProgRow,
@@ -47,6 +51,9 @@ const clvLong = (c: { plays: number; mean_pct: number | null } | undefined) =>
   !c || c.mean_pct === null ? `CLV non ancora letto (${c?.plays ?? 0} giocate)` : `CLV ${signedPct(c.mean_pct)} su ${c.plays} giocate`
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const euro0 = (x: number) => `${thousands(String(Math.round(x)))} €`
+const REFRESH_MS = 60_000
+const hourOf = (x: Date) => x.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' })
+const boughtAt = (iso: string) => `comprata ${new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Rome' })} alle ${hourOf(new Date(iso))}`
 const ghostTone = (tone: string) => btnGhost.replace('text-ink', tone)
 
 function Loading({ text = 'Carico…' }: { text?: string }) {
@@ -138,19 +145,60 @@ function riskNumbers(pct: number): RiskNumbers | null {
 function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void }) {
   const [d, setD] = useState<ProgDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const load = useCallback(() => {
-    getProgression(id).then(
-      (x) => {
-        setD(x)
-        setError(null)
-      },
-      (e: unknown) => setError(errText(e)),
-    )
-  }, [id])
-  useEffect(() => load(), [load])
+  const [readAt, setReadAt] = useState<Date | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const load = useCallback(
+    () =>
+      getProgression(id).then(
+        (x) => {
+          setD(x)
+          setReadAt(new Date())
+          setError(null)
+        },
+        // se la cassa è già a video un errore di rete non la cancella: si riprova al giro dopo
+        (e: unknown) => setError(errText(e)),
+      ),
+    [id],
+  )
+  // 12/12/2026: cassa in tempo reale. Prima la cassa salvata (subito), poi il controllo delle partite se serve; si
+  // ripete ogni minuto solo con la pagina in vista. È il server a decidere se chiamare il fornitore (ogni 2 minuti).
+  useEffect(() => {
+    const open = { page: true }
+    const check = () => refreshLive().then((r) => r.checked, () => false)
+    const loadThenCheck = async () => {
+      await load()
+      if (open.page && (await check()) && open.page) await load()
+    }
+    void loadThenCheck()
+    const tick = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void check().then(() => (open.page ? load() : undefined))
+    }, REFRESH_MS)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void loadThenCheck()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      open.page = false
+      window.clearInterval(tick)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [load])
+  const refreshNow = async () => {
+    setRefreshing(true)
+    setNote(null)
+    try {
+      const r = await refreshLive(true)
+      setNote(r.reason ? cap(r.reason) : null)
+    } catch (e) {
+      setNote(errText(e))
+    }
+    await load()
+    setRefreshing(false)
+  }
   const [choice, setChoice] = useState<number | null>(null)
 
-  if (error) return <ErrorBox text={error} />
+  if (error && !d) return <ErrorBox text={error} />
   if (!d) return <Loading />
   const p = d.progression
   const name = p.user_name ?? 'analista'
@@ -178,6 +226,32 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
         </p>
       ) : p.status === 'pausa' ? (
         <p className="rounded-2xl bg-warn-bg px-4 py-3 text-[14px] text-warn">Progressione in pausa per decisione dell’amministratore: niente nuove giocate.</p>
+      ) : p.stop_worst_blocked ? (
+        <p role="status" className="rounded-2xl bg-warn-bg px-4 py-3 text-[14px] text-warn">
+          {T.worstStop(eur(p.bank_available), eur(p.stop_level))}
+        </p>
+      ) : null}
+
+      {p.bank_available !== undefined ? (
+        <section aria-label="Cassa in tempo reale" className="space-y-2">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Stat className="col-span-2 sm:col-span-1" label={T.available} value={eur(p.bank_available)} sub={T.availableSub(eur(p.bank_now), eur(p.exposure))} tone="text-brand" />
+            <Stat label={T.inPlay} value={eur(p.exposure)} sub={T.inPlaySub(p.plays_open)} />
+            <Stat label={T.ifAllWon} value={eur(p.bank_if_all_won)} sub={T.ifAllWonSub} />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1">
+            <p className="min-w-0 text-[13px] text-muted" aria-live="polite">
+              {readAt ? T.readAt(hourOf(readAt)) : ''}
+              {d.refresh?.last_check ? ` · ${T.lastCheck(hourOf(new Date(d.refresh.last_check)))}` : ''}
+              {d.refresh?.in_play ? `. ${T.refreshRule(Math.round(d.refresh.every_seconds / 60))}` : ''}
+              {note ? <span className="block text-ink">{note}.</span> : null}
+              {error ? <span className="block text-loss">{error}</span> : null}
+            </p>
+            <button type="button" className={btnGhost} disabled={refreshing} onClick={() => void refreshNow()}>
+              {refreshing ? T.refreshing : T.refreshNow}
+            </button>
+          </div>
+        </section>
       ) : null}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -212,7 +286,7 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
-        <PctMenu d={d} choice={shown} onChoice={setChoice} onChanged={() => { setChoice(null); load() }} />
+        <PctMenu d={d} choice={shown} onChoice={setChoice} onChanged={() => { setChoice(null); void load() }} />
         <RiskCard inUse={Number(p.pct)} />
       </div>
 
@@ -233,7 +307,7 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
             )
           ) : null}
         </div>
-        <RowsTable rows={d.rows} canAdmin={d.can_admin} pid={p.id} onChanged={load} />
+        <RowsTable rows={d.rows} canAdmin={d.can_admin} pid={p.id} onChanged={() => void load()} />
         <p className="border-t border-line px-4 py-3 text-[13px] text-muted sm:px-5">{T.tableNote}</p>
       </Card>
 
@@ -485,12 +559,13 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
             {rows.map((r) => (
               <tr key={r.row_id} className="border-b border-line last:border-0">
                 <td className="px-3 py-2 pl-5 tabular-nums">{dayShort(r.day)}</td>
-                <td className="px-3 py-2">
-                  {r.home_team} – {r.away_team}
+                <td className="min-w-[200px] !whitespace-normal px-3 py-2">
+                  {r.legs?.length ? <LegList legs={r.legs} /> : rowTitle(r)}
+                  {r.added_at ? <span className="block text-[12px] text-muted">{boughtAt(r.added_at)}</span> : null}
                   {r.is_exception ? <ExceptionTag reason={r.exception_reason} /> : null}
                 </td>
                 <td className="px-3 py-2">
-                  {comma(r.market_label)}
+                  {r.legs?.length ? <ComboTag /> : comma(r.market_label)}
                   {r.live_badge ? (
                     <span className="mt-1 block">
                       <LiveBadgeText text={r.live_badge} />
@@ -499,7 +574,10 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
                   <LiveAnnulledText text={r.live_annulled} />
                   <LiveAnnulledText text={r.late_note} />
                 </td>
-                <td className="px-3 py-2 tabular-nums">{quotaText(r.quota)}</td>
+                <td className="px-3 py-2 tabular-nums">
+                  {quotaText(r.quota)}
+                  {r.paying_quota ? <span className="block text-[12px] text-warn">{T.comboPaying(quotaText(r.paying_quota))}</span> : null}
+                </td>
                 <td className="px-3 py-2 tabular-nums">{eur(r.bank_morning)}</td>
                 <td className="px-3 py-2 tabular-nums">
                   <span className="font-semibold">{eur(r.stake)}</span>
@@ -523,12 +601,25 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
           <li key={r.row_id} className="px-4 py-3 sm:px-5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[14px] font-semibold text-ink">
-                  {r.home_team} – {r.away_team}
-                </p>
-                <p className="text-[13px] text-muted">
-                  {dayShort(r.day)} · {comma(r.market_label)} a {quotaText(r.quota)}
-                </p>
+                {r.legs?.length ? (
+                  <>
+                    <p className="text-[13px] text-muted">
+                      <ComboTag /> {dayShort(r.day)} · quota {quotaText(r.quota)}
+                      {r.paying_quota ? <span className="text-warn"> ({T.comboPaying(quotaText(r.paying_quota))})</span> : null}
+                    </p>
+                    <div className="mt-1 text-[14px] text-ink">
+                      <LegList legs={r.legs} />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[14px] font-semibold text-ink">{rowTitle(r)}</p>
+                    <p className="text-[13px] text-muted">
+                      {dayShort(r.day)} · {comma(r.market_label)} a {quotaText(r.quota)}
+                    </p>
+                  </>
+                )}
+                {r.added_at ? <p className="text-[12px] text-muted">{boughtAt(r.added_at)}</p> : null}
                 {r.live_badge ? <LiveBadgeText text={r.live_badge} /> : null}
                 <LiveAnnulledText text={r.live_annulled} />
                 <LiveAnnulledText text={r.late_note} />
@@ -564,6 +655,45 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
   )
 }
 
+const LEG_MARK: Record<string, { mark: string; tone: string; text: string }> = {
+  vinta: { mark: '✓', tone: 'bg-win-bg text-win', text: 'vinta' },
+  persa: { mark: '✕', tone: 'bg-loss-bg text-loss', text: 'persa' },
+  nulla: { mark: '–', tone: 'bg-surface-2 text-muted', text: 'nulla, vale 1' },
+  in_corso: { mark: '·', tone: 'bg-brand-tint text-brand', text: 'in corso' },
+}
+
+function ComboTag() {
+  return <span className="inline-flex rounded-full bg-brand-tint px-2 py-0.5 text-[13px] font-semibold text-brand">{T.combo}</span>
+}
+
+/** Le due gare della schedina (12/12/2026), con l'esito di ognuna. */
+function LegList({ legs }: { legs: ProgLeg[] }) {
+  return (
+    <ul className="space-y-1">
+      {legs.map((l) => {
+        const m = LEG_MARK[l.state] ?? LEG_MARK.in_corso
+        return (
+          <li key={l.entry_id} className="flex items-start gap-2">
+            <span aria-hidden className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${m.tone}`}>
+              {m.mark}
+            </span>
+            <span className="min-w-0">
+              <span className="font-medium">
+                {l.home_team} – {l.away_team}
+                {l.result_ft ? ` ${l.result_ft}` : ''}
+              </span>
+              <span className="sr-only"> ({m.text})</span>
+              <span className="block text-[13px] text-muted">
+                {comma(l.market_label)} a {quotaText(l.quota)}
+              </span>
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 /** Lo stake è calcolato e bloccato (07/12/2026, punto 3): lo cambia solo l'amministratore, con il motivo nel Registro. */
 function StakeSheet({ pid, row, onClose, onSaved }: { pid: number; row: ProgRow; onClose: () => void; onSaved: () => void }) {
   const [stake, setStake] = useState(String(Number(row.stake).toFixed(2)).replace('.', ','))
@@ -575,7 +705,9 @@ function StakeSheet({ pid, row, onClose, onSaved }: { pid: number; row: ProgRow;
     setBusy(true)
     setMsg(null)
     try {
-      await setProgStake(pid, row.entry_id, stake.replace(',', '.'), reason.trim())
+      const value = stake.replace(',', '.')
+      if (row.kind === 'schedina') await setComboStake(pid, row.row_id, value, reason.trim())
+      else await setProgStake(pid, row.entry_id, value, reason.trim())
       onSaved()
     } catch (e) {
       setMsg(errText(e))
@@ -585,7 +717,7 @@ function StakeSheet({ pid, row, onClose, onSaved }: { pid: number; row: ProgRow;
   }
   return (
     <Sheet
-      title={`${T.changeStake}: ${row.home_team} – ${row.away_team}`}
+      title={`${T.changeStake}: ${rowTitle(row)}`}
       onClose={onClose}
       footer={
         <>

@@ -442,7 +442,7 @@ export function JournalDialog({
             )}
             {inProg && prog ? (
               <span className="mt-1 block text-[13px] text-slate-500">
-                Fissata dalla progressione secondo la quota{preview ? `: ${preview.stake_formula} (cassa di riferimento ${eur(preview.reference_bank)})` : ''}.
+                Fissata dalla progressione secondo la quota{preview ? `: ${preview.stake_formula} (cassa disponibile ${eur(preview.reference_bank)})` : ''}.
               </span>
             ) : null}
             {cycleId && suggestion ? (
