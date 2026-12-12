@@ -567,7 +567,7 @@ def months(db: Session, prog: AnalystProgression, now: datetime) -> dict[str, An
     top = int(calc.D(rules["max_pct"]))
     for m, payload in zip(closes, out):
         # nota sotto lo storico (P3-14): le stesse giocate con la percentuale piu' alta del menu
-        plays = [(pe.day, pe.quota, pe.outcome or "void") for pe, _ in _rows(db, prog, m.month)]
+        plays = [(pe.day, combo.paying_quota(db, pe), pe.outcome or "void") for pe, _ in _rows(db, prog, m.month)]
         payload["rebuilt"] = prog.rebuilt_from is not None and m.month < calc.month_of(_aware(prog.opened_at).astimezone(calc.ROME).date())
         payload["what_if"] = (
             {"pct": top, "end_bank": _money(calc.replay(m.start_bank, plays, top, rules["stop_pct"]))}
