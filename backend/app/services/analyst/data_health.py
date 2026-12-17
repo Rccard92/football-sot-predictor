@@ -10,8 +10,10 @@ guardare a mano, per esempio le righe della tabella dei formati non ancora contr
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
+from app.services.analyst.field_counts import REMAINING_FIELDS, is_filled, remaining_expected
 from app.services.analyst.formats import format_of
 from app.services.reserve_teams import reserve_in
 
@@ -50,6 +52,9 @@ def data_health(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, Any
     season, nd, signs_old, second, reserves, scala, contradicted = [], [], [], [], [], [], []
     leagues_today: set[tuple[str, str]] = set()
     no_format: set[str] = set()
+    fields_missing: list[str] = []
+    fields_expected: Counter[str] = Counter({f: 0 for f in REMAINING_FIELDS})
+    fields_present: Counter[str] = Counter({f: 0 for f in REMAINING_FIELDS})
     for r in rows:
         country, league = str(r.get("country") or ""), str(r.get("league") or "")
         leagues_today.add((country, league))
@@ -67,6 +72,19 @@ def data_health(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, Any
             if v.get("check"):
                 contradicted.append(f"{_game(r)}: {v.get('check_text') or v['check']}")
                 break
+        # 17/12/2026 (Giovanni): «tutti superati» non puo' passare con campi vuoti. Ogni campo del blocco giornate che
+        # la tabella dei formati rende obbligatorio (calendar_games, first_phase, after, phase_name) deve esserci, per
+        # tutte e due le squadre. Conta per gara, non per confronto con il giorno prima
+        for side, label in (("home", "casa"), ("away", "fuori")):
+            v = (r.get("remaining") or {}).get(side) or {}
+            expected = remaining_expected(country, league, v)
+            for f in REMAINING_FIELDS:
+                if f in expected:
+                    fields_expected[f] += 1
+                    if is_filled(v.get(f)):
+                        fields_present[f] += 1
+                    else:
+                        fields_missing.append(f"{_game(r)}: remaining.{side}.{f} vuoto ({label})")
         # A: mai «motivazione n.d.» senza il motivo
         text = str((r.get("season_end") or {}).get("text") or "")
         if "n.d." in text and "n.d.:" not in text:
@@ -93,6 +111,12 @@ def data_health(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, Any
     to_verify = sorted({f"{f.country} · {f.league}" for f in (format_of(c, lg) for c, lg in leagues_today) if f is not None and not f.verificato})
     return [
         _check("giornate_formato", "Giornate della stagione mai sotto la tabella dei formati", season, total=len(rows), rule="B"),
+        {
+            **_check("campi_giornate", "Campi delle giornate dalla tabella dei formati: nessuno vuoto dove serve", fields_missing, total=len(rows), rule="17/12"),
+            # per campo: gare-lato in cui serve e in cui c'e'. Se un giorno ne servono 0 (17/12: nessuna gara di
+            # Saudi Division 1, Svizzera, Albania...) lo 0% non e' una perdita
+            "fields": {f: {"attesi": fields_expected[f], "presenti": fields_present[f]} for f in REMAINING_FIELDS},
+        },
         _check("fine_campionato_calendario", "Fine campionato: il calendario non contraddice il conteggio delle giornate", contradicted, bad=TO_CHECK, total=len(rows), rule="2"),
         _check("motivazione_nd", "Nessuna «motivazione n.d.» senza il motivo", nd, total=len(rows), rule="A"),
         _check("segni_seconda_lettura", "Dopo la 2ª lettura nessun segno sulla quota del mattino (o segnato «mancante»)", signs_old, bad=TO_CHECK, total=len(rows), rule="F"),

@@ -10,7 +10,45 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from app.services.analyst.formats import format_of
+
 _BLOCKS = ("forma_casa", "forma_fuori", "forma_totale_casa", "forma_totale_fuori")
+_SIDES = (("home", "casa"), ("away", "fuori"))
+# 17/12/2026 (Giovanni): i campi del blocco «giornate» che vengono dalla tabella dei formati, contati per lato
+REMAINING_FIELDS = ("calendar_games", "first_phase", "after", "phase_name")
+
+
+def remaining_expected(country: str | None, league: str | None, rem: dict[str, Any] | None) -> set[str]:
+    """Campi del blocco «giornate» (remaining) che DEVONO esserci per questa squadra, dalla tabella dei formati.
+
+    Stessa regola di SeasonData._with_format: vale solo nella prima fase (giornata <= giornate del formato), fuori
+    dalle fasi finali e quando la stagione e' quella del formato (season_games uguale alle giornate: un calendario
+    completo piu' lungo, Ecuador e K League, resta la fonte e non prende i campi). Allora:
+    - first_phase se il formato ha «dopo», tagli o una fase con un nome; after se ha «dopo»; phase_name con il nome;
+    - calendar_games se le giornate vengono dal formato perche' il calendario pubblicato e' piu' corto
+      (source «calendario+formato»).
+    Cosi' un campo che sparisce si vede sulla gara stessa, qualunque siano le gare del giorno."""
+    fmt = format_of(country, league)
+    if fmt is None or not fmt.giornate or not rem or rem.get("phase"):
+        return set()
+    rnd, season_games = rem.get("round"), rem.get("season_games")
+    if rnd is None or season_games is None or int(rnd) > int(fmt.giornate) or int(season_games) != int(fmt.giornate):
+        return set()
+    named = getattr(fmt, "fase", None)
+    out: set[str] = set()
+    if fmt.dopo or fmt.tagli or named:
+        out.add("first_phase")
+    if fmt.dopo:
+        out.add("after")
+    if named:
+        out.add("phase_name")
+    if str(rem.get("source") or "") == "calendario+formato":
+        out.add("calendar_games")
+    return out
+
+
+def is_filled(value: Any) -> bool:
+    return value is not None and value != "" and value is not False
 
 
 def _remaining_kind(rem: dict[str, Any] | None) -> str:
@@ -65,6 +103,17 @@ def field_counts(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, An
             c["turnover"] += 1
         rem = r.get("remaining") or {}
         c[_remaining_kind(rem.get("home"))] += 1
+        # 17/12/2026: ogni campo del blocco giornate per lato, presente / atteso / mancante. Il confronto tra due giorni
+        # diversi cambia con le gare del giorno (16/12 Saudi Division 1 = 5 gare su 13, 17/12 nessuna): «mancante»
+        # invece e' un errore su quella gara, qualunque sia il giorno
+        for side, label in _SIDES:
+            v = rem.get(side) or {}
+            expected = remaining_expected(r.get("country"), r.get("league"), v)
+            for f in REMAINING_FIELDS:
+                filled = is_filled(v.get(f))
+                c[f"giornate_{f}_{label}"] += 1 if filled else 0
+                c[f"giornate_{f}_{label}_attesi"] += 1 if f in expected else 0
+                c[f"giornate_{f}_{label}_mancanti"] += 1 if f in expected and not filled else 0
         if any((rem.get(s) or {}).get("break_until") for s in ("home", "away")):
             c["pausa_invernale"] += 1
         if r.get("close_games"):
@@ -107,10 +156,22 @@ def field_counts(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, An
 
 
 def compare(before: dict[str, int], after: dict[str, int]) -> dict[str, Any]:
-    """Voci scese, salite e uguali tra due conteggi della stessa giornata."""
+    """Voci scese, salite e uguali tra due conteggi della stessa giornata.
+
+    17/12/2026 (Giovanni: «il controllo non puo' passare con campi vuoti»): «superato» solo se nessuna voce e' scesa,
+    nessuna voce di prima manca dopo e nessun campo atteso e' vuoto («mancanti» > 0)."""
     down = {k: (before[k], after.get(k, 0)) for k in before if after.get(k, 0) < before[k]}
     up = {k: (before.get(k, 0), after[k]) for k in after if after[k] > before.get(k, 0)}
-    return {"scese": down, "salite": up, "uguali": sorted(k for k in before if after.get(k, 0) == before[k])}
+    gone = sorted(k for k in before if k not in after)
+    missing = {k: v for k, v in after.items() if k.endswith("_mancanti") and v}
+    return {
+        "scese": down,
+        "salite": up,
+        "uguali": sorted(k for k in before if after.get(k, 0) == before[k]),
+        "sparite": gone,
+        "mancanti": missing,
+        "superato": not down and not gone and not missing,
+    }
 
 
-__all__ = ["compare", "field_counts"]
+__all__ = ["REMAINING_FIELDS", "compare", "field_counts", "remaining_expected"]
