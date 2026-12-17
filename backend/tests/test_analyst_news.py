@@ -134,6 +134,8 @@ def test_feed_url_language_of_the_country():
 
 import pytest  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.dialects.postgresql import JSONB  # noqa: E402
+from sqlalchemy.ext.compiler import compiles  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
@@ -144,6 +146,13 @@ from app.models.app_user import AppUser  # noqa: E402
 from app.models.cecchino_today_fixture import CecchinoTodayFixture  # noqa: E402
 from app.services.analyst import news_db as ndb  # noqa: E402
 from app.services.analyst.report_16dic import news_rows  # noqa: E402
+
+
+
+@compiles(JSONB, "sqlite")
+def _jsonb_on_sqlite(_type, _compiler, **_kw):  # noqa: ANN001 - le colonne JSONB di Today su sqlite di prova
+    return "JSON"
+
 
 FID = 9001
 HOME, AWAY = 101, 202
