@@ -100,6 +100,8 @@ export type ProgSummary = {
   bank_if_all_won?: string
   /** perdendo tutte le giocate aperte si arriverebbe allo stop: niente nuove giocate finché non si chiudono */
   stop_worst_blocked?: boolean
+  /** Capitolo 2 del 16/12/2026: giocate del mese sotto 1,45 e da 1,45 in su */
+  quota_145?: Quota145Row[]
 }
 
 /** Una gara della schedina (12/12/2026). */
@@ -162,6 +164,11 @@ export type ProgRow = {
   legs?: ProgLeg[]
   /** schedina con una gara nulla: quota che paga adesso */
   paying_quota?: string | null
+  /** Capitolo 2 del 16/12/2026: quota della riga sotto 1,45 (etichetta rossa, nessun blocco) */
+  low_quota?: boolean
+  /** Capitolo 3: stesso valore di bank_morning, con il nome giusto */
+  bank_at_save?: string
+  settled_at?: string | null
 }
 
 /** Nome della riga: la gara, o le due gare della schedina. */
@@ -231,7 +238,16 @@ export type AdminOverview = {
   log: { at: string; user_name: string | null; action: string; detail: string }[]
 }
 
-export type ProgList = { mine: ProgSummary | null; is_admin: boolean; rules: ProgRules; admin?: AdminOverview }
+export type ProgList = {
+  mine: ProgSummary | null
+  is_admin: boolean
+  rules: ProgRules
+  admin?: AdminOverview
+  /** tetto di giocate al giorno per analista (17/12/2026): {id: numero}; nessuna voce = nessun tetto */
+  day_limits?: Record<string, number>
+}
+
+export type Quota145Row = { band: 'sotto' | 'sopra'; label: string; entries: number; settled: number; won: number; profit_units: string; profit: string | null }
 
 export type AddCheck = {
   entry_id: number
@@ -247,7 +263,8 @@ export type AddCheck = {
   exposure_before: string
   exposure_after: string
   exposure_cap: string
-  checks: { key: string; label: string; ok: boolean; reason: string | null }[]
+  /** overridable: oltre il tetto del giorno si entra con il motivo (17/12/2026) */
+  checks: { key: string; label: string; ok: boolean; reason: string | null; overridable?: boolean }[]
   ok: boolean
   blocked: string | null
   is_exception: boolean
@@ -310,17 +327,20 @@ export const getProgression = (id: number) => request<ProgDetail>(`/${id}`)
 export const getMonths = (id: number) => request<{ progression: ProgSummary; months: ProgMonth[]; rules: ProgRules; can_admin: boolean }>(`/${id}/months`)
 export const getMonthRows = (id: number, month: string) => request<{ rows: ProgRow[] }>(`/${id}/months/${month}/rows`)
 export const monthsExportUrl = (id: number) => `${apiBase()}${BASE}/${id}/months/export`
-export const checkAdd = (id: number, entryId: number) => request<AddCheck>(`/${id}/check/${entryId}`)
-export const addEntry = (id: number, entryId: number) => send<{ added: AddCheck }>('POST', `/${id}/entries`, { entry_id: entryId })
+const capQs = (capReason?: string | null) => (capReason && capReason.trim() ? `?cap_reason=${encodeURIComponent(capReason.trim())}` : '')
+/** capReason: motivo per entrare oltre il tetto di giocate al giorno (17/12/2026) */
+export const checkAdd = (id: number, entryId: number, capReason?: string | null) => request<AddCheck>(`/${id}/check/${entryId}${capQs(capReason)}`)
+export const addEntry = (id: number, entryId: number, capReason?: string | null) =>
+  send<{ added: AddCheck }>('POST', `/${id}/entries`, { entry_id: entryId, cap_reason: capReason ?? null })
 export const stakePreview = (id: number, quota: number | string) => request<StakePreview>(`/${id}/stake-preview?quota=${encodeURIComponent(String(quota))}`)
 export const setProgStake = (id: number, entryId: number, stake: string, reason: string) =>
   send<{ ok: boolean }>('POST', `/${id}/entries/${entryId}/stake`, { stake, reason })
 export const setComboStake = (id: number, rowId: number, stake: string, reason: string) =>
   send<{ ok: boolean }>('POST', `/${id}/combos/${rowId}/stake`, { stake, reason })
-export const checkCombo = (id: number, entryIds: number[], quota: string | null) =>
-  send<ComboCheck>('POST', `/${id}/combos/check`, { entry_ids: entryIds, quota })
-export const addCombo = (id: number, entryIds: number[], quota: string | null) =>
-  send<{ added: ComboCheck & { row_id: number } }>('POST', `/${id}/combos`, { entry_ids: entryIds, quota })
+export const checkCombo = (id: number, entryIds: number[], quota: string | null, capReason?: string | null) =>
+  send<ComboCheck>('POST', `/${id}/combos/check`, { entry_ids: entryIds, quota, cap_reason: capReason ?? null })
+export const addCombo = (id: number, entryIds: number[], quota: string | null, capReason?: string | null) =>
+  send<{ added: ComboCheck & { row_id: number } }>('POST', `/${id}/combos`, { entry_ids: entryIds, quota, cap_reason: capReason ?? null })
 export const removeCombo = (id: number, rowId: number, reason: string) =>
   send<{ removed: boolean }>('POST', `/${id}/combos/${rowId}/remove`, { reason })
 /** Controlla le partite in corso se l'ultimo controllo è vecchio: una sola chiamata per tutti ogni 2 minuti. */
@@ -334,6 +354,8 @@ export const openProgression = (userId: number, initialBank: string, pct: number
   send<{ id: number }>('POST', '', { user_id: userId, initial_bank: initialBank, pct, start_month: startMonth })
 export const approveMonth = (monthId: number) => send<{ id: number; status: string }>('POST', `/months/${monthId}/approve`)
 export const saveProgRules = (rules: Partial<ProgRules>) => send<{ rules: ProgRules }>('PATCH', '/rules', rules)
+/** Tetto di giocate al giorno di un analista (17/12/2026): null o vuoto = nessun tetto. */
+export const setDayLimit = (userId: number, limit: number | null) => send<{ user_id: number; limit: number | null }>('PATCH', '/day-limits', { user_id: userId, limit })
 
 /** "1024" -> "1.024" */
 export function thousands(digits: string): string {

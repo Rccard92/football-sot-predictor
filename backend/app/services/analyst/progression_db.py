@@ -1510,6 +1510,16 @@ def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dic
                 }
             )
     out = _entry_states(entries, progs, active, now)
+    # 17/12/2026: una giocata in una progressione Segni non si mette anche qui (casse separate)
+    from app.models.analyst_segni import AnalystSegniEntry
+
+    in_segni = {
+        int(i) for (i,) in db.execute(select(AnalystSegniEntry.entry_id).where(AnalystSegniEntry.active_key.in_([e.id for e in entries]))).all()
+    }
+    for eid in in_segni:
+        if eid in out and out[eid].get("state") == "can_add":
+            out[eid]["state"] = "blocked"
+            out[eid]["reason"] = "In una progressione Segni"
     for e in entries:
         prog = progs.get(e.user_id)
         out[e.id]["combos"] = in_combos.get(e.id, [])
@@ -1520,6 +1530,7 @@ def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dic
             and not _started(e, now)
             and not is_live(e)
             and not in_combos.get(e.id)
+            and e.id not in in_segni
             and calc.month_of(calc.rome_day(_aware(e.kickoff), e.match_date)) == prog.month
         )
     return out

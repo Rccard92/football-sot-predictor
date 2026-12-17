@@ -422,3 +422,41 @@ def test_api_read_and_board(db):
     assert sdb.api_read(db, S.KIND_XPT, None, NOW)["progressions"] == []
     board = sdb.board(db, 2, NOW)
     assert board["analysts"][0]["X"]["id"] == px.id and board["analysts"][0]["XPT"] is None
+
+
+def test_routes_read_only_gets_and_add(db, monkeypatch):
+    """Le due GET del CF (punto 7) e il flusso dell'analista dalle rotte: l'analista vede solo le sue."""
+    from fastapi.testclient import TestClient
+
+    from app.core.access_control import enforce_api_access
+    from app.core.database import get_db
+    from app.core.user_auth import KIND_USER, Principal
+    from app.main import app
+    from app.routes import analyst_segni as routes
+    from app.routes.analyst_journal import journal_principal
+
+    monkeypatch.setattr(routes, "settle_entries", lambda *a, **k: 0)
+    monkeypatch.setattr(routes, "refresh_before_stake", lambda *a, **k: None)
+    px = opened(db)
+    e = entry(db, kickoff=datetime.now(timezone.utc) + timedelta(hours=5))
+    analyst = db.get(AppUser, 2)
+    app.dependency_overrides[enforce_api_access] = lambda: None
+    app.dependency_overrides[journal_principal] = lambda: Principal(kind=KIND_USER, is_admin=False, user=analyst)
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        client = TestClient(app)
+        base = "/api/analyst-journal"
+        chk = client.get(f"{base}/segni/X/check/{e.id}").json()
+        assert chk["ok"] and chk["stake"] == "4.00"
+        assert client.post(f"{base}/segni/X/entries", json={"entry_id": e.id}).json()["added"]["stake"] == "4.00"
+        assert client.post(f"{base}/segni/X/entries", json={"entry_id": e.id}).status_code == 409  # doppio clic
+        x = client.get(f"{base}/progressioni-segni-x").json()
+        assert x["kind"] == "X" and x["progressions"][0]["id"] == px.id and x["progressions"][0]["rows"][0]["entry_id"] == e.id
+        assert client.get(f"{base}/progressioni-segni-xpt").json()["progressions"] == []
+        board = client.get(f"{base}/segni").json()
+        assert board["is_admin"] is False and "candidates" not in board
+        # i comandi dell'amministratore no
+        assert client.patch(f"{base}/segni/{px.id}/exposure", json={"pct": 20}).status_code == 403
+        assert client.post(f"{base}/segni/{px.id}/pause").status_code == 403
+    finally:
+        app.dependency_overrides.clear()

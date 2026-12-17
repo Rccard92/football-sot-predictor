@@ -40,6 +40,8 @@ import {
 import { RISK_NO_EDGE, RISK_WITH_EDGE, T, comma, type RiskNumbers, type RiskRow } from '../components/progression/progressionTexts'
 import { LiveAnnulledText, LiveBadgeText } from '../components/analyst/LiveSave'
 import { Bar, btnDanger, btnGhost, btnOutline, btnPrimary, Card, cardTitle, OutcomeBadge, Sheet, Stat, StatusBadge } from '../components/progression/ui'
+import { LowQuotaTag, SegniSection } from '../components/progression/SegniPanel'
+import type { Quota145Row } from '../lib/progressionApi'
 
 const n = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? 0 : Number(v))
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Errore')
@@ -120,6 +122,8 @@ export function ProgressioniHome({ onGoGiocate }: { embedded?: boolean; onGoGioc
           <p className="mt-1 text-[14px] text-muted">La progressione la apre l’amministratore con la cassa iniziale. Finché non c’è, le giocate restano solo nel Diario.</p>
         </Card>
       ) : null}
+      {/* 17/12/2026: progressioni Segni X e X PT, casse separate */}
+      <SegniSection />
     </div>
   )
 }
@@ -292,6 +296,8 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
 
       <BankChart d={d} />
 
+      {p.quota_145?.length ? <Quota145Card rows={p.quota_145} /> : null}
+
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-2 pt-4 sm:px-5">
           <h2 className="text-[16px] font-semibold text-ink">Giocate in progressione</h2>
@@ -313,6 +319,29 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
 
       <RulesCard rules={d.rules} />
     </div>
+  )
+}
+
+/** Capitolo 2 del 16/12/2026: le giocate del mese sotto 1,45 e da 1,45 in su (numero, vinte, unità, euro). */
+function Quota145Card({ rows }: { rows: Quota145Row[] }) {
+  return (
+    <Card className="p-4">
+      <p className="text-[14px] font-semibold text-ink">Giocate del mese per quota</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {rows.map((r) => (
+          <div key={r.band} className="rounded-2xl bg-surface-2 p-3">
+            <p className={`text-[13px] font-semibold ${r.band === 'sotto' ? 'text-loss' : 'text-muted'}`}>{r.label}</p>
+            <p className="mt-1 text-[14px] text-ink">
+              {r.entries} giocate · {r.won} vinte su {r.settled} chiuse
+            </p>
+            <p className="text-[14px] tabular-nums text-ink">
+              {Number(r.profit_units) > 0 ? '+' : ''}
+              {String(r.profit_units).replace('.', ',')} unità · {eur(r.profit, true)}
+            </p>
+          </div>
+        ))}
+      </div>
+    </Card>
   )
 }
 
@@ -576,6 +605,11 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
                 </td>
                 <td className="px-3 py-2 tabular-nums">
                   {quotaText(r.quota)}
+                  {r.low_quota ? (
+                    <span className="mt-0.5 block">
+                      <LowQuotaTag />
+                    </span>
+                  ) : null}
                   {r.paying_quota ? <span className="block text-[12px] text-warn">{T.comboPaying(quotaText(r.paying_quota))}</span> : null}
                 </td>
                 <td className="px-3 py-2 tabular-nums">{eur(r.bank_morning)}</td>
@@ -606,6 +640,7 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
                     <p className="text-[13px] text-muted">
                       <ComboTag /> {dayShort(r.day)} · quota {quotaText(r.quota)}
                       {r.paying_quota ? <span className="text-warn"> ({T.comboPaying(quotaText(r.paying_quota))})</span> : null}
+                      {r.low_quota ? <> <LowQuotaTag /></> : null}
                     </p>
                     <div className="mt-1 text-[14px] text-ink">
                       <LegList legs={r.legs} />
@@ -616,6 +651,7 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
                     <p className="text-[14px] font-semibold text-ink">{rowTitle(r)}</p>
                     <p className="text-[13px] text-muted">
                       {dayShort(r.day)} · {comma(r.market_label)} a {quotaText(r.quota)}
+                      {r.low_quota ? <> <LowQuotaTag /></> : null}
                     </p>
                   </>
                 )}

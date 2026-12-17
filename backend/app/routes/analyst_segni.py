@@ -121,6 +121,17 @@ def segni_board(principal: Principal = Depends(journal_principal), db: Session =
     settle_entries(db, user_id=scope)
     out = sdb.board(db, scope)
     out["is_admin"] = principal.is_admin
+    if principal.is_admin:
+        # chi si puo' attivare: gli utenti attivi (l'amministratore sceglie l'analista)
+        from sqlalchemy import select
+
+        from app.models.app_user import AppUser
+
+        users = db.execute(select(AppUser.id, AppUser.first_name, AppUser.last_name).where(AppUser.is_active.is_(True)).order_by(AppUser.first_name)).all()
+        out["candidates"] = [{"user_id": uid, "user_name": f"{fn} {ln}".strip()} for uid, fn, ln in users]
+        from app.services.analyst import day_limits
+
+        out["day_limits"] = {str(k): v for k, v in day_limits.load(db).items()}
     return out
 
 

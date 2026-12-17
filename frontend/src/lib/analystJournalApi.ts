@@ -190,6 +190,10 @@ export type JournalEntry = {
   out_of_perimeter?: boolean
   /** 06/12/2026 (Prompt P): colonna «Progressione» di Giocate */
   progression?: import('./progressionApi').EntryProgression | null
+  /** progressioni Segni X e X PT (17/12/2026): solo per le X e le X PT dell'analista con la progressione attiva */
+  segni?: import('./segniApi').EntrySegni | null
+  /** Capitolo 2 del 16/12/2026: quota presa sotto 1,45 (etichetta rossa, nessun blocco) */
+  low_quota?: boolean
 }
 
 export type FixtureInfo = {

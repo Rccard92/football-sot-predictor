@@ -563,6 +563,8 @@ def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dic
         reason = None
         if started:
             reason = "Iniziata: non si aggiunge più"
+        elif _in_old_progression(db, e.id):
+            reason = "Già nella progressione del mese"
         elif not S.quota_ok(kind, e.quota):
             reason = f"Sotto la quota minima ({S.KINDS[kind]['min_text']})"
         out[e.id] = {**base, "state": "can_add" if reason is None else "blocked", "stake": None, "can_remove": False, "reason": reason}

@@ -15,6 +15,7 @@ import {
   type ComboPick,
   type ProgressionTarget,
 } from '../components/progression/GiocateProgression'
+import { EntrySegniCell, LowQuotaTag, SegniConfirmSheet, SegniRemoveSheet, type SegniTarget } from '../components/progression/SegniPanel'
 import { ProgressioniHome } from './ProgressioniPage'
 import { listProgressions, type ProgSummary } from '../lib/progressionApi'
 import { todayCard, todayCardPadding, todaySectionSubtitle, todaySectionTitle } from '../components/cecchino/cecchinoTodayStyles'
@@ -385,6 +386,8 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
   // 06/12/2026 (Prompt P): la progressione di chi guarda e il riquadro aperto (conferma o tolta)
   const [mine, setMine] = useState<ProgSummary | null>(null)
   const [sheet, setSheet] = useState<{ kind: 'add' | 'remove'; target: ProgressionTarget } | null>(null)
+  // 17/12/2026: progressioni Segni X e X PT
+  const [segniSheet, setSegniSheet] = useState<{ kind: 'add' | 'remove'; target: SegniTarget } | null>(null)
   // 12/12/2026: le due gare scelte per la schedina
   const [picks, setPicks] = useState<ComboPick[]>([])
   const [comboOpen, setComboOpen] = useState(false)
@@ -475,6 +478,11 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                   <span className="text-sm font-semibold text-slate-800">{commaLabel(e.market_label)}</span>
                   <span className="text-sm tabular-nums text-slate-700">
                     {quota2(e.quota)}
+                    {e.low_quota ? (
+                      <span className="mt-0.5 block">
+                        <LowQuotaTag />
+                      </span>
+                    ) : null}
                     {e.bookmaker ? <span className="block text-[11px] text-slate-400">{e.bookmaker}</span> : null}
                     <ClvBadge entry={e} />
                   </span>
@@ -507,7 +515,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                   </span>
                   <EntryNotesLine entry={e} />
                 </button>
-                {(e.progression && (e.progression.state !== 'none' || e.progression.combos?.length || e.progression.can_combo)) || e.live ? (
+                {(e.progression && (e.progression.state !== 'none' || e.progression.combos?.length || e.progression.can_combo)) || e.live || e.segni ? (
                   <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5 lg:pl-[138px]">
                     {e.progression && e.progression.state !== 'none' ? (
                       <EntryProgressionCell
@@ -524,6 +532,12 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                       full={picks.length >= 2}
                       onPick={() => togglePick(e)}
                       onRemove={(c) => setSheet({ kind: 'remove', target: { progressionId: c.progression_id, entryId: e.id, rowId: c.row_id, game: `${e.home_team} – ${e.away_team} + ${c.with}`, sign: `schedina a quota ${quota2(Number(c.quota))}` } })}
+                    />
+                    <EntrySegniCell
+                      value={e.segni}
+                      mine={meta.user_id === e.user_id}
+                      onAdd={() => e.segni && setSegniSheet({ kind: 'add', target: { kind: e.segni.kind, entryId: e.id, game: `${e.home_team} – ${e.away_team}` } })}
+                      onRemove={() => e.segni && setSegniSheet({ kind: 'remove', target: { kind: e.segni.kind, entryId: e.id, game: `${e.home_team} – ${e.away_team}` } })}
                     />
                     {/* 06/12/2026 (correzioni, punto 10): giocata LIVE, con conferma o annullamento dell'amministratore */}
                     <LiveBadge live={e.live} />
@@ -555,6 +569,12 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
       ) : null}
       {sheet?.kind === 'remove' ? (
         <RemoveSheet target={sheet.target} onClose={() => setSheet(null)} onDone={() => { setSheet(null); void fetchEntries(); void fetchMine() }} />
+      ) : null}
+      {segniSheet?.kind === 'add' ? (
+        <SegniConfirmSheet target={segniSheet.target} onClose={() => setSegniSheet(null)} onDone={() => { setSegniSheet(null); void fetchEntries(); void fetchMine() }} />
+      ) : null}
+      {segniSheet?.kind === 'remove' ? (
+        <SegniRemoveSheet target={segniSheet.target} onClose={() => setSegniSheet(null)} onDone={() => { setSegniSheet(null); void fetchEntries(); void fetchMine() }} />
       ) : null}
       {open ? (
         <EntryDrawer

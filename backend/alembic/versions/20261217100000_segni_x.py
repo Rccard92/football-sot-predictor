@@ -12,7 +12,7 @@ Create Date: 2026-12-17 10:00:00.000000
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 revision: str = "20261217100000_segni_x"
 down_revision: Union[str, Sequence[str], None] = "20261212150000_prog_schedine"
@@ -28,7 +28,8 @@ def _stamps() -> list[sa.Column]:
 
 
 def upgrade() -> None:
-    existing = set(sa.inspect(op.get_bind()).get_table_names())
+    # stampa SQL a secco (--sql): nessuna connessione da ispezionare, si scrive tutto
+    existing = set() if context.is_offline_mode() else set(sa.inspect(op.get_bind()).get_table_names())
     if "analyst_segni_progressions" not in existing:
         op.create_table(
             "analyst_segni_progressions",
@@ -98,6 +99,8 @@ def upgrade() -> None:
 def _seed_day_limit() -> None:
     """Risposta 5 di Giovanni (17/12/2026): tetto di 5 giocate al giorno per Cristian. Solo se l'impostazione non
     esiste ancora (l'amministratore la cambia dalla pagina Progressioni)."""
+    if context.is_offline_mode():
+        return  # stampa SQL a secco: il seme richiede di leggere il database
     bind = op.get_bind()
     tables = set(sa.inspect(bind).get_table_names())
     if not {"analyst_settings", "app_users"} <= tables:
