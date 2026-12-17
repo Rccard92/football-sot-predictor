@@ -165,8 +165,8 @@ function SegniRows({ rows }: { rows: SegniRow[] }) {
   const shown = [...rows].sort((a, b) => b.n - a.n)
   return (
     <div className="border-t border-line">
-      {/* telefono: una carta per giocata */}
-      <ul className="divide-y divide-line md:hidden">
+      {/* telefono e riquadri affiancati (xl): una carta per giocata */}
+      <ul className="divide-y divide-line lg:hidden xl:block 2xl:hidden">
         {shown.map((r) => (
           <li key={r.row_id} className="px-4 py-3">
             <div className="flex items-start justify-between gap-2">
@@ -192,8 +192,8 @@ function SegniRows({ rows }: { rows: SegniRow[] }) {
           </li>
         ))}
       </ul>
-      {/* schermo largo: tabella come nell'immagine 2 */}
-      <div className="hidden overflow-x-auto md:block">
+      {/* riquadro largo: tabella come nell'immagine 2 */}
+      <div className="hidden overflow-x-auto lg:block xl:hidden 2xl:block">
         <table className="w-full text-[13px]">
           <thead className="bg-surface-2 text-left text-muted">
             <tr>
@@ -211,7 +211,7 @@ function SegniRows({ rows }: { rows: SegniRow[] }) {
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                   {dayShort(r.day)} {hour(r.kickoff)}
                 </td>
-                <td className="px-3 py-2">
+                <td className="min-w-52 px-3 py-2">
                   <span className="text-ink">
                     {r.home_team} – {r.away_team}
                   </span>
