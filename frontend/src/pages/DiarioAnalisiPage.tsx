@@ -57,6 +57,10 @@ import {
   type Filters,
   type JournalEntry,
   type JournalMeta,
+  type BookCompareRow,
+  type EntryNews,
+  type NewsReportRow,
+  NEWS_ANSWERS,
   type JournalReport,
   type ReportKind,
   type MarketInfo,
@@ -971,11 +975,15 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
         {newStyle ? (
           <div className="space-y-2 rounded-xl border border-slate-200 p-3">
             <p className="text-sm font-semibold text-slate-800">Prima di salvare</p>
-            <p className="text-[13px] text-slate-700">
-              {Object.entries(ANSWER_LABELS)
-                .map(([k, label]) => `${label}: ${ANSWER_TEXT[(entry.answers as Record<string, string> | null | undefined)?.[k] ?? ''] ?? 'n.d.'}`)
-                .join(' · ')}
-            </p>
+            {entry.news ? (
+              <EntryNewsBox news={entry.news} />
+            ) : (
+              <p className="text-[13px] text-slate-700">
+                {Object.entries(ANSWER_LABELS)
+                  .map(([k, label]) => `${label}: ${ANSWER_TEXT[(entry.answers as Record<string, string> | null | undefined)?.[k] ?? ''] ?? 'n.d.'}`)
+                  .join(' · ')}
+              </p>
+            )}
             <label className="block">
               <span className="text-[13px] font-medium text-slate-600">Cosa potrebbe smentire questa giocata?</span>
               <textarea className={`${inputClass} min-h-[56px]`} value={risk} disabled={entry.locked || !mine} onChange={(e) => setRisk(e.target.value)} />
@@ -1825,6 +1833,16 @@ function ReportTab({ filters }: { filters: Filters }) {
         firstLabel="Motivo"
         showMoney={euro}
       />
+      <ReportTable
+        title="Giocate sotto 1,45"
+        subtitle="Per mese e analista: le giocate a quota sotto 1,45 (etichetta rossa «SOTTO 1,45») contro quelle da 1,45 in su. Profitto in euro con la puntata della progressione, se la giocata è in progressione."
+        rows={(report.quota_145 ?? []).map((r) => ({ key: `${r.month}-${r.user_id}-${r.band}`, first: `${monthLabel(r.month)} · ${r.user_name ?? 'analista'}`, second: r.label, row: r }))}
+        firstLabel="Mese · analista"
+        secondLabel="Quota"
+        showMoney={euro}
+      />
+      <BookCompareTable rows={report.book_compare ?? []} />
+      <NewsReportTable rows={report.news ?? []} euro={euro} />
     </div>
   )
 }
@@ -1928,6 +1946,145 @@ function monthLabel(m: string): string {
 }
 
 const SMALL_SAMPLE = 30
+
+// 16/12/2026 (Parte B): la notizia dell'ultima ora salvata con la giocata
+function EntryNewsBox({ news }: { news: EntryNews }) {
+  const s = news.search
+  return (
+    <div className="text-[13px] text-slate-700">
+      <p>
+        Notizia dell'ultima ora: <b className="text-slate-900">{news.label}</b>
+        {news.text ? ` · ${news.text}` : ''}
+      </p>
+      {news.proposal ? (
+        <p className="text-[12px] text-slate-500">
+          Proposta del tool: {NEWS_ANSWERS.find((a) => a.key === news.proposal?.answer)?.label ?? news.proposal.answer}
+          {news.proposal.text ? ` (${news.proposal.text})` : ''}
+          {news.changed ? ' · cambiata dall\'analista' : ' · confermata'}
+        </p>
+      ) : (
+        <p className="text-[12px] text-slate-500">Salvata senza «Cerca notizie».</p>
+      )}
+      {s ? (
+        <p className="text-[12px] text-slate-500">
+          Clic alle {hhmmRome(s.at)}
+          {s.quota != null ? ` · quota ${s.quota.toFixed(2).replace('.', ',')}${s.quota_source === 'mattino' ? ' (del mattino)' : ' (Bet365)'}` : ''} · formazioni uscite:{' '}
+          {s.lineups_out ? 'sì' : 'no'} · {news.version}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function hhmmRome(iso: string | null | undefined): string {
+  return iso ? new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }) : 'n.d.'
+}
+
+// 16/12/2026 (Parte B): conto mensile per risposta, per analista e per tutti insieme
+function NewsReportTable({ rows, euro }: { rows: NewsReportRow[]; euro: boolean }) {
+  if (!rows.length) return null
+  const signed = (v: number | null | undefined, digits = 1) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(digits).replace('.', ',')}%`)
+  return (
+    <section className={`${todayCard} overflow-hidden`}>
+      <div className="px-4 pt-4">
+        <h2 className={todaySectionTitle}>Notizia dell'ultima ora</h2>
+        <p className={todaySectionSubtitle}>
+          Per ogni risposta: giocate, vinte contro attese dalla chiusura senza margine, resa, CLV e quota al clic di «Cerca notizie» contro la chiusura (se è
+          sopra zero, la notizia non era ancora nel prezzo). Non conta quante vincono: conta il prezzo.
+        </p>
+      </div>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[760px] text-sm">
+          <thead className="bg-slate-50 text-[12px] uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-4 py-2 text-left font-medium">Mese · analista</th>
+              <th className="px-3 py-2 text-left font-medium">Risposta</th>
+              <th className="px-3 py-2 text-right font-medium">Giocate</th>
+              <th className="px-3 py-2 text-right font-medium">Quota media</th>
+              <th className="px-3 py-2 text-right font-medium">Vinte / attese</th>
+              {euro ? <th className="px-3 py-2 text-right font-medium">Resa €</th> : null}
+              <th className="px-3 py-2 text-right font-medium">Resa %</th>
+              <th className="px-3 py-2 text-right font-medium">CLV medio</th>
+              <th className="px-4 py-2 text-right font-medium">Quota al clic / chiusura</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r) => (
+              <tr key={`${r.month}-${r.user_id ?? 0}-${r.answer}`} className={r.user_id == null ? 'bg-slate-50/60' : undefined}>
+                <td className="px-4 py-2 text-slate-800">
+                  {monthLabel(r.month)} · {r.user_name ?? 'analista'}
+                </td>
+                <td className="px-3 py-2 text-slate-600">
+                  {r.label}
+                  {r.entries && r.small_sample ? <span className="ml-1.5 text-[11px] text-amber-700">campione piccolo</span> : null}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{r.entries}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{dec2(r.avg_quota)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {r.won}
+                  {r.expected_wins != null ? ` / ${r.expected_wins.toFixed(1).replace('.', ',')}` : ''}
+                </td>
+                {euro ? <td className={`px-3 py-2 text-right tabular-nums ${r.profit > 0 ? 'text-emerald-700' : r.profit < 0 ? 'text-rose-700' : ''}`}>{r.settled ? money(r.profit) : '—'}</td> : null}
+                <td className="px-3 py-2 text-right tabular-nums">{signed(euro ? r.roi_pct : r.roi_units_pct)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{signed(r.clv_avg_pct)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">
+                  {signed(r.click_vs_closing_pct, 2)}
+                  {r.click_n ? <span className="text-[11px] text-slate-400"> ({r.click_n})</span> : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+// 17/12/2026 (risposta 4 di Giovanni): quota presa contro quota Bet365 letta dal tool, per mese, analista e book
+function BookCompareTable({ rows }: { rows: BookCompareRow[] }) {
+  if (!rows.length) return null
+  return (
+    <section className={`${todayCard} overflow-hidden`}>
+      <div className="px-4 pt-4">
+        <h2 className={todaySectionTitle}>Quota presa contro Bet365</h2>
+        <p className={todaySectionSubtitle}>
+          Per ogni book scritto nella giocata: di quanto la quota presa è sopra o sotto la quota Bet365 letta dal tool. Con il book Bet365 la differenza dovrebbe
+          stare vicino a zero.
+        </p>
+      </div>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[560px] text-sm">
+          <thead className="bg-slate-50 text-[12px] uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-4 py-2 text-left font-medium">Mese · analista</th>
+              <th className="px-3 py-2 text-left font-medium">Book</th>
+              <th className="px-3 py-2 text-right font-medium">Giocate</th>
+              <th className="px-3 py-2 text-right font-medium">Con quota del tool</th>
+              <th className="px-3 py-2 text-right font-medium">Differenza media</th>
+              <th className="px-4 py-2 text-right font-medium">Quota presa migliore</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r) => (
+              <tr key={`${r.month}-${r.user_id}-${r.bookmaker}`}>
+                <td className="px-4 py-2 text-slate-800">
+                  {monthLabel(r.month)} · {r.user_name ?? 'analista'}
+                </td>
+                <td className="px-3 py-2 text-slate-600">{r.bookmaker}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{r.entries}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{r.with_tool}</td>
+                <td className={`px-3 py-2 text-right tabular-nums ${r.avg_diff_pct == null ? '' : r.avg_diff_pct >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  {r.avg_diff_pct == null ? '—' : `${r.avg_diff_pct > 0 ? '+' : ''}${r.avg_diff_pct.toFixed(2).replace('.', ',')}%`}
+                </td>
+                <td className="px-4 py-2 text-right tabular-nums">{pct(r.better_pct)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
 
 function ReportTable({
   title,

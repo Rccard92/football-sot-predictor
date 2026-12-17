@@ -105,6 +105,27 @@ va chiarita prima di toccare il codice.
   in euro e in percentuale, CLV, quota al clic contro chiusura, avviso «campione piccolo» sotto le 50 giocate.
 - Nessuna fonte esterna blocca il salvataggio. Le notizie non si riassumono con un'intelligenza artificiale.
 
+### Come è fatto (17/12)
+
+- **Dove si salva:** `analyst_entries.news_json` (colonna nuova): risposta, testo, proposta, «cambiata sì/no», riassunto
+  del clic, versione «notizia v1». Ogni clic su «Cerca notizie» è una riga di `analyst_news_searches`: ora e quota del
+  clic le scrive il server, non la pagina. La ricerca vale solo per lo stesso analista e la stessa partita; se il segno
+  è un altro, la quota al clic non vale per quella giocata.
+- **Le tre domande di prima** escono dal modulo, ma `answers_json` resta (vuoto per le giocate nuove) e le sue tre colonne
+  restano nell'export, accanto alle colonne nuove della notizia.
+- **Chiamate:** al massimo 3 per clic (formazioni della gara più lo storico che manca in una sola chiamata, assenze,
+  quote), con una cache di 5 minuti per partita, quindi due analisti sulla stessa gara spendono una volta sola. Il
+  tetto è di 300 chiamate al giorno (job `analyst_news`); oltre il tetto i riquadri scrivono il motivo e la quota è
+  quella del mattino.
+- **Copertura del fornitore:** se il campionato non ha formazioni o assenze presso API-Football, il riquadro scrive
+  «campionato non coperto» e non si spende la chiamata. Nelle giocate degli ultimi 30 giorni (fino al 17/12), 93 su 143
+  sono in campionati senza assenze presso il fornitore: lì il riquadro A sarà quasi sempre «campionato non coperto».
+- **Storico corto:** con meno di 6 gare di campionato nessuno può essere titolare abituale. Il tool lo scrive («storico
+  corto») e non dà allarmi.
+- **Quota al clic:** Bet365 letta in quel momento. Se non arriva, si usa la quota del mattino, scritta come tale.
+- **Da decidere:** il feed di Google News riporta la dicitura «uso personale, non commerciale». Prima di usarlo con
+  più analisti va deciso se va bene. Il riquadro C si può spegnere senza toccare gli altri due.
+
 ## Registro delle decisioni
 
 | Data | Decisione | Fonte |

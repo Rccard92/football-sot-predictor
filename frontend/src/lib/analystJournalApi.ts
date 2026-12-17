@@ -185,6 +185,8 @@ export type JournalEntry = {
   answers?: Answers | null
   risk_note?: string | null
   tech?: TechSheet | null
+  /** «Notizia dell'ultima ora?» (16/12/2026); null per le giocate salvate prima */
+  news?: EntryNews | null
   /** 03/12/2026: copertura (prompt 19) e campionato fuori perimetro (prompt 13), calcolati in lettura */
   coverage?: boolean
   out_of_perimeter?: boolean
@@ -295,6 +297,23 @@ export type JournalReport = {
   rule_value?: RuleValue
   /** resa reale per fascia della probabilita' del tool (prompt 18) */
   prob_bands?: { band: string; settled: number; won: number; win_pct: number | null; units: number }[]
+  /** 17/12/2026 (Capitolo 2): per mese e analista, giocate sotto 1,45 e da 1,45 in su */
+  quota_145?: (ReportRow & { month: string; user_id: number; user_name: string | null; band: 'sotto' | 'sopra'; label: string })[]
+  /** 17/12/2026 (risposta 4): quota presa contro quota Bet365 letta dal tool, per book */
+  book_compare?: BookCompareRow[]
+  /** 16/12/2026 (Parte B): conto mensile per risposta alla domanda «Notizia dell'ultima ora?» */
+  news?: NewsReportRow[]
+}
+
+export type BookCompareRow = {
+  month: string
+  user_id: number
+  user_name: string | null
+  bookmaker: string
+  entries: number
+  with_tool: number
+  avg_diff_pct: number | null
+  better_pct: number | null
 }
 
 export type RuleGroup = {
@@ -350,7 +369,88 @@ export type EntryInput = {
   exception_reason?: string
   /** giocata LIVE (punto 10): minuto e risultato li mette il server */
   live?: boolean
+  /** «Notizia dell'ultima ora?» (16/12/2026, Parte B): obbligatoria per tutte le giocate */
+  news?: NewsInput
 }
+
+// --- Notizia dell'ultima ora (Parte B del prompt unico del 16/12/2026) ---
+export type NewsAnswer = 'no' | 'assenza_nota' | 'formazione_sorpresa' | 'altra'
+export const NEWS_ANSWERS: { key: NewsAnswer; label: string }[] = [
+  { key: 'no', label: 'No' },
+  { key: 'assenza_nota', label: 'Assenza già nota' },
+  { key: 'formazione_sorpresa', label: 'Formazione a sorpresa' },
+  { key: 'altra', label: 'Altra notizia' },
+]
+export type NewsInput = { answer: NewsAnswer | ''; text: string; search_id?: number | null }
+export type PanelStatus = 'dati_presenti' | 'nessun_dato' | 'non_coperto' | 'errore_fonte'
+export type MissingPlayer = { id: number; name: string; pos: string; role: string; keeper: boolean }
+export type NewsSearch = {
+  search_id: number
+  version: string
+  at: string
+  market_key: string | null
+  quota: number | null
+  quota_source: 'bet365' | 'mattino' | null
+  bookmaker: string | null
+  lineups_out: boolean
+  proposal: { answer: NewsAnswer; text: string }
+  proposal_label: string
+  A: {
+    status: PanelStatus
+    status_label: string
+    note: string | null
+    read_at: string
+    teams: Record<string, { name: string; role: string | null; kind: string | null; reason: string | null; habitual: boolean }[]>
+  }
+  B: {
+    status: PanelStatus
+    status_label: string
+    note: string | null
+    lineups_out: boolean
+    teams: Record<
+      string,
+      {
+        name: string
+        games: number
+        short_history: boolean
+        keeper: string | null
+        keepers_alternate: boolean
+        missing?: MissingPlayer[]
+        missing_count?: number
+        keeper_missing?: boolean
+      }
+    >
+  }
+  C: {
+    status: PanelStatus
+    status_label: string
+    duplicates: number
+    teams: Record<string, { team?: string; items: { title: string; source: string; at: string; link: string }[]; duplicates: number; error?: boolean }>
+  }
+}
+/** la notizia salvata con la giocata (news_json) */
+export type EntryNews = {
+  version: string
+  answer: NewsAnswer
+  label: string
+  text: string
+  proposal: { answer: NewsAnswer; text: string } | null
+  changed: boolean
+  search: (Omit<NewsSearch, 'A' | 'B' | 'C' | 'search_id' | 'proposal_label'> & { panels?: Record<'A' | 'B' | 'C', PanelStatus> }) | null
+  answered_at: string
+}
+export type NewsReportRow = ReportRow & {
+  month: string
+  user_id: number | null
+  user_name: string | null
+  answer: NewsAnswer
+  label: string
+  click_n: number
+  click_vs_closing_pct: number | null
+  small_sample: boolean
+}
+export const searchNews = (todayFixtureId: number, marketKey: string | null) =>
+  send<NewsSearch>('POST', '/news/search', { today_fixture_id: todayFixtureId, market_key: marketKey || null })
 
 export type Filters = { date_from?: string; date_to?: string; user_id?: number | null }
 

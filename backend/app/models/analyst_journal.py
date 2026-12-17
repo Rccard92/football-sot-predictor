@@ -115,6 +115,9 @@ class AnalystEntry(Base, TimestampMixin):
     # annullamento di un amministratore (services/analyst/live_entries.py). None per le giocate pre-gara.
     is_live: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     live_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # notizia dell'ultima ora (16/12/2026, Parte B): domanda unica, proposta del tool, ricerca «Cerca notizie» e
+    # versione della regola (services/analyst/news.py). None per le giocate salvate prima: answers_json resta.
+    news_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class AnalystMatchNote(Base, TimestampMixin):

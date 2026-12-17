@@ -86,6 +86,11 @@ from app.services.analyst.table import _quotes as _table_quotes
 from app.services.analyst.table import day_rows, filter_rows, league_tables, row_for
 from app.services.analyst.signs import STATE_BLOCKED, STATE_LABELS, evaluate_row, sign_of
 from app.services.analyst.late_entries import LATE_NOTE
+from app.services.analyst.news import ANSWER_LABELS as NEWS_LABELS
+from app.services.analyst.news import ANSWERS as NEWS_ANSWERS
+from app.services.analyst.news import VERSION as NEWS_VERSION
+from app.services.analyst.news_db import news_for_save
+from app.services.analyst.news_db import search as news_search_run
 from app.services.analyst.live_entries import CHECK_OK as LIVE_CHECK_OK
 from app.services.analyst.live_entries import CHECK_TO_VERIFY as LIVE_CHECK_TO_VERIFY
 from app.services.analyst.live_entries import LIVE_RULES_CHECKED, LIVE_WINDOW, LiveDataError, build_live_json, live_sign_state
@@ -238,6 +243,25 @@ def _entries_query(principal: Principal, *, user_id, date_from, date_to, cycle_i
 # --- informazioni fisse ---------------------------------------------------------------------------
 
 
+@router.post("/news/search")
+def news_search(body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """«Cerca notizie» (Parte B del 16/12/2026): tre riquadri, quota Bet365 al clic e risposta proposta.
+
+    In POST: legge API-Football (a pagamento) e Google News, quindi la chiave di audit in sola lettura non ci arriva."""
+    user = _writer(principal, db)
+    body = body or {}
+    try:
+        fx = db.get(CecchinoTodayFixture, int(body.get("today_fixture_id")))
+    except (TypeError, ValueError):
+        fx = None
+    if fx is None:
+        raise HTTPException(status_code=404, detail="Partita non trovata")
+    market_key = str(body.get("market_key") or "") or None
+    if market_key is not None and market_key not in MARKET_BY_KEY:
+        raise HTTPException(status_code=400, detail="Pronostico non valido")
+    return news_search_run(db, user.id, fx, market_key, _now())
+
+
 @router.get("/meta")
 def meta(principal: Principal = Depends(journal_principal)) -> dict[str, Any]:
     return {
@@ -256,6 +280,9 @@ def meta(principal: Principal = Depends(journal_principal)) -> dict[str, Any]:
         # capitolato del 24/11/2026
         "answers": ANSWER_KEYS,
         "answer_values": ANSWER_VALUES,
+        # 16/12/2026 (Parte B): la domanda unica al posto delle tre
+        "news_answers": NEWS_ANSWERS,
+        "news_version": NEWS_VERSION,
         "risk_note_min": RISK_NOTE_MIN,
         "exception_min": EXCEPTION_MIN,
         "photos": {"max": MAX_PHOTOS, "max_mb": MAX_BYTES // (1024 * 1024), "caption_min": MIN_CAPTION},
@@ -1099,14 +1126,18 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         cycle = _own_cycle(db, principal, int(cycle_id))
         if cycle.status != CYCLE_OPEN:
             raise HTTPException(status_code=400, detail="La progressione è chiusa")
-    # capitolato del 24/11/2026: tre domande e "cosa potrebbe smentire" (modifica 8), eccezione (modifica 4),
-    # scheda tecnica salvata e non modificabile (modifica 12)
+    # capitolato del 24/11/2026: "cosa potrebbe smentire" (modifica 8), eccezione (modifica 4), scheda tecnica salvata
+    # e non modificabile (modifica 12). Dal 16/12/2026 (Parte B) le tre domande (assenze, allenatore, motivazione)
+    # escono dal modulo: al loro posto «Notizia dell'ultima ora?», obbligatoria per tutte le giocate, anche live.
+    # answers_json resta un dizionario (vuoto): None vorrebbe dire «vecchia checklist» (rules.uses_checklist).
     answers = clean_answers(body.get("answers"))
     risk_note = " ".join(str(body.get("risk_note") or "").split())
+    try:
+        news_json = news_for_save(db, body.get("news"), user.id, fixture_id, market_key, now)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     if not live:
-        # in live le tre domande e «cosa potrebbe smentire» si possono lasciare vuote: conta la velocita'
-        if len(answers) < len(ANSWER_KEYS):
-            raise HTTPException(status_code=400, detail="Rispondi alle tre domande di «Prima di salvare» (sì, no o non verificato)")
+        # in live «cosa potrebbe smentire» si puo' lasciare vuoto: conta la velocita'
         if len(risk_note) < RISK_NOTE_MIN:
             raise HTTPException(status_code=400, detail=f"Scrivi cosa potrebbe smentire questa giocata (almeno {RISK_NOTE_MIN} caratteri)")
     rules = load_rules(db)
@@ -1179,6 +1210,7 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         answers_json=answers,
         risk_note=risk_note or None,
         tech_json=tech,
+        news_json=news_json,
         **live_fields,
     )
     db.add(entry)
@@ -1771,11 +1803,13 @@ def reports(
         db, [e for e in rows if not e.is_live], codes, scope=_scope(principal, user_id), date_from=date_from, date_to=date_to, rule=rule, alert=alert
     )
     # 16-17/12/2026 (Capitolo 2 e risposta 4): sotto 1,45 / da 1,45 in su per analista, e quota presa contro Bet365
-    from app.services.analyst.report_16dic import book_compare, quota_145
+    from app.services.analyst.report_16dic import book_compare, news_rows, quota_145
 
     who = _names(db, {e.user_id for e in rows})
     out["quota_145"] = quota_145(rows, _progression_money(db, rows), who)
     out["book_compare"] = book_compare(rows, who)
+    # 16/12/2026 (Parte B): conto mensile per risposta alla domanda «Notizia dell'ultima ora?»
+    out["news"] = news_rows(rows, _progression_money(db, rows), who)
     out["live"] = {
         "kind": kind if kind in ("pre", "live") else "tutte",
         "entries": len(all_live),
@@ -1952,6 +1986,45 @@ def _capitolato_cells(e: AnalystEntry) -> list[Any]:
     ]
 
 
+NEWS_HEADERS = [
+    "NOTIZIA DELL'ULTIMA ORA", "TESTO NOTIZIA", "PROPOSTA DEL TOOL", "PROPOSTA CAMBIATA", "ORA CERCA NOTIZIE",
+    "QUOTA AL CLIC", "FORMAZIONI USCITE AL CLIC", "ABITUALI MANCANTI", "STATO RIQUADRI A/B/C", "VERSIONE NOTIZIA",
+]
+
+
+def _news_cells(e: AnalystEntry) -> list[Any]:
+    """Colonne della notizia dell'ultima ora (Parte B del 16/12/2026); vuote per le giocate salvate prima."""
+    n = getattr(e, "news_json", None) or {}
+    if not n:
+        return [None] * len(NEWS_HEADERS)
+    s = n.get("search") or {}
+    prop = n.get("proposal") or {}
+    at_text = None
+    if s.get("at"):
+        try:
+            from zoneinfo import ZoneInfo
+
+            at_text = datetime.fromisoformat(s["at"]).astimezone(ZoneInfo("Europe/Rome")).strftime("%d/%m %H:%M")
+        except ValueError:
+            at_text = None
+    missing = " · ".join(
+        f"{side}: {m.get('missing_count', 0)}" + (" (portiere)" if m.get("keeper_missing") else "") for side, m in (s.get("missing") or {}).items()
+    )
+    panels = s.get("panels") or {}
+    return [
+        n.get("label"),
+        n.get("text") or None,
+        (NEWS_LABELS.get(prop.get("answer"), prop.get("answer")) + (f" · {prop['text']}" if prop.get("text") else "")) if prop else None,
+        ("SÌ" if n.get("changed") else "NO") if prop else None,
+        at_text,
+        s.get("quota"),
+        ("SÌ" if s.get("lineups_out") else "NO") if s else None,
+        missing or None,
+        " / ".join(str(panels.get(k) or "-") for k in ("A", "B", "C")) if panels else None,
+        n.get("version"),
+    ]
+
+
 def _live_cells(e: AnalystEntry) -> list[Any]:
     """Colonne LIVE, MINUTO, RISULTATO, CONTROLLO LIVE dell'Excel delle Giocate (06/12/2026, punto 10)."""
     p = live_entry_payload(e)
@@ -1997,6 +2070,8 @@ def export_xlsx(
         "REGOLE VIOLATE", "AVVISI", *[a["label"].upper() for a in ANSWER_KEYS], "COSA POTREBBE SMENTIRLA",
         # 06/12/2026 (punto 10)
         "LIVE", "MINUTO LIVE", "RISULTATO LIVE", "CONTROLLO LIVE",
+        # 16/12/2026 (Parte B); le tre domande di prima restano nelle loro colonne
+        *NEWS_HEADERS,
     ] + [c["label"] for c in CHECKLIST]
     ws.append(headers)
     for cell in ws[1]:
@@ -2039,6 +2114,7 @@ def export_xlsx(
                 e.notes,
                 *_capitolato_cells(e),
                 *_live_cells(e),
+                *_news_cells(e),
             ]
             + [
                 " · ".join(x for x in ((checklist.get(c["key"]) or {}).get("value"), (checklist.get(c["key"]) or {}).get("note")) if x) or None

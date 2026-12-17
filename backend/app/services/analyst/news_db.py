@@ -1,0 +1,368 @@
+"""«Cerca notizie» del Diario (Parte B del prompt unico del 16/12/2026): tre riquadri e la quota Bet365 al clic.
+
+Per ogni clic, al massimo 3 chiamate ad API-Football (cache di 5 minuti per partita, tetto giornaliero a parte):
+- una sola chiamata fixtures?ids= porta la formazione della gara e, se mancano nel database, le formazioni delle
+  ultime 10 gare di campionato delle due squadre (servono per i titolari abituali);
+- injuries?fixture= per il riquadro A, solo se il campionato ha le assenze nella copertura del fornitore;
+- odds?fixture= per la quota Bet365 del segno in quel momento (se non arriva: la quota del mattino, scritta come tale).
+Il riquadro C legge Google News RSS (gratis, non ufficiale): se non risponde scrive «errore della fonte».
+Nessuna fonte esterna blocca il salvataggio della giocata.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.core.constants import FINISHED_STATUSES
+from app.models.analyst_extra import AnalystLineup
+from app.models.analyst_news import AnalystNewsSearch
+from app.models.cecchino_today_fixture import CecchinoTodayFixture
+from app.models.fixture import Fixture
+from app.services.analyst import news as N
+from app.services.analyst.lineups import BATCH, api_team_ids, parse_fixture_item, store_items
+
+logger = logging.getLogger(__name__)
+
+JOB_ID = "analyst_news"
+DAILY_CALL_CAP = 300
+CALL_TIMEOUT_S = 8.0
+RSS_TIMEOUT_S = 5.0
+API_TTL_S = 300.0
+RSS_TTL_S = 600.0
+BET365 = (8, "Bet365", "bet365")
+
+_cache: dict[tuple[str, Any], tuple[float, Any]] = {}
+
+
+def _cached(kind: str, key: Any, ttl: float, fetch: Callable[[], Any]) -> Any:
+    now = time.monotonic()
+    hit = _cache.get((kind, key))
+    if hit is not None and now - hit[0] < ttl:
+        return hit[1]
+    value = fetch()
+    _cache[(kind, key)] = (now, value)
+    return value
+
+
+def clear_cache() -> None:
+    _cache.clear()
+
+
+def calls_today(db: Session, now: datetime) -> int:
+    from app.models.api_usage_event import ApiUsageEvent
+    from app.services.analyst.live_entries import ROME
+
+    start = now.astimezone(ROME).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    return int(
+        db.execute(select(func.count()).select_from(ApiUsageEvent).where(ApiUsageEvent.job_id == JOB_ID, ApiUsageEvent.created_at >= start)).scalar()
+        or 0
+    )
+
+
+def default_client() -> Any:
+    from app.services.api_football_client import ApiFootballClient
+    from app.services.api_usage_context import ApiUsageContext
+
+    return ApiFootballClient(timeout_s=CALL_TIMEOUT_S, usage_context=ApiUsageContext(job_id=JOB_ID), single_attempt=True)
+
+
+def coverage(db: Session, fx: CecchinoTodayFixture) -> dict[str, bool | None]:
+    """Formazioni e assenze nella copertura del fornitore per campionato e stagione; None = non si sa (si prova)."""
+    try:
+        from app.models.api_football_data import ApiFootballLeagueCoverage
+
+        row = db.execute(
+            select(ApiFootballLeagueCoverage.lineups, ApiFootballLeagueCoverage.injuries).where(
+                ApiFootballLeagueCoverage.provider_league_id == int(fx.provider_league_id or 0),
+                ApiFootballLeagueCoverage.season == int(fx.provider_season or 0),
+            )
+        ).first()
+    except Exception:  # noqa: BLE001 - tabella assente (database di prova): si prova comunque
+        return {"lineups": None, "injuries": None}
+    if row is None:
+        return {"lineups": None, "injuries": None}
+    return {"lineups": bool(row.lineups), "injuries": bool(row.injuries)}
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def past_league_games(db: Session, match: Fixture, team_id: int) -> list[int]:
+    """Le ultime 10 gare di campionato giocate dalla squadra prima di questa (stesso campionato, niente coppe)."""
+    rows = db.execute(
+        select(Fixture.api_fixture_id)
+        .where(
+            Fixture.league_id == match.league_id,
+            Fixture.status.in_(FINISHED_STATUSES),
+            Fixture.kickoff_at < match.kickoff_at,
+            or_(Fixture.home_team_id == team_id, Fixture.away_team_id == team_id),
+        )
+        .order_by(Fixture.kickoff_at.desc())
+        .limit(N.HABITUAL_OF)
+    ).all()
+    return [int(r[0]) for r in rows]
+
+
+def match_sides(db: Session, fx: CecchinoTodayFixture) -> dict[str, dict[str, Any]]:
+    """Casa e Ospiti: nome, id della squadra presso il fornitore, ultime 10 gare di campionato (dalla piu' recente)."""
+    match = db.get(Fixture, int(fx.local_fixture_id)) if fx.local_fixture_id else None
+    sides: dict[str, dict[str, Any]] = {}
+    if match is None:
+        return sides
+    api_ids = api_team_ids(db, {int(match.home_team_id), int(match.away_team_id)})
+    for side, local_id, name in (("Casa", int(match.home_team_id), fx.home_team_name), ("Ospiti", int(match.away_team_id), fx.away_team_name)):
+        sides[side] = {"name": name, "api_team": api_ids.get(local_id), "past": past_league_games(db, match, local_id)}
+    return sides
+
+
+def _stored_xis(db: Session, fixture_ids: list[int], api_team: int) -> tuple[dict[int, list[dict[str, Any]]], set[int]]:
+    """Titolari salvati per gara (della squadra) e gare gia' chieste al fornitore (anche se non restituite)."""
+    if not fixture_ids:
+        return {}, set()
+    xis: dict[int, list[dict[str, Any]]] = {}
+    asked: set[int] = set()
+    for lu in db.execute(select(AnalystLineup).where(AnalystLineup.provider_fixture_id.in_(fixture_ids))).scalars():
+        fid = int(lu.provider_fixture_id)
+        asked.add(fid)
+        if int(lu.provider_team_id) == api_team and lu.starters_json:
+            xis[fid] = list(lu.starters_json)
+    return xis, asked
+
+
+def _player_pos(xis: list[list[dict[str, Any]]]) -> dict[int, str]:
+    pos: dict[int, str] = {}
+    for xi in xis:
+        for p in xi:
+            if p.get("id") and p.get("pos") and p["id"] not in pos:
+                pos[int(p["id"])] = str(p["pos"])
+    return pos
+
+
+def search(
+    db: Session,
+    user_id: int,
+    fx: CecchinoTodayFixture,
+    market_key: str | None,
+    now: datetime,
+    *,
+    client: Any = None,
+    fetch_rss: Callable[[str], str] | None = None,
+) -> dict[str, Any]:
+    pfid = int(fx.provider_fixture_id)
+    cov = coverage(db, fx)
+    budget_left = DAILY_CALL_CAP - calls_today(db, now)
+    over_cap = budget_left <= 0
+    api = client
+    if api is None and not over_cap:
+        api = default_client()
+
+    sides = match_sides(db, fx)
+
+    # --- formazioni: la gara e lo storico che manca, in una chiamata --------------------------------------------
+    lineups_note = None
+    want_lineup = cov["lineups"] is not False
+    missing_hist: list[int] = []
+    for s in sides.values():
+        xis, asked = _stored_xis(db, s["past"], int(s["api_team"] or 0))
+        s["xis"] = xis
+        missing_hist.extend(fid for fid in s["past"] if fid not in asked)
+    # campionato senza formazioni presso il fornitore: lo storico non arriverebbe, non si spende la chiamata
+    missing_hist = [] if cov["lineups"] is False else sorted(set(missing_hist))[: BATCH - 1]
+    starters: dict[int, list[dict[str, Any]]] = {}
+    lineup_error = False
+    ids = ([pfid] if want_lineup else []) + missing_hist
+    if ids and not over_cap and api is not None:
+        try:
+            items = _cached("fixtures", tuple(ids), API_TTL_S, lambda: list((api.get("fixtures", {"ids": "-".join(str(i) for i in ids)}) or {}).get("response") or []))
+            hist_items = [it for it in items if int((it.get("fixture") or {}).get("id") or 0) != pfid]
+            if missing_hist:
+                store_items(db, hist_items, missing_hist)
+            for it in items:
+                if int((it.get("fixture") or {}).get("id") or 0) == pfid:
+                    for row in parse_fixture_item(it):
+                        if row["status"] == "ok":
+                            starters[row["provider_team_id"]] = row["starters_json"] or []
+        except Exception:  # noqa: BLE001
+            logger.warning("cerca notizie: formazioni non lette per %s", pfid, exc_info=True)
+            lineup_error = True
+        if missing_hist:
+            for s in sides.values():
+                s["xis"], _ = _stored_xis(db, s["past"], int(s["api_team"] or 0))
+    elif ids and over_cap:
+        lineup_error = True
+        lineups_note = "tetto giornaliero di chiamate raggiunto"
+
+    for s in sides.values():
+        ordered = [s["xis"][fid] for fid in s["past"] if fid in s["xis"]]
+        s["habitual"] = N.habitual(ordered)
+        s["pos"] = _player_pos(ordered)
+
+    lineups_out = bool(sides) and all(starters.get(int(s["api_team"] or 0)) for s in sides.values())
+    compared = {side: N.compare(starters.get(int(s["api_team"] or 0)), s["habitual"]) for side, s in sides.items()} if lineups_out else {}
+    if cov["lineups"] is False:
+        b_status = N.ST_NOT_COVERED
+    elif lineup_error:
+        b_status = N.ST_ERROR
+    elif not lineups_out:
+        b_status = N.ST_EMPTY
+        lineups_note = "formazioni non ancora uscite: riprova più tardi"
+    else:
+        b_status = N.ST_OK
+    panel_b = {
+        "status": b_status,
+        "status_label": N.ST_LABELS[b_status],
+        "note": lineups_note,
+        "lineups_out": lineups_out,
+        "teams": {
+            side: {
+                "name": s["name"],
+                "games": s["habitual"]["games"],
+                "short_history": s["habitual"]["short_history"],
+                "keeper": (s["habitual"]["keeper"] or {}).get("name"),
+                "keepers_alternate": s["habitual"]["keepers_alternate"],
+                **({k: compared[side][k] for k in ("missing", "missing_count", "by_role", "keeper_missing")} if side in compared else {}),
+            }
+            for side, s in sides.items()
+        },
+    }
+
+    # --- riquadro A: assenze ------------------------------------------------------------------------------------
+    absences: dict[str, dict[str, Any]] = {}
+    a_teams: dict[str, list[dict[str, Any]]] = {side: [] for side in sides}
+    a_note = None
+    if cov["injuries"] is False:
+        a_status = N.ST_NOT_COVERED
+    elif over_cap or api is None:
+        a_status, a_note = N.ST_ERROR, "tetto giornaliero di chiamate raggiunto"
+    else:
+        try:
+            items = _cached("injuries", pfid, API_TTL_S, lambda: api.get_injuries_by_fixture(pfid))
+            by_team: dict[int, list[dict[str, Any]]] = {}
+            for it in items or []:
+                tid = int((it.get("team") or {}).get("id") or 0)
+                pl = it.get("player") or {}
+                if tid and pl.get("id"):
+                    by_team.setdefault(tid, []).append({"player_id": int(pl["id"]), "player_name": pl.get("name"), "kind": pl.get("type"), "reason": pl.get("reason")})
+            for side, s in sides.items():
+                hab = s["habitual"]
+                hab_ids = {p["id"] for p in hab["players"]} | ({hab["keeper"]["id"]} if hab["keeper"] else set())
+                rows = by_team.get(int(s["api_team"] or 0), [])
+                a_teams[side] = [
+                    {
+                        "name": r["player_name"] or "",
+                        "role": N.ROLES.get(s["pos"].get(r["player_id"], ""), None),
+                        "kind": r["kind"],
+                        "reason": r["reason"],
+                        "habitual": r["player_id"] in hab_ids,
+                    }
+                    for r in rows
+                ]
+                absences[side] = N.injured_habituals(rows, hab)
+            a_status = N.ST_OK if any(a_teams.values()) else N.ST_EMPTY
+        except Exception:  # noqa: BLE001
+            logger.warning("cerca notizie: assenze non lette per %s", pfid, exc_info=True)
+            a_status = N.ST_ERROR
+    panel_a = {"status": a_status, "status_label": N.ST_LABELS[a_status], "note": a_note, "read_at": now.isoformat(), "teams": a_teams}
+
+    # --- riquadro C: notizie dal web --------------------------------------------------------------------------------
+    rss = fetch_rss or _fetch_rss
+    per_team: dict[str, dict[str, Any] | None] = {}
+    for side, name in (("Casa", fx.home_team_name), ("Ospiti", fx.away_team_name)):
+        url = N.feed_url(name or "", fx.country_name)
+        try:
+            text = _cached("rss", url, RSS_TTL_S, lambda u=url: rss(u))
+            per_team[side] = {**N.parse_feed(text, now), "team": name}
+        except Exception:  # noqa: BLE001
+            logger.info("cerca notizie: Google News non ha risposto per %s", name)
+            per_team[side] = None
+    panel_c = N.news_panel(per_team)
+
+    # --- quota Bet365 del segno in questo momento -------------------------------------------------------------------
+    quota, quota_source = None, None
+    if market_key and not over_cap and api is not None:
+        try:
+            from app.services.analyst.closing import book_quotes
+
+            odds = _cached("odds", pfid, API_TTL_S, lambda: api.get_fixture_odds_by_fixture(pfid))
+            q = book_quotes(odds, *BET365).get(market_key)
+            if q:
+                quota, quota_source = round(float(q), 2), "bet365"
+        except Exception:  # noqa: BLE001
+            logger.warning("cerca notizie: quota non letta per %s", pfid, exc_info=True)
+    if quota is None and market_key:
+        from app.services.analyst.journal import kpi_row
+
+        q = (kpi_row(fx, market_key) or {}).get("quota_book")
+        if q:
+            quota, quota_source = round(float(q), 2), "mattino"
+
+    proposal = N.propose(lineups_out, compared, absences)
+    summary = {
+        "version": N.VERSION,
+        "at": now.isoformat(),
+        "market_key": market_key,
+        "quota": quota,
+        "quota_source": quota_source,
+        "bookmaker": "Bet365" if quota is not None else None,
+        "lineups_out": lineups_out,
+        "panels": {"A": a_status, "B": b_status, "C": panel_c["status"]},
+        "missing": {side: {k: c[k] for k in ("missing_count", "by_role", "keeper_missing")} for side, c in compared.items()},
+        "absences": {side: {"missing_count": c["missing_count"], "keeper_missing": c["keeper_missing"]} for side, c in absences.items()},
+        "keepers_alternate": {side: s["habitual"]["keepers_alternate"] for side, s in sides.items()},
+        "proposal": proposal,
+    }
+    row = AnalystNewsSearch(user_id=user_id, today_fixture_id=int(fx.id), market_key=market_key, at=now, summary_json=summary)
+    db.add(row)
+    db.commit()
+    return {"search_id": row.id, **summary, "A": panel_a, "B": panel_b, "C": panel_c, "proposal_label": N.ANSWER_LABELS[proposal["answer"]]}
+
+
+def _fetch_rss(url: str) -> str:
+    import httpx
+
+    r = httpx.get(url, timeout=RSS_TIMEOUT_S, headers={"User-Agent": "Mozilla/5.0 (compatible; reader)"}, follow_redirects=True)
+    r.raise_for_status()
+    return r.text
+
+
+def news_for_save(db: Session, raw: Any, user_id: int, today_fixture_id: int, market_key: str, now: datetime) -> dict[str, Any]:
+    """news_json della giocata. raw = {answer, text, search_id}; la ricerca vale solo se e' dello stesso analista e
+    della stessa partita. Errore (ValueError) se manca la risposta."""
+    err = N.answer_error(raw)
+    if err:
+        raise ValueError(err)
+    clean = N.clean_answer(raw) or {}
+    search_row = None
+    sid = raw.get("search_id") if isinstance(raw, dict) else None
+    if sid:
+        try:
+            search_row = db.get(AnalystNewsSearch, int(sid))
+        except (TypeError, ValueError):
+            search_row = None
+        if search_row is not None and (int(search_row.user_id) != int(user_id) or int(search_row.today_fixture_id) != int(today_fixture_id)):
+            search_row = None
+    summary = dict(search_row.summary_json) if search_row is not None else None
+    if summary is not None and summary.get("market_key") != market_key:
+        # quota al clic letta per un altro segno: non vale per questa giocata
+        summary = {**summary, "quota": None, "quota_source": None, "quota_note": "ricerca fatta su un altro segno"}
+    proposal = (summary or {}).get("proposal")
+    return {
+        "version": N.VERSION,
+        "answer": clean["answer"],
+        "label": N.ANSWER_LABELS[clean["answer"]],
+        "text": clean["text"],
+        "proposal": proposal,
+        "changed": bool(proposal) and proposal.get("answer") != clean["answer"],
+        "search_id": search_row.id if search_row is not None else None,
+        "search": summary,
+        "answered_at": now.isoformat(),
+    }

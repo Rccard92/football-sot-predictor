@@ -73,3 +73,53 @@ def book_compare(entries: list[AnalystEntry], names: dict[int, str]) -> list[dic
     out.sort(key=lambda r: (r["user_name"] or "", -r["entries"]))
     out.sort(key=lambda r: r["month"], reverse=True)
     return out
+
+
+# --- Parte B: notizia dell'ultima ora ------------------------------------------------------------------------------
+
+NEWS_SMALL_SAMPLE = 50
+ALL_USERS = 0  # «tutti insieme»
+
+
+def news_rows(entries: list[AnalystEntry], money: dict[int, tuple[float, float]], names: dict[int, str]) -> list[dict[str, Any]]:
+    """Per mese, per analista e per tutti insieme, una riga per risposta (No, Assenza già nota, Formazione a
+    sorpresa, Altra notizia): giocate, quota media, vinte e vinte attese dalla chiusura senza margine, resa in euro e
+    in percentuale, CLV medio, quota al clic contro chiusura, «campione piccolo» sotto le 50 giocate.
+    Contano solo le giocate salvate con la domanda nuova (news_json)."""
+    from app.services.analyst.news import ANSWERS
+
+    buckets: dict[tuple[str, int, str], dict[str, Any]] = defaultdict(_bucket)
+    click: dict[tuple[str, int, str], list[float]] = defaultdict(list)
+    keys: set[tuple[str, int]] = set()
+    for e in entries:
+        news = getattr(e, "news_json", None) or {}
+        answer = news.get("answer")
+        if not answer:
+            continue
+        month = e.match_date.strftime("%Y-%m")
+        search = news.get("search") or {}
+        q_click = search.get("quota")
+        for uid in (e.user_id, ALL_USERS):
+            keys.add((month, uid))
+            _add(buckets[(month, uid, answer)], e, money.get(e.id))
+            if q_click and e.closing_quota and float(e.closing_quota) > 1.0:
+                click[(month, uid, answer)].append(float(q_click) / float(e.closing_quota) - 1.0)
+    out: list[dict[str, Any]] = []
+    for month, uid in sorted(sorted(keys, key=lambda k: (k[1] == ALL_USERS, names.get(k[1]) or "")), key=lambda k: k[0], reverse=True):
+        for a in ANSWERS:
+            b = buckets.get((month, uid, a["key"])) or _bucket()
+            diffs = click.get((month, uid, a["key"])) or []
+            out.append(
+                {
+                    "month": month,
+                    "user_id": uid or None,
+                    "user_name": "Tutti" if uid == ALL_USERS else names.get(uid),
+                    "answer": a["key"],
+                    "label": a["label"],
+                    **_finish(b),
+                    "click_n": len(diffs),
+                    "click_vs_closing_pct": round(100.0 * sum(diffs) / len(diffs), 2) if diffs else None,
+                    "small_sample": b["entries"] < NEWS_SMALL_SAMPLE,
+                }
+            )
+    return out
