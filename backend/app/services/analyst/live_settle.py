@@ -245,8 +245,12 @@ def open_progression_entries(db: Session, now: datetime) -> list[AnalystEntry]:
         AnalystProgressionEntry.profit.is_(None),
     )
     legs = [i for pe in active_combos(db, open_only=True) for i in leg_ids(pe)]
+    # 17/12/2026: anche le giocate aperte delle progressioni Segni X e X PT (la X PT si chiude a fine primo tempo)
+    from app.models.analyst_segni import AnalystSegniEntry
+
+    in_segni = select(AnalystSegniEntry.entry_id).where(AnalystSegniEntry.removed_at.is_(None), AnalystSegniEntry.outcome.is_(None))
     q = select(AnalystEntry).where(
-        or_(AnalystEntry.id.in_(in_progression), AnalystEntry.id.in_(legs)),
+        or_(AnalystEntry.id.in_(in_progression), AnalystEntry.id.in_(legs), AnalystEntry.id.in_(in_segni)),
         AnalystEntry.outcome == ENTRY_PENDING,
         AnalystEntry.kickoff.is_not(None),
         AnalystEntry.kickoff <= now,
@@ -401,8 +405,19 @@ def run_live_settle(
         prog = db.get(AnalystProgression, prog_id)
         if prog is not None:
             pdb.settle_rows(db, prog, now)
+    _sync_segni(db, now)
     db.commit()
     return out
+
+
+def _sync_segni(db: Session, now: datetime) -> None:
+    """Righe delle progressioni Segni (17/12/2026): prendono l'esito appena la giocata del Diario e' chiusa."""
+    from app.services.analyst import segni_db
+
+    try:
+        segni_db.sync(db, None, now)
+    except Exception:  # noqa: BLE001 - le progressioni del 05/12 non si fermano per le Segni
+        logger.exception("chiusura delle righe Segni non riuscita")
 
 
 def settle_from_journal(db: Session, now: datetime | None = None) -> dict[str, int]:
@@ -427,6 +442,7 @@ def settle_from_journal(db: Session, now: datetime | None = None) -> dict[str, i
         prog = db.get(AnalystProgression, pid)
         if prog is not None:
             rows += pdb.settle_rows(db, prog, now)
+    _sync_segni(db, now)
     db.commit()
     return {"entries": touched, "rows": rows}
 

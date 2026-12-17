@@ -41,6 +41,35 @@ function CheckList({ checks, blocked }: { checks: AddCheck['checks']; blocked: s
   )
 }
 
+/** Oltre il tetto di giocate al giorno (risposta 5 di Giovanni, 17/12/2026): la giocata entra solo come eccezione,
+ *  con il motivo scritto. Il campo compare solo quando il controllo lo permette; il server rifà il controllo. */
+export function CapReasonField({ checks, value, onChange }: { checks: { key: string; overridable?: boolean }[]; value: string; onChange: (v: string) => void }) {
+  if (!checks.some((c) => c.key === 'day_count' && c.overridable)) return null
+  return (
+    <label className="mt-3 block">
+      <span className="text-[13px] font-medium text-ink">Motivo per giocare oltre il tetto del giorno</span>
+      <textarea
+        rows={2}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Almeno 5 caratteri: la giocata entra come eccezione"
+        className="mt-1 w-full rounded-xl border border-line bg-surface px-3 py-2 text-[16px] text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-brand sm:text-[14px]"
+      />
+    </label>
+  )
+}
+
+/** Il motivo si manda al server mezzo secondo dopo l'ultimo tasto, e solo da 5 caratteri in su. */
+export function useCapReason(): [string, (v: string) => void, string | null] {
+  const [text, setText] = useState('')
+  const [sent, setSent] = useState<string | null>(null)
+  useEffect(() => {
+    const t = window.setTimeout(() => setSent(text.trim().length >= 5 ? text.trim() : null), 500)
+    return () => window.clearTimeout(t)
+  }, [text])
+  return [text, setText, sent]
+}
+
 /** Puntata e vincita possibile: uguali per singola e schedina. */
 function StakeBoxes({ chk }: { chk: AddCheck | ComboCheck }) {
   return (
@@ -86,13 +115,14 @@ export function ConfirmComboSheet({ picks, onClose, onDone }: { picks: ComboPick
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState(true)
+  const [capText, setCapText, capReason] = useCapReason()
   const pid = picks[0].progressionId
   useEffect(() => {
     let alive = true
     // mentre si scrive si aspetta mezzo secondo: una richiesta sola, non una per tasto
     const t = window.setTimeout(
       () => {
-        checkCombo(pid, picks.map((p) => p.entryId), quota).then(
+        checkCombo(pid, picks.map((p) => p.entryId), quota, capReason).then(
           (c) => {
             if (!alive) return
             setChk(c)
@@ -112,13 +142,13 @@ export function ConfirmComboSheet({ picks, onClose, onDone }: { picks: ComboPick
       alive = false
       window.clearTimeout(t)
     }
-  }, [pid, picks, quota])
+  }, [pid, picks, quota, capReason])
 
   const confirm = async () => {
     setBusy(true)
     setError(null)
     try {
-      await addCombo(pid, picks.map((p) => p.entryId), quota)
+      await addCombo(pid, picks.map((p) => p.entryId), quota, capReason)
       onDone()
     } catch (e) {
       setError(errText(e))
@@ -171,6 +201,7 @@ export function ConfirmComboSheet({ picks, onClose, onDone }: { picks: ComboPick
             <CheckList checks={chk.checks} blocked={chk.blocked} />
             <BankLines chk={chk} />
           </div>
+          <CapReasonField checks={chk.checks} value={capText} onChange={setCapText} />
           <p className="mt-2 text-[13px] text-muted">{T.comboNote}</p>
         </>
       ) : !error ? (
@@ -330,15 +361,16 @@ export function ConfirmAddSheet({ target, onClose, onDone }: { target: Target; o
   const [chk, setChk] = useState<AddCheck | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [capText, setCapText, capReason] = useCapReason()
   useEffect(() => {
-    checkAdd(target.progressionId, target.entryId).then(setChk, (e: unknown) => setError(errText(e)))
-  }, [target])
+    checkAdd(target.progressionId, target.entryId, capReason).then(setChk, (e: unknown) => setError(errText(e)))
+  }, [target, capReason])
 
   const confirm = async () => {
     setBusy(true)
     setError(null)
     try {
-      await addEntry(target.progressionId, target.entryId)
+      await addEntry(target.progressionId, target.entryId, capReason)
       onDone()
     } catch (e) {
       setError(errText(e))
@@ -367,6 +399,7 @@ export function ConfirmAddSheet({ target, onClose, onDone }: { target: Target; o
           <p className="text-[13px] text-muted">{T.confirmLine(chk.market_label, quotaText(chk.quota), hour(chk.kickoff))}</p>
           <StakeBoxes chk={chk} />
           <CheckList checks={chk.checks} blocked={chk.blocked} />
+          <CapReasonField checks={chk.checks} value={capText} onChange={setCapText} />
           <BankLines chk={chk} />
           <p className="mt-2 text-[13px] text-muted">{T.confirmNote}</p>
         </>

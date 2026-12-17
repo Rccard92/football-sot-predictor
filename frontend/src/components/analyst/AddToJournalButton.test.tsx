@@ -42,12 +42,39 @@ vi.mock('../../lib/analystJournalApi', async (orig) => ({
   createEntry: (input: unknown) => createEntry(input),
   savePaperPlay: (...a: unknown[]) => savePaperPlay(...(a as [])),
   uploadEntryPhoto: (...a: unknown[]) => uploadEntryPhoto(...(a as [])),
+  searchNews: (...a: unknown[]) => searchNews(...(a as [])),
 }))
 
+const searchNews = vi.fn(() =>
+  Promise.resolve({
+    search_id: 5,
+    version: 'notizia v1',
+    at: '2026-12-18T19:02:00+00:00',
+    market_key: 'UNDER_2_5',
+    quota: 1.9,
+    quota_source: 'bet365',
+    bookmaker: 'Bet365',
+    lineups_out: true,
+    proposal: { answer: 'formazione_sorpresa', text: 'Casa: manca 1 titolare abituale (portiere Sommi)' },
+    proposal_label: 'Formazione a sorpresa',
+    A: { status: 'non_coperto', status_label: 'campionato non coperto', note: null, read_at: '2026-12-18T19:02:00+00:00', teams: { Casa: [], Ospiti: [] } },
+    B: {
+      status: 'dati_presenti',
+      status_label: 'dati presenti',
+      note: null,
+      lineups_out: true,
+      teams: {
+        Casa: { name: 'Casa FC', games: 10, short_history: false, keeper: 'Sommi', keepers_alternate: false, missing_count: 1, keeper_missing: true, missing: [{ id: 1, name: 'Sommi', pos: 'G', role: 'portiere', keeper: true }] },
+        Ospiti: { name: 'Ospite FC', games: 10, short_history: false, keeper: null, keepers_alternate: true, missing_count: 0, keeper_missing: false, missing: [] },
+      },
+    },
+    C: { status: 'errore_fonte', status_label: 'errore della fonte', duplicates: 0, teams: { Casa: { items: [], duplicates: 0, error: true }, Ospiti: { items: [], duplicates: 0, error: true } } },
+  }),
+)
+
+/** «Notizia dell'ultima ora?» (16/12/2026): risponde «No» */
 async function fillAnswers() {
-  for (const group of ['Assenze pesanti confermate', 'Cambio allenatore o crisi', 'Motivazione particolare']) {
-    await userEvent.click(screen.getByRole('group', { name: group }).querySelector('button')!)
-  }
+  await userEvent.click(screen.getByRole('group', { name: "Notizia dell'ultima ora?" }).querySelector('button')!)
 }
 
 describe('Prima di salvare (capitolato del 24/11/2026)', () => {
@@ -78,7 +105,7 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
     expect(await screen.findByText('Scrivi il bookmaker della quota presa')).toBeTruthy()
     await userEvent.type(screen.getByPlaceholderText('es. Bet365'), 'Sisal')
     await save()
-    expect(await screen.findByText(/Rispondi alle tre domande/)).toBeTruthy()
+    expect(await screen.findByText(/Rispondi alla domanda/)).toBeTruthy()
     await fillAnswers()
     await save()
     expect(await screen.findByText(/almeno 15 caratteri/)).toBeTruthy()
@@ -91,11 +118,34 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
       market_key: 'UNDER_2_5',
       quota: 1.92,
       bookmaker: 'Sisal',
-      answers: { assenze: 'si', allenatore: 'si', motivazione: 'si' },
+      news: { answer: 'no', text: '' },
       risk_note: 'Se la casa segna presto la gara si apre',
       exception: false,
     })
     expect(window.localStorage.getItem('diario-ultimo-bookmaker')).toBe('Sisal')
+  })
+
+  it('Cerca notizie: tre riquadri, proposta preselezionata con il motivo, poi l\'analista la cambia', async () => {
+    render(<AddToJournalButton todayFixtureId={7} source="tabella" marketKey="UNDER_2_5" quota={1.85} />)
+    await userEvent.click(screen.getByTestId('add-to-journal'))
+    await screen.findByText(/Casa FC – Ospite FC/)
+    // le tre domande di prima non ci sono piu'
+    expect(screen.queryByRole('group', { name: 'Cambio allenatore o crisi' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Cerca notizie' }))
+    expect(await screen.findByText(/campionato non coperto/)).toBeTruthy()
+    expect(screen.getByText(/portieri in alternanza/)).toBeTruthy()
+    expect(screen.getAllByText(/errore della fonte/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/Proposta del tool: «Formazione a sorpresa»/).textContent).toContain('portiere Sommi')
+    const pressed = screen.getByRole('button', { name: 'Formazione a sorpresa' })
+    expect(pressed.getAttribute('aria-pressed')).toBe('true')
+    expect((screen.getByLabelText('Testo della notizia') as HTMLInputElement).value).toBe('Casa: manca 1 titolare abituale (portiere Sommi)')
+    await userEvent.click(screen.getByRole('button', { name: 'No' }))
+    expect(screen.getByText(/l'hai cambiata/)).toBeTruthy()
+    await userEvent.type(screen.getByPlaceholderText('es. 1,85'), '1,92')
+    await userEvent.type(screen.getByPlaceholderText('es. Bet365'), 'Bet365')
+    await userEvent.type(screen.getByPlaceholderText(/Il Catanzaro ha giocato/), 'Se la casa segna presto la gara si apre')
+    await userEvent.click(screen.getByRole('button', { name: 'Salva nel diario' }))
+    expect(createEntry.mock.calls[0][0]).toMatchObject({ news: { answer: 'no', text: '', search_id: 5 } })
   })
 
   it('segno bloccato: si salva sulla carta e si registra solo come eccezione con il motivo (modifiche 4 e 11)', async () => {

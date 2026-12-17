@@ -150,6 +150,17 @@ def clean_checklist(raw: Any) -> dict[str, Any]:
     return out
 
 
+LOW_QUOTA = 1.45  # Capitolo 2 del 16/12/2026
+
+
+def is_low_quota(quota: Any) -> bool:
+    """Quota presa sotto 1,45 (1,44 si', 1,45 no). Confronto al centesimo, come la quota si vede."""
+    try:
+        return round(float(quota), 2) < LOW_QUOTA
+    except (TypeError, ValueError):
+        return False
+
+
 def entry_payload(entry: AnalystEntry, *, user_name: str | None = None, now: datetime | None = None) -> dict[str, Any]:
     market = MARKET_BY_KEY.get(entry.market_key, {})
     return {
@@ -172,6 +183,8 @@ def entry_payload(entry: AnalystEntry, *, user_name: str | None = None, now: dat
         "market_label": entry.market_label,
         "market_group": market.get("group"),
         "quota": entry.quota,
+        # Capitolo 2 del 16/12/2026: etichetta rossa «SOTTO 1,45», qualunque segno, nessun blocco
+        "low_quota": is_low_quota(entry.quota),
         # quota presa e CLV (09/11/2026)
         "bookmaker": entry.bookmaker,
         "quota_tool": entry.quota_tool,
@@ -204,6 +217,8 @@ def entry_payload(entry: AnalystEntry, *, user_name: str | None = None, now: dat
         "is_exception": bool(getattr(entry, "is_exception", False)),
         "exception_reason": getattr(entry, "exception_reason", None),
         "answers": getattr(entry, "answers_json", None),
+        # notizia dell'ultima ora (Parte B del 16/12/2026): None per le giocate salvate prima
+        "news": getattr(entry, "news_json", None),
         "risk_note": getattr(entry, "risk_note", None),
         "tech": getattr(entry, "tech_json", None),
         # giocate LIVE (06/12/2026, punto 10): None per le giocate pre-gara

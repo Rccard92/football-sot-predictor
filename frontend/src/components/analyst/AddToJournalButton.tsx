@@ -7,36 +7,29 @@ import {
   createEntry,
   formatEuro,
   getCycle,
-  getAnswerStats,
   getFixtureInfo,
-  getJournalMeta,
   listCycles,
   savePaperPlay,
   uploadEntryPhoto,
-  type AnswerKey,
-  type AnswerStat,
-  type AnswerValue,
-  type Answers,
   type Cycle,
   type FixtureInfo,
-  type JournalMeta,
   type JournalSource,
+  type NewsInput,
   type PlayCheck,
   type ToolSnapshot,
 } from '../../lib/analystJournalApi'
 import { addEntry, eur, listProgressions, stakePreview, type ProgSummary, type StakePreview } from '../../lib/progressionApi'
 import { C, hhmm, q2, quoteSourceText, signLabel } from './diarioFormat'
+import { NewsQuestion } from './NewsQuestion'
 import { OddsAge } from './OddsAge'
 
 const JOURNAL_TAB = 'diario-analisi'
 /** bookmaker piu' usati (si puo' scrivere anche un altro) */
 const BOOKMAKERS = ['Bet365', 'Sisal', 'Snai', 'Eurobet', 'Goldbet', 'Lottomatica', 'Planetwin365', 'Betfair', 'William Hill', 'Unibet', 'Pinnacle']
 const LAST_BOOK_KEY = 'diario-ultimo-bookmaker'
-const ANSWERS: { key: AnswerKey; label: string; none: string }[] = [
-  { key: 'assenze', label: 'Assenze pesanti confermate', none: 'non verificato' },
-  { key: 'allenatore', label: 'Cambio allenatore o crisi', none: 'non verificato' },
-  { key: 'motivazione', label: 'Motivazione particolare', none: 'non verificata' },
-]
+// 16/12/2026 (Parte B): le tre domande (assenze, allenatore, motivazione) escono dal modulo; resta
+// «Notizia dell'ultima ora?» (NewsQuestion). Le risposte vecchie restano nelle giocate e nell'export.
+const NEWS_TEXT_MIN = 3
 const RISK_MIN = 15
 const EXCEPTION_MIN = 15
 const MAX_PHOTOS = 5
@@ -121,7 +114,6 @@ export function JournalDialog({
 }) {
   const openedAt = useRef(0)
   const papered = useRef<Set<string>>(new Set())
-  const [meta, setMeta] = useState<JournalMeta | null>(null)
   const [info, setInfo] = useState<FixtureInfo | null>(null)
   const [cycles, setCycles] = useState<Cycle[]>([])
   // 07/12/2026: la giocata entra subito nella progressione di chi la salva (pannello Progressioni)
@@ -135,26 +127,18 @@ export function JournalDialog({
   const [cycleId, setCycleId] = useState<number | null>(null)
   const [stakeText, setStakeText] = useState('')
   const [suggestion, setSuggestion] = useState<Cycle['suggestion'] | null>(null)
-  const [answers, setAnswers] = useState<Answers>({})
+  const [news, setNews] = useState<NewsInput>({ answer: '', text: '' })
   const [risk, setRisk] = useState('')
   const [exceptionReason, setExceptionReason] = useState('')
   const [photos, setPhotos] = useState<StagedPhoto[]>([])
   const [photoError, setPhotoError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [check, setCheck] = useState<PlayCheck | null>(null)
-  const [answerStats, setAnswerStats] = useState<Record<string, AnswerStat>>({})
-  useEffect(() => {
-    getAnswerStats().then(
-      (r) => setAnswerStats(r.stats),
-      () => setAnswerStats({}),
-    )
-  }, [])
 
   useEffect(() => {
     openedAt.current = Date.now()
-    Promise.all([getJournalMeta(), getFixtureInfo(todayFixtureId, marketKey ?? undefined), listCycles({ status: 'aperta' })]).then(
-      ([m, f, c]) => {
-        setMeta(m)
+    Promise.all([getFixtureInfo(todayFixtureId, marketKey ?? undefined), listCycles({ status: 'aperta' })]).then(
+      ([f, c]) => {
         setInfo(f)
         setCycles(c.cycles)
         if (c.cycles.length === 1) setCycleId(c.cycles[0].id)
@@ -272,7 +256,8 @@ export function JournalDialog({
     if (inProg && prog && !preview) return setError('Sto calcolando lo stake della progressione: riprova tra un attimo')
     const stake = inProg && prog && preview ? Number(preview.stake) : stakeText ? Number(stakeText.replace(',', '.')) : null
     if (stake !== null && !(stake > 0)) return setError('Puntata non valida')
-    if (ANSWERS.some((a) => !answers[a.key])) return setError('Rispondi alle tre domande (sì, no o non verificato)')
+    if (!news.answer) return setError("Rispondi alla domanda «Notizia dell'ultima ora?»")
+    if (news.answer !== 'no' && news.text.trim().length < NEWS_TEXT_MIN) return setError('Scrivi in una riga qual è la notizia')
     if (risk.trim().length < RISK_MIN) return setError(`Scrivi cosa potrebbe smentire questa giocata (almeno ${RISK_MIN} caratteri)`)
     if (exception && exceptionReason.trim().length < EXCEPTION_MIN) return setError(`Scrivi il motivo dell'eccezione: senza motivo non si salva (almeno ${EXCEPTION_MIN} caratteri)`)
     if (photos.some((p) => p.caption.trim().length < CAPTION_MIN)) return setError(`Ogni foto ha bisogno della didascalia (almeno ${CAPTION_MIN} caratteri)`)
@@ -290,7 +275,7 @@ export function JournalDialog({
         stake_suggested: cycleId && suggestion?.stake ? suggestion.stake : null,
         cycle_id: cycleId,
         tool: { ...tool, quota_tool: quota ?? undefined },
-        answers,
+        news: { ...news, text: news.text.trim() },
         risk_note: risk.trim(),
         exception,
         exception_reason: exception ? exceptionReason.trim() : undefined,
@@ -331,7 +316,6 @@ export function JournalDialog({
     for (const m of info?.markets ?? []) out.set(m.group, [...(out.get(m.group) ?? []), m])
     return [...out.entries()]
   }, [info])
-  const values = meta?.answer_values ?? { si: 'sì', no: 'no', nv: 'non verificato' }
   const motivationAlerts = (shown?.alerts ?? []).filter((a) => a.code !== 'ravvicinata')
 
   return (
@@ -466,38 +450,19 @@ export function JournalDialog({
 
         {shown ? <SignStateBox check={shown} reason={exceptionReason} onReason={setExceptionReason} /> : null}
 
+        <NewsQuestion todayFixtureId={todayFixtureId} marketKey={market || null} value={news} onChange={setNews} />
+
         <section className="space-y-2 rounded-xl border border-slate-200 p-3">
           <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Prima di salvare</p>
-          <div className="flex flex-wrap gap-x-5 gap-y-2">
-            {ANSWERS.map((a) => (
-              <div key={a.key}>
-                <p className="text-[13px] text-slate-700">{a.label}</p>
-                <div className="mt-0.5 inline-flex overflow-hidden rounded-lg border border-slate-200" role="group" aria-label={a.label}>
-                  {(['si', 'no', 'nv'] as AnswerValue[]).map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      aria-pressed={answers[a.key] === v}
-                      onClick={() => setAnswers((x) => ({ ...x, [a.key]: v }))}
-                      className={`px-2.5 py-1 text-[13px] font-medium ${answers[a.key] === v ? 'bg-brand text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
-                    >
-                      {v === 'nv' ? a.none : values[v]}
-                    </button>
-                  ))}
-                </div>
-                <AnswerHistory stat={answers[a.key] ? answerStats[`${a.key}:${answers[a.key]}`] : undefined} />
-                {a.key === 'motivazione' && motivationAlerts.length ? (
-                  <div className="mt-1 space-y-0.5">
-                    {motivationAlerts.map((x) => (
-                      <p key={x.code} className="rounded-md px-2 py-0.5 text-[12px]" style={{ color: C.warn.text, background: C.warn.bg }}>
-                        {x.text}
-                      </p>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </div>
+          {motivationAlerts.length ? (
+            <div className="space-y-0.5">
+              {motivationAlerts.map((x) => (
+                <p key={x.code} className="rounded-md px-2 py-0.5 text-[12px]" style={{ color: C.warn.text, background: C.warn.bg }}>
+                  {x.text}
+                </p>
+              ))}
+            </div>
+          ) : null}
           <label className="block">
             <span className="text-[13px] font-semibold text-slate-800">Cosa potrebbe smentire questa giocata?</span>{' '}
             <span className="text-[12px] text-slate-400">(obbligatorio, una frase)</span>
@@ -654,16 +619,6 @@ function unitsText(u: number): string {
 function pctText(v: number): string {
   const t = Math.abs(v).toLocaleString('it-IT', { maximumFractionDigits: 0 })
   return `${v > 0 ? '+' : v < 0 ? '−' : ''}${t}%`
-}
-
-/** Storico della risposta scelta (03/12/2026, prompt 15): solo con almeno 5 giocate chiuse, in rosso se in perdita. */
-function AnswerHistory({ stat }: { stat?: AnswerStat }) {
-  if (!stat || stat.settled < 5) return null
-  return (
-    <p className="mt-0.5 text-[12px]" style={{ color: stat.units < 0 ? C.loss.text : C.even.text }}>
-      finora {stat.settled} giocate, {stat.win_pct != null ? `${stat.win_pct.toLocaleString('it-IT', { maximumFractionDigits: 1 })}%` : 'n.d.'}, {unitsText(stat.units)}
-    </p>
-  )
 }
 
 /** Scelta «Metti in progressione» (07/12/2026): la giocata salvata entra subito nella progressione di chi la salva;

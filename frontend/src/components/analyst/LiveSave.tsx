@@ -17,10 +17,12 @@ import {
   type JournalEntry,
   type LiveState,
   type MatchTableRow,
+  type NewsInput,
 } from '../../lib/analystJournalApi'
 import { listProgressions, type ProgSummary } from '../../lib/progressionApi'
 import { ConfirmAddSheet } from '../progression/GiocateProgression'
 import { q2, signLabel } from './diarioFormat'
+import { NewsQuestion } from './NewsQuestion'
 
 const EXCEPTION_MIN = 15
 const LIVE_WINDOW_MS = 3 * 60 * 60 * 1000
@@ -220,6 +222,9 @@ export function LiveSaveDialog({
   const [exception, setException] = useState(false)
   const [reason, setReason] = useState('')
   const [notes, setNotes] = useState('')
+  // 16/12/2026 (Parte B): «Notizia dell'ultima ora?» obbligatoria anche in live (un clic)
+  const [news, setNews] = useState<NewsInput>({ answer: '', text: '' })
+  const newsOk = Boolean(news.answer) && (news.answer === 'no' || news.text.trim().length >= 3)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<JournalEntry | null>(null)
@@ -249,6 +254,7 @@ export function LiveSaveDialog({
   const blocked = sign != null && (sign.state === 'blocked' || sign.state === 'out')
   const whyNot = sign?.why_not ?? live.signs?.find((s) => s.key === key)?.why_not ?? null
   const canSave =
+    newsOk &&
     live.can_save && Boolean(key) && quota != null && !whyNot && sign != null && (!blocked || (exception && reason.trim().length >= EXCEPTION_MIN)) && !busy
 
   const save = async () => {
@@ -266,6 +272,7 @@ export function LiveSaveDialog({
         exception: blocked ? exception : false,
         exception_reason: blocked && exception ? reason.trim() : undefined,
         notes: notes.trim() || undefined,
+        news: { ...news, text: news.text.trim() },
       })
       setSaved(res.entry)
       onSaved?.(res.entry)
@@ -428,6 +435,8 @@ export function LiveSaveDialog({
                 ) : null}
               </div>
             ) : null}
+
+            <NewsQuestion todayFixtureId={row.today_fixture_id} marketKey={key || null} value={news} onChange={setNews} />
 
             <label className="block">
               <span className="text-[13px] font-medium text-slate-600">Note (facoltative)</span>

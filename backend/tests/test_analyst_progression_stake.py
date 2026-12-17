@@ -24,6 +24,7 @@ from app.models.analyst_progression import (
     AnalystProgressionLog,
     AnalystProgressionMonth,
 )
+from app.models.analyst_segni import AnalystSegniEntry, AnalystSegniLog, AnalystSegniProgression  # 17/12/2026
 from app.models.app_user import AppUser
 from app.services.analyst import progression as calc
 from app.services.analyst import progression_db as pdb
@@ -131,7 +132,7 @@ NOW = datetime(2026, 12, 8, 7, 0, tzinfo=timezone.utc)  # 8/12 alle 8 ora italia
 @pytest.fixture()
 def db():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    for m in (AppUser, AnalystCycle, AnalystEntry, AnalystEntryReview, AnalystSetting, AnalystProgression, AnalystProgressionEntry, AnalystProgressionMonth, AnalystProgressionLog):
+    for m in (AppUser, AnalystCycle, AnalystEntry, AnalystEntryReview, AnalystSetting, AnalystProgression, AnalystProgressionEntry, AnalystProgressionMonth, AnalystProgressionLog, AnalystSegniProgression, AnalystSegniEntry, AnalystSegniLog):
         m.__table__.create(engine)
     s = sessionmaker(bind=engine, expire_on_commit=False)()
     s.add_all([
@@ -169,7 +170,8 @@ def test_add_uses_reference_bank_quota_and_calo(db):
     assert chk["reference_bank"] == "961.01" and chk["stake"] == "20.26"
     assert chk["stake_coef_calo"] == "1.00" and chk["calo_pct"] == "0.00" and chk["calo_peak"] == "961.01"
     assert chk["stake_formula"] == "2% × coeff. quota 1,054 × calo 1"
-    assert [c["key"] for c in chk["checks"]] == ["not_started", "admitted", "rules", "exposure", "stop", "one_per_match", "day_cap"]
+    # 17/12/2026: in coda il tetto di giocate al giorno dell'analista (qui nessun tetto: passa)
+    assert [c["key"] for c in chk["checks"]] == ["not_started", "admitted", "rules", "exposure", "stop", "one_per_match", "day_cap", "day_count"]
     pdb.add_entry(db, prog, e, 2, NOW)
     pe = db.execute(select(AnalystProgressionEntry)).scalar_one()
     assert pe.stake == E("20.26") and pe.bank_morning == E("961.01")

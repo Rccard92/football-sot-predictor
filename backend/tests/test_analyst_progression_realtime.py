@@ -308,7 +308,7 @@ def test_combo_routes_and_delete_guard(db, monkeypatch):
     from app.routes.analyst_journal import _in_combo, journal_principal
 
     seen = []
-    monkeypatch.setattr(routes.pdb, "check_combo", lambda db, prog, ids, quota, now: seen.append(ids) or {"ok": True})
+    monkeypatch.setattr(routes.pdb, "check_combo", lambda db, prog, ids, quota, now, cap_reason=None: seen.append(ids) or {"ok": True})
     monkeypatch.setattr(routes, "refresh_before_stake", lambda db, now: None)
     monkeypatch.setattr(routes, "_refresh", lambda *a, **k: None)
     monkeypatch.setattr(live_routes, "refresh", lambda db, now, manual=False: {"manual": manual})

@@ -137,7 +137,12 @@ TAB_RULES: dict[str, list[Rule]] = {
     # il diario e' l'unica scheda in cui un utente scrive: solo le sue giocate (controllato nelle rotte)
     "diario-analisi": [Rule(_READ_WRITE, prefix="/api/analyst-journal")],
     # 06/12/2026 (Prompt P): la pagina Progressioni; analista e amministratore controllati nelle rotte
-    "progressioni": [Rule(_READ_WRITE, prefix="/api/analyst-journal/progressions")],
+    "progressioni": [
+        Rule(_READ_WRITE, prefix="/api/analyst-journal/progressions"),
+        # 17/12/2026: progressioni Segni X e X PT, e le due letture del CF
+        Rule(_READ_WRITE, prefix="/api/analyst-journal/segni"),
+        *_get("/api/analyst-journal/progressioni-segni-x", "/api/analyst-journal/progressioni-segni-xpt"),
+    ],
     "bookmakers": _get("/api/admin/bookmakers") + _get_re(r"/api/admin/competitions/\d+/bookmakers(/.*)?"),
     "changelog": [],
     "roadmap": [],

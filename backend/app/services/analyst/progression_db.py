@@ -31,6 +31,7 @@ from app.models.analyst_progression import (
     AnalystProgressionMonth,
 )
 from app.models.app_user import ROLE_ADMIN, AppUser
+from app.services.analyst import day_limits
 from app.services.analyst import progression as calc
 from app.services.analyst import progression_combo as combo
 from app.services.analyst.leagues import league_admitted
@@ -44,6 +45,7 @@ STATUS_LABELS = {PROG_ACTIVE: "Attiva", PROG_PAUSED: "In pausa", PROG_STOP: "Sto
 MONTH_STATUS_LABELS = {MONTH_TO_APPROVE: "Da approvare", MONTH_APPROVED: "Approvata", "aperto": "Aperto"}
 REMOVE_MIN = 5
 SETTLED = ("won", "lost", "void")
+LOW_QUOTA = Decimal("1.45")  # Capitolo 2 del 16/12/2026: etichetta rossa «SOTTO 1,45», nessun blocco
 
 
 class ProgressionError(Exception):
@@ -122,7 +124,12 @@ def _rows(db: Session, prog: AnalystProgression, month: date | None = None) -> l
 
 
 def _calc_rows(rows: list[tuple[AnalystProgressionEntry, AnalystEntry]]) -> list[calc.Row]:
-    return [calc.Row(day=pe.day, stake=calc.D(pe.stake), profit=None if pe.profit is None else calc.D(pe.profit), kickoff=pe.kickoff) for pe, _ in rows]
+    return [
+        calc.Row(
+            day=pe.day, stake=calc.D(pe.stake), profit=None if pe.profit is None else calc.D(pe.profit), kickoff=pe.kickoff, settled_at=pe.settled_at
+        )
+        for pe, _ in rows
+    ]
 
 
 def settle_rows(db: Session, prog: AnalystProgression, now: datetime | None = None) -> int:
@@ -381,6 +388,11 @@ def _single_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: De
         "quota": f"{calc.D(pe.quota):.2f}",
         "pct": f"{calc.D(pe.pct):g}",
         "bank_morning": _money(pe.bank_morning),
+        # Capitolo 3 del 16/12/2026: stesso valore con il nome giusto (bank_morning resta per chi lo legge gia')
+        "bank_at_save": _money(pe.bank_morning),
+        # Capitolo 2 del 16/12/2026: quota presa della riga sotto 1,45 (schedina: la quota totale)
+        "low_quota": calc.q2(pe.quota) < LOW_QUOTA,
+        "settled_at": _aware(pe.settled_at).isoformat() if pe.settled_at else None,
         "stake": _money(pe.stake),
         "state": state_,
         "profit": _money(pe.profit),
@@ -441,7 +453,31 @@ def summary(db: Session, prog: AnalystProgression, now: datetime, rules: dict[st
         # stake secondo la quota (prompt del 07/12/2026, risposte dell'08/12): campi aggiunti, nessuno tolto.
         # next_stake qui sopra e' lo stake a quota 1,40 con il coefficiente calo di adesso.
         **_stake_card(prog, st, rules),
+        # Capitolo 2 del 16/12/2026: nel riquadro dell'analista, le giocate del mese sotto 1,45 e da 1,45 in su
+        "quota_145": quota_145_rows(st.rows),
     }
+
+
+def quota_145_rows(rows: list[tuple[AnalystProgressionEntry, AnalystEntry]]) -> list[dict[str, Any]]:
+    """Righe della progressione del mese divise sotto 1,45 / da 1,45 in su (quota della riga; schedina = quota totale):
+    giocate, chiuse, vinte, resa in unita' (1 unita' per giocata) e in euro (utile della riga)."""
+    out = []
+    for band, label in (("sotto", "Giocate sotto 1,45"), ("sopra", "Giocate da 1,45 in su")):
+        mine = [pe for pe, _ in rows if (calc.q2(pe.quota) < LOW_QUOTA) == (band == "sotto")]
+        closed = [pe for pe in mine if pe.profit is not None and pe.outcome in ("won", "lost")]
+        units = sum((calc.D(pe.quota) - 1 if pe.outcome == "won" else Decimal(-1) for pe in closed), Decimal(0))
+        out.append(
+            {
+                "band": band,
+                "label": label,
+                "entries": len(mine),
+                "settled": len(closed),
+                "won": sum(1 for pe in closed if pe.outcome == "won"),
+                "profit_units": f"{units:.2f}",
+                "profit": _money(sum((calc.D(pe.profit) for pe in mine if pe.profit is not None), Decimal(0))),
+            }
+        )
+    return out
 
 
 def _stake_card(prog: AnalystProgression, st: State, rules: dict[str, Any]) -> dict[str, Any]:
@@ -722,10 +758,10 @@ def _bank_fields(prog: AnalystProgression, st: State, stake: Decimal, quota: Any
     }
 
 
-def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: datetime) -> dict[str, Any]:
+def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: datetime, cap_reason: str | None = None) -> dict[str, Any]:
     """I controlli del riquadro di conferma (P2b-5), rifatti dal server anche alla conferma. Dal 07/12/2026 lo stake
     segue la quota e il calo, e si aggiungono (in coda, gli altri restano al loro posto) una giocata per partita e il
-    tetto del giorno."""
+    tetto del giorno. Dal 17/12/2026 in coda anche il tetto di giocate al giorno dell'analista (day_limits)."""
     rules = load_rules(db)
     st = state(db, prog, now, rules)
     day = calc.rome_day(_aware(e.kickoff), e.match_date)
@@ -777,6 +813,9 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
         },
         money["day"],
     ]
+    count = day_limits.check(db, prog.user_id, day, cap_reason)
+    checks.append(count)
+    exc_out, reason_out = _with_cap_exception(exc, reason or None, count)
     return {
         "entry_id": e.id,
         "home_team": e.home_team,
@@ -787,9 +826,17 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
         **_bank_fields(prog, st, stake, e.quota, coef_q, money, day),
         "checks": checks,
         "ok": all(c["ok"] for c in checks),
-        "is_exception": exc,
-        "exception_reason": reason or None,
+        "is_exception": exc_out,
+        "exception_reason": reason_out,
     }
+
+
+def _with_cap_exception(exc: bool, reason: str | None, count: dict[str, Any]) -> tuple[bool, str | None]:
+    """Oltre il tetto di giocate al giorno con il motivo (17/12/2026): la riga diventa eccezione, motivi uniti."""
+    extra = count.get("exception")
+    if not extra:
+        return exc, reason
+    return True, "; ".join(x for x in (reason, extra) if x)
 
 
 def _public(chk: dict[str, Any]) -> dict[str, Any]:
@@ -805,14 +852,23 @@ def preconditions(db: Session, prog: AnalystProgression, e: AnalystEntry) -> str
         return "La giocata non è dell'analista di questa progressione"
     if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.active_key == e.id)).first() is not None:
         return "La giocata è già in progressione"
+    if _in_segni(db, e.id):
+        return "La giocata è in una progressione Segni (X o X PT): sta in una sola progressione"
     if calc.month_of(calc.rome_day(_aware(e.kickoff), e.match_date)) != prog.month:
         return "La giocata è di un altro mese: si aggiunge nel suo mese"
     return None
 
 
-def check_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, now: datetime) -> dict[str, Any]:
+def _in_segni(db: Session, entry_id: int) -> bool:
+    """Casse separate (16/12/2026): una giocata in una progressione Segni non entra in questa, e viceversa."""
+    from app.models.analyst_segni import AnalystSegniEntry
+
+    return db.execute(select(AnalystSegniEntry.id).where(AnalystSegniEntry.active_key == entry_id)).first() is not None
+
+
+def check_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, now: datetime, cap_reason: str | None = None) -> dict[str, Any]:
     pre = preconditions(db, prog, e)
-    chk = add_checks(db, prog, e, now)
+    chk = add_checks(db, prog, e, now, cap_reason)
     out = _public(chk)
     out["blocked"] = pre
     out["ok"] = chk["ok"] and pre is None
@@ -833,13 +889,15 @@ def _refuse_if_failed(chk: dict[str, Any]) -> None:
         raise ProgressionError(409, f"Non si può aggiungere: {failed}")
 
 
-def add_entry(db: Session, prog: AnalystProgression, e: AnalystEntry, user_id: int | None, now: datetime | None = None) -> dict[str, Any]:
+def add_entry(
+    db: Session, prog: AnalystProgression, e: AnalystEntry, user_id: int | None, now: datetime | None = None, cap_reason: str | None = None
+) -> dict[str, Any]:
     now = now or _now()
     _ready_to_add(db, prog, now)
     pre = preconditions(db, prog, e)
     if pre:
         raise ProgressionError(409, pre)
-    chk = add_checks(db, prog, e, now)
+    chk = add_checks(db, prog, e, now, cap_reason)
     _refuse_if_failed(chk)
     pe = AnalystProgressionEntry(
         progression_id=prog.id,
@@ -908,7 +966,9 @@ def combo_total_quota(entries: list[AnalystEntry], quota: Any) -> Decimal:
     return q
 
 
-def combo_checks(db: Session, prog: AnalystProgression, entries: list[AnalystEntry], total: Decimal, now: datetime) -> dict[str, Any]:
+def combo_checks(
+    db: Session, prog: AnalystProgression, entries: list[AnalystEntry], total: Decimal, now: datetime, cap_reason: str | None = None
+) -> dict[str, Any]:
     """Gli stessi controlli della singola, sulle due gare insieme. La puntata segue la quota totale con la stessa
     formula. Una partita gia' in una singola puo' stare nella schedina; in due schedine no."""
     rules = load_rules(db)
@@ -947,6 +1007,9 @@ def combo_checks(db: Session, prog: AnalystProgression, entries: list[AnalystEnt
         check("one_combo", "Nessuna delle due gare è già in un'altra schedina", f"Già in un'altra schedina: {games(twice)}" if twice else None),
         money["day"],
     ]
+    count = day_limits.check(db, prog.user_id, day, cap_reason)  # 17/12/2026: la schedina vale 1 giocata
+    checks.append(count)
+    exc_out, reasons_out = _with_cap_exception(bool(exceptions), reasons or None, count)
     return {
         "entry_ids": [e.id for e in entries],
         "legs": [_leg_payload(calc.D(e.quota), e) for e in entries],
@@ -956,8 +1019,8 @@ def combo_checks(db: Session, prog: AnalystProgression, entries: list[AnalystEnt
         **_bank_fields(prog, st, stake, total, coef_q, money, day),
         "checks": checks,
         "ok": all(c["ok"] for c in checks),
-        "is_exception": bool(exceptions),
-        "exception_reason": reasons or None,
+        "is_exception": exc_out,
+        "exception_reason": reasons_out,
     }
 
 
@@ -970,21 +1033,25 @@ def combo_preconditions(db: Session, prog: AnalystProgression, entries: list[Ana
         return "Le due gare devono essere nel mese in corso della progressione"
     if any(e.outcome in SETTLED for e in entries):
         return "Una delle due giocate è già chiusa"
+    if any(_in_segni(db, e.id) for e in entries):
+        return "Una delle due giocate è in una progressione Segni X: sta in una sola progressione"
     key = combo.combo_key([e.id for e in entries])
     if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.combo_key == key)).first() is not None:
         return "Questa schedina è già in progressione"
     return None
 
 
-def check_combo(db: Session, prog: AnalystProgression, entry_ids: Any, quota: Any, now: datetime) -> dict[str, Any]:
+def check_combo(db: Session, prog: AnalystProgression, entry_ids: Any, quota: Any, now: datetime, cap_reason: str | None = None) -> dict[str, Any]:
     entries = combo_entries(db, prog, entry_ids)
     total = combo_total_quota(entries, quota)
-    chk = combo_checks(db, prog, entries, total, now)
+    chk = combo_checks(db, prog, entries, total, now, cap_reason)
     pre = combo_preconditions(db, prog, entries)
     return {**_public(chk), "blocked": pre, "ok": chk["ok"] and pre is None}
 
 
-def add_combo(db: Session, prog: AnalystProgression, entry_ids: Any, quota: Any, user_id: int | None, now: datetime | None = None) -> dict[str, Any]:
+def add_combo(
+    db: Session, prog: AnalystProgression, entry_ids: Any, quota: Any, user_id: int | None, now: datetime | None = None, cap_reason: str | None = None
+) -> dict[str, Any]:
     now = now or _now()
     entries = combo_entries(db, prog, entry_ids)
     total = combo_total_quota(entries, quota)
@@ -992,7 +1059,7 @@ def add_combo(db: Session, prog: AnalystProgression, entry_ids: Any, quota: Any,
     pre = combo_preconditions(db, prog, entries)
     if pre:
         raise ProgressionError(409, pre)
-    chk = combo_checks(db, prog, entries, total, now)
+    chk = combo_checks(db, prog, entries, total, now, cap_reason)
     _refuse_if_failed(chk)
     first = entries[0]
     pe = AnalystProgressionEntry(
@@ -1443,6 +1510,16 @@ def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dic
                 }
             )
     out = _entry_states(entries, progs, active, now)
+    # 17/12/2026: una giocata in una progressione Segni non si mette anche qui (casse separate)
+    from app.models.analyst_segni import AnalystSegniEntry
+
+    in_segni = {
+        int(i) for (i,) in db.execute(select(AnalystSegniEntry.entry_id).where(AnalystSegniEntry.active_key.in_([e.id for e in entries]))).all()
+    }
+    for eid in in_segni:
+        if eid in out and out[eid].get("state") == "can_add":
+            out[eid]["state"] = "blocked"
+            out[eid]["reason"] = "In una progressione Segni"
     for e in entries:
         prog = progs.get(e.user_id)
         out[e.id]["combos"] = in_combos.get(e.id, [])
@@ -1453,6 +1530,7 @@ def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dic
             and not _started(e, now)
             and not is_live(e)
             and not in_combos.get(e.id)
+            and e.id not in in_segni
             and calc.month_of(calc.rome_day(_aware(e.kickoff), e.match_date)) == prog.month
         )
     return out

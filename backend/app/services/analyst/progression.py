@@ -403,6 +403,7 @@ class Row:
     profit: Decimal | None = None
     kickoff: datetime | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    settled_at: datetime | None = None  # quando la riga ha preso l'esito (ordine della «Cassa dopo», 17/12/2026)
 
 
 def day_end_banks(month_start_bank: Any, rows: list[Row]) -> list[tuple[date, Decimal]]:
@@ -420,15 +421,32 @@ def day_end_banks(month_start_bank: Any, rows: list[Row]) -> list[tuple[date, De
 
 
 def running_banks(month_start_bank: Any, rows: list[Row]) -> list[Decimal | None]:
-    """«Cassa dopo» di ogni riga, nell'ordine dell'ora del via (P1-14); None per le righe ancora in corso."""
+    """«Cassa dopo» di ogni riga; None per le righe ancora in corso. Dal 17/12/2026 (Capitolo 3 del 16/12) la cassa
+    si aggiorna nell'ordine in cui le gare chiudono: minuto di chiusura, poi ora del via, poi l'ordine delle righe.
+    La lista resta allineata alle righe ricevute; la cassa finale non cambia (stessa somma)."""
+    epoch = datetime.min.replace(tzinfo=timezone.utc)
+
+    def minute(dt: datetime | None) -> datetime:
+        if dt is None:
+            return epoch
+        aware = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        return aware.replace(second=0, microsecond=0)
+
+    def ko(dt: datetime | None) -> datetime:
+        if dt is None:
+            return epoch
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+    # una riga chiusa senza momento di chiusura (dati vecchi) si mette all'ora del via
+    closed = sorted(
+        (i for i, r in enumerate(rows) if r.profit is not None),
+        key=lambda i: (minute(rows[i].settled_at or rows[i].kickoff), ko(rows[i].kickoff), i),
+    )
+    out: list[Decimal | None] = [None] * len(rows)
     bank = D(month_start_bank)
-    out: list[Decimal | None] = []
-    for r in rows:
-        if r.profit is None:
-            out.append(None)
-            continue
-        bank += D(r.profit)
-        out.append(q6(bank))
+    for i in closed:
+        bank += D(rows[i].profit)
+        out[i] = q6(bank)
     return out
 
 
