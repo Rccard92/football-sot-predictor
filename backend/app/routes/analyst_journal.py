@@ -721,6 +721,10 @@ def list_entries(
     from app.services.analyst.progression_db import entry_fields as progression_fields
 
     prog = progression_fields(db, list(rows), now)
+    # 17/12/2026: progressioni Segni X e X PT (campo aggiunto, solo per le X e le X PT dell'analista con la progressione)
+    from app.services.analyst.segni_db import entry_fields as segni_fields
+
+    segni = segni_fields(db, list(rows), now)
     return {
         "entries": [
             {
@@ -731,6 +735,7 @@ def list_entries(
                 "coverage": e.id in covered,
                 "out_of_perimeter": not league_admitted(e.country_name, e.league_name),
                 "progression": prog.get(e.id),
+                "segni": segni.get(e.id),
             }
             for e in rows
         ]
@@ -1765,6 +1770,12 @@ def reports(
     out["rule_value"] = rule_value(
         db, [e for e in rows if not e.is_live], codes, scope=_scope(principal, user_id), date_from=date_from, date_to=date_to, rule=rule, alert=alert
     )
+    # 16-17/12/2026 (Capitolo 2 e risposta 4): sotto 1,45 / da 1,45 in su per analista, e quota presa contro Bet365
+    from app.services.analyst.report_16dic import book_compare, quota_145
+
+    who = _names(db, {e.user_id for e in rows})
+    out["quota_145"] = quota_145(rows, _progression_money(db, rows), who)
+    out["book_compare"] = book_compare(rows, who)
     out["live"] = {
         "kind": kind if kind in ("pre", "live") else "tutte",
         "entries": len(all_live),
@@ -1787,6 +1798,13 @@ def _progression_money(db: Session, rows: list[AnalystEntry]) -> dict[int, tuple
         e = by_id.get(int(pe.entry_id))
         if e is not None and pe.stake:
             out[e.id] = progression_money(e, pe.stake, pe.profit, pe.quota)
+    # 17/12/2026: le giocate nelle progressioni Segni X e X PT portano la loro puntata (una giocata sta in una sola)
+    from app.models.analyst_segni import AnalystSegniEntry
+
+    for se in db.execute(select(AnalystSegniEntry).where(AnalystSegniEntry.active_key.in_(list(by_id)))).scalars():
+        e = by_id.get(int(se.entry_id))
+        if e is not None and se.stake and e.id not in out:
+            out[e.id] = progression_money(e, se.stake, se.profit, se.quota)
     return out
 
 

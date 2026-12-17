@@ -23,6 +23,7 @@ from app.core.user_auth import Principal
 from app.models.analyst_journal import AnalystEntry
 from app.models.analyst_progression import PROG_CLOSED, AnalystProgression
 from app.routes.analyst_journal import _health_token, _writer, journal_principal
+from app.services.analyst import day_limits
 from app.services.analyst import progression as calc
 from app.services.analyst import progression_db as pdb
 from app.services.analyst.journal import settle_entries
@@ -103,9 +104,18 @@ def list_progressions(principal: Principal = Depends(journal_principal), db: Ses
         if prog is not None:
             mine = pdb.summary(db, prog, now, rules, pdb.names(db, {prog.user_id}))
     out: dict[str, Any] = {"mine": mine, "is_admin": principal.is_admin, "rules": rules}
+    # 17/12/2026: tetto di giocate al giorno (campo aggiunto). L'analista vede il suo, l'amministratore tutti.
+    limits = day_limits.load(db)
+    out["day_limits"] = {str(k): v for k, v in limits.items() if principal.is_admin or k == me}
     if principal.is_admin:
         out["admin"] = pdb.admin_overview(db, now)
     return out
+
+
+def _cap_reason(body: dict[str, Any]) -> str | None:
+    """Motivo per entrare oltre il tetto di giocate al giorno (17/12/2026), se scritto."""
+    text = str(body.get("cap_reason") or "").strip()
+    return text or None
 
 
 @router.get("/rules")
@@ -213,7 +223,9 @@ def export_months(pid: int, principal: Principal = Depends(journal_principal), d
 
 
 @router.get("/{pid}/check/{entry_id}")
-def check_entry(pid: int, entry_id: int, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+def check_entry(
+    pid: int, entry_id: int, cap_reason: str | None = None, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     """Il riquadro di conferma (P2b): puntata, vincita possibile, i 5 controlli ed esposizione dopo."""
     prog = _visible(db, principal, pid)
     entry = db.get(AnalystEntry, entry_id)
@@ -223,7 +235,7 @@ def check_entry(pid: int, entry_id: int, principal: Principal = Depends(journal_
     refresh_before_stake(db, now)  # 12/12/2026: la puntata parte dalla cassa di adesso
     _refresh(db, prog.user_id, now)
     db.refresh(prog)
-    return pdb.check_entry(db, prog, entry, now)
+    return pdb.check_entry(db, prog, entry, now, cap_reason)
 
 
 @router.get("/{pid}/stake-preview")
@@ -250,7 +262,7 @@ def add_entry(pid: int, body: dict[str, Any], principal: Principal = Depends(jou
     if entry is None:
         raise HTTPException(status_code=404, detail="Giocata non trovata")
     settle_entries(db, user_id=prog.user_id)
-    return {"added": _run(pdb.add_entry, db, prog, entry, _uid(principal))}
+    return {"added": _run(pdb.add_entry, db, prog, entry, _uid(principal), None, _cap_reason(body))}
 
 
 @router.post("/{pid}/entries/{entry_id}/remove")
@@ -268,14 +280,14 @@ def check_combo(pid: int, body: dict[str, Any], principal: Principal = Depends(j
     refresh_before_stake(db, now)
     _refresh(db, prog.user_id, now)
     db.refresh(prog)
-    return _run(pdb.check_combo, db, prog, body.get("entry_ids"), body.get("quota"), now)
+    return _run(pdb.check_combo, db, prog, body.get("entry_ids"), body.get("quota"), now, _cap_reason(body))
 
 
 @router.post("/{pid}/combos")
 def add_combo(pid: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
     prog = _own(db, principal, pid)
     settle_entries(db, user_id=prog.user_id)
-    return {"added": _run(pdb.add_combo, db, prog, body.get("entry_ids"), body.get("quota"), _uid(principal))}
+    return {"added": _run(pdb.add_combo, db, prog, body.get("entry_ids"), body.get("quota"), _uid(principal), None, _cap_reason(body))}
 
 
 @router.post("/{pid}/combos/{row_id}/remove")
@@ -351,6 +363,25 @@ def approve_month(mid: int, principal: Principal = Depends(journal_principal), d
     _admin(principal)
     m = _run(pdb.approve_month, db, mid, _uid(principal))
     return {"id": m.id, "status": m.status}
+
+
+@router.patch("/day-limits")
+def patch_day_limit(body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Tetto di giocate con soldi veri al giorno per un analista (risposta 5 di Giovanni, 17/12/2026). Vuoto = nessuno."""
+    _admin(principal)
+    try:
+        uid = int(body.get("user_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="user_id mancante") from None
+    before = day_limits.limit_for(db, uid)
+    try:
+        after = day_limits.save(db, uid, body.get("limit"), _uid(principal))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    who = pdb.names(db, {uid}).get(uid, f"analista {uid}")
+    pdb.log(db, None, _uid(principal), "tetto_giorno", f"Tetto di giocate al giorno di {who}: {before or 'nessuno'} → {after or 'nessuno'}")
+    db.commit()
+    return {"user_id": uid, "limit": after}
 
 
 @router.patch("/rules")
