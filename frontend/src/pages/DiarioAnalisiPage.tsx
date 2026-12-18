@@ -62,6 +62,8 @@ import {
   type NewsReportRow,
   NEWS_ANSWERS,
   type JournalReport,
+  type MarketBandRow,
+  type MarketBands,
   type ReportKind,
   type MarketInfo,
   type MarketRule,
@@ -1547,8 +1549,10 @@ function RuleValuePanel({ value, rule, alert, onRule, onAlert }: { value: RuleVa
     perimetro: 'bg-slate-100 text-slate-500',
     oltre_soglia: 'bg-amber-50 text-amber-800',
     ipotesi_2: 'bg-amber-50 text-amber-800',
+    dati_da_verificare: 'bg-amber-50 text-amber-800',
   }
-  const rows = [...value.groups, value.hypothesis, ...(value.advice_row ? [value.advice_row] : [])]
+  // ritocchi del 17/12/2026 (ritocco 3): riga «con dati da verificare» (giocate salvate dal 18/12)
+  const rows = [...value.groups, value.hypothesis, ...(value.advice_row ? [value.advice_row] : []), ...(value.data_row ? [value.data_row] : [])]
   return (
     <section className={`${todayCard} ${todayCardPadding}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1763,11 +1767,12 @@ function ReportTab({ filters }: { filters: Filters }) {
         <Tile label="Giocate" value={String(t.entries)} sub={`${t.settled} chiuse`} />
         <Tile label="Resa" value={pct(t.win_pct)} sub={`pareggio ${pct(t.breakeven_pct)}`} />
         <Tile label="Quota media" value={dec2(t.avg_quota)} />
-        <Tile label="A 1 unità" value={unitsText(t.profit_units)} tone={t.profit_units > 0 ? 'pos' : t.profit_units < 0 ? 'neg' : undefined} sub={`ROI ${pct(t.roi_units_pct)}`} />
+        {/* ritocchi del 17/12/2026 (ritocco 4): nomi più chiari, sotto il valore in unità */}
+        <Tile label="Resa a puntata fissa" value={pct(t.roi_units_pct)} tone={t.profit_units > 0 ? 'pos' : t.profit_units < 0 ? 'neg' : undefined} sub={unitsText(t.profit_units)} />
         {euro ? (
           <>
             <Tile label="Profitto" value={money(t.profit)} tone={t.profit > 0 ? 'pos' : t.profit < 0 ? 'neg' : undefined} />
-            <Tile label="ROI in euro" value={pct(t.roi_pct)} />
+            <Tile label="Resa sulle puntate vere" value={pct(t.roi_pct)} />
             <Tile label="Puntato" value={formatEuro(t.staked)} />
             <Tile label="Guadagno orario" value={t.profit_per_hour !== null ? money(t.profit_per_hour) : '—'} />
           </>
@@ -1779,6 +1784,7 @@ function ReportTab({ filters }: { filters: Filters }) {
 
       {/* modifica 10 (24/11/2026): le due formule del CLV una accanto all'altra, con media e giocate positive */}
       <ClvTwoColumns t={t} />
+      {report.market_bands ? <MarketBandsSection bands={report.market_bands} /> : null}
       {report.rule_value ? <RuleValuePanel value={report.rule_value} rule={rule} alert={alert} onRule={setRule} onAlert={setAlert} /> : null}
 
       <OddsMovesReport />
@@ -1896,7 +1902,94 @@ function AnalystThermometer({ t }: { t: ReportRow }) {
           </p>
         </div>
       </div>
+      {/* ritocchi del 17/12/2026 (ritocco 4): riga fissa */}
+      <p className="mt-2 text-[13px] font-medium text-slate-700">
+        Il vantaggio si giudica con le vinte contro le attese e con il CLV, non con la percentuale di vinte.
+      </p>
     </section>
+  )
+}
+
+/** Per mercato e fascia di quota (ritocchi del 17/12/2026, ritocco 2): A = giocate degli analisti, B = tutta la tabella
+ *  del Diario (il mercato). Due metri diversi, mai mescolati. */
+function MarketBandsSection({ bands }: { bands: MarketBands }) {
+  const b = bands.b
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`} data-testid="mercato-fascia">
+      <h3 className={todaySectionTitle}>Per mercato e fascia di quota</h3>
+      <p className="mt-0.5 text-[13px] text-slate-500">Cumulative: tutto il periodo scelto nei filtri («Tutto» se non ne scegli uno).</p>
+      <h4 className="mt-3 text-[14px] font-semibold text-slate-800">Tabella A · Giocate degli analisti</h4>
+      <p className="text-[12px] text-slate-500">
+        Stesse giocate del termometro: {bands.a.total} chiuse (nulle e aperte escluse). Resa a puntata fissa alla quota presa; attese = somma delle
+        probabilità di chiusura senza margine.
+      </p>
+      <MarketBandTable rows={bands.a.rows} countLabel="Giocate" />
+      <h4 className="mt-4 text-[14px] font-semibold text-slate-800">Tabella B · Tutta la tabella del Diario (il mercato, quota del mattino)</h4>
+      <p className="text-[12px] text-slate-500">
+        Tutti i segni di tutte le gare finite{b.from && b.to ? ` dal ${ddmmyy(b.from)} al ${ddmmyy(b.to)}` : ''}, giocati o no: {b.total.toLocaleString('it-IT')} segni.{' '}
+        {b.clv_from ? `CLV e vinte attese dal ${ddmmyy(b.clv_from)} (da quel giorno si legge la chiusura di tutte le gare).` : 'CLV e vinte attese: n.d. finché non c\'è la chiusura di tutte le gare (letta dal 18/12/2026).'}
+      </p>
+      <MarketBandTable rows={b.rows} countLabel="Segni" />
+      <p className="mt-2 text-[13px] italic text-slate-600">Se una riga perde anche nella Tabella B, il problema è il segno, non l&apos;analista.</p>
+    </section>
+  )
+}
+
+function ddmmyy(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  return `${d}/${m}/${y}`
+}
+
+function signedPct1(v: number | null): string {
+  if (v == null) return 'n.d.'
+  const n = v * 100
+  const t = Math.abs(n).toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  return n > 0.04 ? `+${t}%` : n < -0.04 ? `−${t}%` : `${t}%`
+}
+
+function signedInt(v: number): string {
+  const n = Math.round(v * 100)
+  return n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '0'
+}
+
+function MarketBandTable({ rows, countLabel }: { rows: MarketBandRow[]; countLabel: string }) {
+  if (!rows.length) return <p className="mt-1 text-[13px] text-slate-500">Nessun dato nel periodo.</p>
+  const tone = (v: number | null) => (v != null && v < 0 ? 'text-rose-700' : 'text-slate-800')
+  return (
+    <div className="mt-1.5 overflow-x-auto overscroll-x-contain">
+      <table className="w-full min-w-[640px] text-[13px] tabular-nums">
+        <thead>
+          <tr className="border-b border-slate-200 text-[12px] text-slate-500">
+            <th className="py-1 pr-2 text-left font-medium">Gruppo</th>
+            <th className="py-1 pr-2 text-left font-medium">Fascia quota</th>
+            <th className="py-1 pr-2 text-right font-medium">{countLabel}</th>
+            <th className="py-1 pr-2 text-right font-medium">Vinte</th>
+            <th className="py-1 pr-2 text-right font-medium" title="Vinte attese dalla chiusura senza margine (solo le giocate con la chiusura letta)">Attese</th>
+            <th className="py-1 pr-2 text-right font-medium" title="Resa a puntata fissa">Resa</th>
+            <th className="py-1 pr-2 text-right font-medium" title="Quota × probabilità di chiusura senza margine − 1 (media)">CLV</th>
+            <th className="py-1 pr-2 text-left font-medium" title="Intervallo al 95% della resa">IC 95%</th>
+            <th className="py-1 text-left font-medium" />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={`${r.group}-${r.band}`} className="border-b border-slate-100">
+              <td className="py-1.5 pr-2 text-slate-800">{r.group_label}</td>
+              <td className="py-1.5 pr-2 text-slate-700">{r.band_label}</td>
+              <td className="py-1.5 pr-2 text-right">{r.n.toLocaleString('it-IT')}</td>
+              <td className="py-1.5 pr-2 text-right">{r.won.toLocaleString('it-IT')}</td>
+              <td className="py-1.5 pr-2 text-right" title={r.clv_n ? `su ${r.clv_n} con la chiusura: vinte ${r.exp_won}` : undefined}>
+                {r.expected == null ? 'n.d.' : r.expected.toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+              </td>
+              <td className={`py-1.5 pr-2 text-right font-semibold ${tone(r.roi)}`}>{signedPct1(r.roi)}</td>
+              <td className={`py-1.5 pr-2 text-right ${tone(r.clv)}`}>{signedPct1(r.clv)}</td>
+              <td className="whitespace-nowrap py-1.5 pr-2 text-slate-600">{r.ci_low != null && r.ci_high != null ? `da ${signedInt(r.ci_low)} a ${signedInt(r.ci_high)}` : 'n.d.'}</td>
+              <td className="whitespace-nowrap py-1.5 text-[12px] text-orange-700">{r.small ? 'campione piccolo' : ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
@@ -2129,11 +2222,11 @@ function ReportTable({
                   <th className="px-3 py-2 text-right font-medium">Differenza</th>
                 </>
               ) : null}
-              <th className="px-3 py-2 text-right font-medium">A 1 unità</th>
+              <th className="px-3 py-2 text-right font-medium">Resa a puntata fissa</th>
               {showMoney ? (
                 <>
                   <th className="px-3 py-2 text-right font-medium">Profitto</th>
-                  <th className="px-3 py-2 text-right font-medium">ROI</th>
+                  <th className="px-3 py-2 text-right font-medium">Resa sulle puntate vere</th>
                   <th className="px-3 py-2 text-right font-medium">Ore</th>
                   <th className="px-4 py-2 text-right font-medium">€/ora</th>
                 </>
@@ -2163,7 +2256,14 @@ function ReportTable({
                     </>
                   ) : null}
                   <td className={`px-3 py-2 text-right tabular-nums ${row.profit_units > 0 ? 'text-emerald-700' : row.profit_units < 0 ? 'text-rose-700' : ''}`}>
-                    {row.settled ? unitsText(row.profit_units) : '—'}
+                    {row.settled ? (
+                      <>
+                        {pct(row.roi_units_pct)}
+                        <span className="block text-[11px] text-slate-500">{unitsText(row.profit_units)}</span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   {showMoney ? (
                     <>

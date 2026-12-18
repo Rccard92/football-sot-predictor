@@ -19,7 +19,7 @@ import { getCecchinoTodayDetail, type CecchinoTodayDetailResponse } from '../../
 import { CecchinoTodayKpiPanel } from '../cecchino/CecchinoTodayKpiPanel'
 import { todayCard, todayCardPadding } from '../cecchino/cecchinoTodayStyles'
 import { JournalDialog } from './AddToJournalButton'
-import { ClassPill, ContextSection, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, PhaseLine, SaveButton, SignsTable, StickySave } from './DiarioScheda'
+import { ClassPill, ContextSection, DataCheckBox, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, PhaseLine, SaveButton, SignsTable, StickySave } from './DiarioScheda'
 import { C, OUTCOME_FILL, matchTypeTitle } from './diarioFormat'
 import { FormVerdictBadge } from './FormVerdictBadge'
 import { LateSaveButton } from './LateSave'
@@ -984,6 +984,8 @@ function MatchDetail({
         ))}
       </div>
 
+      {/* ritocchi del 17/12/2026 (ritocco 3): in alto, solo un avviso */}
+      <DataCheckBox check={row.data_verify} />
       <SectionIndex fixtureId={row.today_fixture_id} />
       <EntryReminder row={row} />
       <FiveBoxes row={row} />

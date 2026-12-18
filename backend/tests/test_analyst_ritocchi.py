@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import BigInteger, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import sessionmaker
@@ -20,6 +20,11 @@ from app.models.analyst_sign_daily import AnalystSignDaily
 from app.models.app_user import AppUser
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
 from app.services.analyst import storico as S
+
+
+@compiles(BigInteger, "sqlite")
+def _bigint_on_sqlite(_type, _compiler, **_kw):  # noqa: ANN001 - id BigInteger: su sqlite si numera da solo solo se INTEGER
+    return "INTEGER"
 
 
 @compiles(JSONB, "sqlite")
@@ -300,7 +305,7 @@ def test_routes_save_storico_and_data_check_and_formats(db, monkeypatch):
         client = TestClient(app)
         base = "/api/analyst-journal"
         info = client.get(f"{base}/fixture/50").json()
-        assert info["data_check"] == {"flag": True, "reasons": [S.REASON_NO_FORMAT]}
+        assert info["data_verify"] == {"flag": True, "reasons": [S.REASON_NO_FORMAT]}
         body = {"today_fixture_id": 50, "market_key": "UNDER_3_5", "quota": 1.62, "bookmaker": "Bet365",
                 "risk_note": "gol presto di una delle due squadre", "news": {"answer": "no"}, "data_checked": True}
         res = client.post(f"{base}/entries", json=body)

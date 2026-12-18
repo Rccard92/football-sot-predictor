@@ -187,6 +187,9 @@ export type JournalEntry = {
   tech?: TechSheet | null
   /** «Notizia dell'ultima ora?» (16/12/2026); null per le giocate salvate prima */
   news?: EntryNews | null
+  /** ritocchi del 17/12/2026: storico mostrato al salvataggio e «dati da verificare»; null per le giocate di prima */
+  storico?: SavedStorico | null
+  data_check?: (DataCheck & { confirmed?: boolean }) | null
   /** 03/12/2026: copertura (prompt 19) e campionato fuori perimetro (prompt 13), calcolati in lettura */
   coverage?: boolean
   out_of_perimeter?: boolean
@@ -214,6 +217,47 @@ export type FixtureInfo = {
   markets: (MarketInfo & { quota_book: number | null; prob_cecchino: number | null })[]
   hints: Record<string, string>
   my_entries: JournalEntry[]
+  /** ritocchi del 17/12/2026 (ritocco 3): riquadro giallo e conferma «Ho controllato i dati» */
+  data_verify?: DataCheck
+}
+
+/** Ritocchi del 17/12/2026 (versione 2 del 18/12) */
+export type DataCheck = { flag: boolean; reasons: string[] }
+export type ScartoBand = 'lt0' | '0_5' | '5_10' | '10_15' | '15p'
+/** storico del segno: resa passata dello stesso segno con scarto della stessa fascia (tutta la tabella del Diario) */
+export type Storico = {
+  n: number
+  roi: number | null
+  ci_low: number | null
+  ci_high: number | null
+  /** sotto 100 gare: «pochi dati» */
+  few: boolean
+  /** verde solo se tutto l'intervallo al 95% sta sopra zero */
+  green: boolean
+  band: ScartoBand
+  band_label: string
+  computed_at: string | null
+}
+export type SavedStorico = Partial<Storico> & { scarto: number; version?: string }
+export type MarketBandRow = {
+  group: string
+  group_label: string
+  band: string
+  band_label: string
+  n: number
+  won: number
+  roi: number | null
+  ci_low: number | null
+  ci_high: number | null
+  clv: number | null
+  clv_n: number
+  expected: number | null
+  exp_won: number
+  small: boolean
+}
+export type MarketBands = {
+  a: { rows: MarketBandRow[]; total: number }
+  b: { rows: MarketBandRow[]; total: number; clv_from: string | null; from: string | null; to: string | null; computed_at: string | null }
 }
 
 export type CycleState = {
@@ -303,6 +347,8 @@ export type JournalReport = {
   book_compare?: BookCompareRow[]
   /** 16/12/2026 (Parte B): conto mensile per risposta alla domanda «Notizia dell'ultima ora?» */
   news?: NewsReportRow[]
+  /** ritocchi del 17/12/2026 (ritocco 2): per mercato e fascia di quota, A = giocate, B = tutta la tabella */
+  market_bands?: MarketBands
 }
 
 export type BookCompareRow = {
@@ -341,6 +387,8 @@ export type RuleValue = {
   alert_rows?: RuleGroup[]
   /** riga informativa: giocate oltre la soglia consigliata (prompt 21) */
   advice_row?: RuleGroup
+  /** ritocchi del 17/12/2026: giocate salvate con «dati da verificare» */
+  data_row?: RuleGroup
   rule: string | null
   alert: string | null
   rule_filters: string[]
@@ -371,6 +419,8 @@ export type EntryInput = {
   live?: boolean
   /** «Notizia dell'ultima ora?» (16/12/2026, Parte B): obbligatoria per tutte le giocate */
   news?: NewsInput
+  /** ritocchi del 17/12/2026: l'analista ha premuto «Ho controllato i dati» (non blocca mai il salvataggio) */
+  data_checked?: boolean
 }
 
 // --- Notizia dell'ultima ora (Parte B del prompt unico del 16/12/2026) ---
@@ -661,6 +711,8 @@ export type Reliability = { level: 'green' | 'yellow' | 'red'; red: string[]; ye
 export type TableBlockKey = 'forma_casa' | 'forma_fuori' | 'forma_totale_casa' | 'forma_totale_fuori'
 export type MatchTableRow = {
   today_fixture_id: number
+  /** ritocchi del 17/12/2026 (ritocco 3): riquadro giallo «Dati da verificare» (data_check e' il controllo delle squadre) */
+  data_verify?: DataCheck
   scan_date: string
   kickoff: string | null
   country: string | null
@@ -739,6 +791,10 @@ export type EvaluatedSign = {
   quota_cecchino: number | null
   prob_cecchino: number | null
   value: number | null
+  /** ritocchi del 17/12/2026: scarto = quota Bet365 ÷ quota Cecchino − 1 (lo stesso numero di «value»), fascia e storico */
+  scarto?: number | null
+  scarto_band?: ScartoBand | null
+  storico?: Storico | null
   state: SignState
   reasons: SignReason[]
   notes: SignReason[]

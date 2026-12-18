@@ -20,6 +20,7 @@ import {
 } from '../../lib/analystJournalApi'
 import { addEntry, eur, listProgressions, stakePreview, type ProgSummary, type StakePreview } from '../../lib/progressionApi'
 import { C, hhmm, q2, quoteSourceText, signLabel } from './diarioFormat'
+import { DataCheckBox } from './DiarioScheda'
 import { NewsQuestion } from './NewsQuestion'
 import { OddsAge } from './OddsAge'
 
@@ -133,6 +134,8 @@ export function JournalDialog({
   const [photos, setPhotos] = useState<StagedPhoto[]>([])
   const [photoError, setPhotoError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // ritocchi del 17/12/2026 (ritocco 3): conferma con un clic «Ho controllato i dati», mai un blocco
+  const [askData, setAskData] = useState(false)
   const [check, setCheck] = useState<PlayCheck | null>(null)
 
   useEffect(() => {
@@ -249,7 +252,7 @@ export function JournalDialog({
     setPhotos(next)
   }
 
-  const save = async () => {
+  const save = async (dataConfirmed = false) => {
     if (!market) return setError('Scegli il pronostico')
     if (!(quotaValue > 1)) return setError('Scrivi la quota presa')
     if (!bookmaker.trim()) return setError('Scrivi il bookmaker della quota presa')
@@ -261,6 +264,11 @@ export function JournalDialog({
     if (risk.trim().length < RISK_MIN) return setError(`Scrivi cosa potrebbe smentire questa giocata (almeno ${RISK_MIN} caratteri)`)
     if (exception && exceptionReason.trim().length < EXCEPTION_MIN) return setError(`Scrivi il motivo dell'eccezione: senza motivo non si salva (almeno ${EXCEPTION_MIN} caratteri)`)
     if (photos.some((p) => p.caption.trim().length < CAPTION_MIN)) return setError(`Ogni foto ha bisogno della didascalia (almeno ${CAPTION_MIN} caratteri)`)
+    if (info?.data_verify?.flag && !dataConfirmed) {
+      setError(null)
+      return setAskData(true)
+    }
+    setAskData(false)
     const minutes = Math.max(1, Math.round((Date.now() - openedAt.current) / 60000))
     setBusy(true)
     setError(null)
@@ -280,6 +288,7 @@ export function JournalDialog({
         exception,
         exception_reason: exception ? exceptionReason.trim() : undefined,
         minutes_spent: minutes,
+        data_checked: Boolean(info?.data_verify?.flag && dataConfirmed),
       })
       rememberBookmaker(bookmaker.trim())
       let progMsg: string | null = null
@@ -344,6 +353,7 @@ export function JournalDialog({
           </button>
         </div>
 
+        <DataCheckBox check={info?.data_verify} />
         {fx?.started ? <p className="text-sm text-rose-700">La partita è già iniziata: non si può più aggiungere.</p> : null}
         {already.length ? (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
@@ -512,7 +522,23 @@ export function JournalDialog({
           </p>
         ))}
         {error ? <p className="text-sm text-rose-700">{error}</p> : null}
-        <div className="flex justify-end gap-2">
+        {askData ? (
+          <section className="rounded-xl border-2 border-slate-800 p-3" role="alertdialog" aria-label="Questa gara ha dati da verificare" data-testid="conferma-dati">
+            <p className="text-[14px] font-semibold text-slate-900">
+              Salva giocata · {signLabel(info?.markets.find((m) => m.key === market)?.label ?? market)} a {quotaValue > 1 ? q2(quotaValue) : 'n.d.'}
+            </p>
+            <p className="mt-1 text-[13px] text-slate-700">Questa gara ha dati da verificare: {(info?.data_verify?.reasons ?? []).join(' · ')}.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" onClick={() => void save(true)} disabled={busy} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
+                {busy ? 'Salvo…' : 'Ho controllato i dati'}
+              </button>
+              <button type="button" onClick={() => setAskData(false)} disabled={busy} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                Annulla
+              </button>
+            </div>
+          </section>
+        ) : null}
+        <div className={`flex justify-end gap-2 ${askData ? 'hidden' : ''}`}>
           <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50" disabled={busy}>
             Annulla
           </button>

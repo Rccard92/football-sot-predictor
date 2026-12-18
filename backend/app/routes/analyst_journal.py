@@ -371,7 +371,7 @@ def match_table(
         r["others_played"] = sum(1 for e in plays if e.user_id != me)
         # ritocchi del 17/12/2026: scarto, fascia e storico per segno; «dati da verificare» della gara
         r["evaluation"] = attach_storico(evaluations[r["today_fixture_id"]], smap)
-        r["data_check"] = data_check(r)
+        r["data_verify"] = data_check(r)  # «data_check» della riga e' gia' il controllo dei dati delle squadre
         r["expected_goals"] = expected.get(r["today_fixture_id"]) or _expected_from_probs(r["evaluation"])
         # colori delle quote con le regole di acquisto di oggi (07/11/2026)
         r["quotes"] = [
@@ -548,7 +548,7 @@ def fixture_info(
         "hints": checklist_hints(db, fx, market_key),
         "my_entries": mine,
         # ritocchi del 17/12/2026 (ritocco 3): riquadro giallo e conferma «Ho controllato i dati» prima di salvare
-        "data_check": _fixture_data_check(db, fx),
+        "data_verify": _fixture_data_check(db, fx),
     }
 
 
