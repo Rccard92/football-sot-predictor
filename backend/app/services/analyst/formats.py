@@ -18,6 +18,7 @@ gruppi della seconda fase come «Relegation Play-offs»). Qui si scrive A MANO, 
 - tabella_annuale: Apertura/Clausura con retrocessione o coppe sulla tabella annuale (si scrive il motivo, non si
   calcola);
 - playoff: formato della fase finale («semifinali andata e ritorno, finale secca»);
+- gironi: quante zone o conference separate (2 per Argentina e MLS): le squadre di un girone sono squadre / gironi;
 - verificato: False finche' il CF non controlla la riga (Salute dei dati conta le righe da verificare);
 - fase: nome della prima fase quando la stagione continua dopo (06/12/2026, Malta «fase di apertura»): il badge conta
   fino alla fine di quella fase («ultime 2 giornate della fase di apertura»), senza stato delle squadre e senza P27.
@@ -65,6 +66,8 @@ class LeagueFormat:
     note: str | None = None
     verificato: bool = False
     fase: str | None = None
+    # 19/12/2026: zone o conference separate (Argentina LPF e Primera Nacional, MLS): ognuno gioca nel suo girone
+    gironi: int = 1
 
     @property
     def europe(self) -> bool:
@@ -219,14 +222,14 @@ FORMATS: tuple[LeagueFormat, ...] = (
     _f("Mexico", "Liga MX", 1, squadre=18, giornate=17, zone=((1, 6, "playoff", "la liguilla diretta (prime 6)"), (7, 10, "playoff", "il play-in (7ª-10ª)")),
        tabella_annuale="nessuna retrocessione", playoff="play-in gara secca, liguilla andata e ritorno"),
     # CF 18/12: 30 squadre in 2 zone da 15, 16 giornate per torneo, prime 8 di ogni zona agli ottavi
-    _f("Argentina", "Liga Profesional Argentina", 1, squadre=30, giornate=16, playoff="ottavi, quarti e semifinali gara secca, finale secca",
+    _f("Argentina", "Liga Profesional Argentina", 1, squadre=30, giornate=16, gironi=2, playoff="ottavi, quarti e semifinali gara secca, finale secca",
        note="2 zone da 15: prime 8 di ogni zona agli ottavi (zone non calcolate)",
        tabella_annuale="retrocessione sulla tabella annuale e sulla media punti: non calcolata"),
     # CF 18/12: 36 squadre in 2 zone da 18, 34 giornate
-    _f("Argentina", "Primera Nacional", 2, squadre=36, giornate=34, playoff="fase finale gara secca", note="2 zone da 18 (zone non calcolate)"),
+    _f("Argentina", "Primera Nacional", 2, squadre=36, giornate=34, gironi=2, playoff="fase finale gara secca", note="2 zone da 18 (zone non calcolate)"),
     # CF 18/12 (Fox Sports e Goal, 19/3/2026): stagione «sprint» 2027, da febbraio ad aprile. Il 2027/28 estate-primavera,
     # da fine luglio 2027, sara' una riga nuova.
-    _f("USA", "Major League Soccer", 1, squadre=30, giornate=14,
+    _f("USA", "Major League Soccer", 1, squadre=30, giornate=14, gironi=2,
        playoff="prime 8 di ogni conference, eliminazione diretta, finale a fine maggio",
        note="stagione sprint 2027: 14 partite solo contro la propria conference; due conference: zone non calcolate"),
 )
@@ -341,6 +344,7 @@ def all_formats() -> list[dict[str, Any]]:
             "playoff": f.playoff,
             "note": f.note,
             "verificato": f.verificato,
+            "gironi": f.gironi,
             "fase": f.fase,
         }
         for f in FORMATS

@@ -243,7 +243,7 @@ def test_formats_after_cf_check_18dic():
     assert uy.squadre == 16 and uy.giornate is None  # Intermedio 7 e Clausura 15 sulla stessa riga: dal calendario
     assert (format_of("Argentina", "Liga Profesional Argentina").giornate, format_of("Argentina", "Primera Nacional").giornate) == (16, 34)
     mls = format_of("USA", "Major League Soccer")
-    assert (mls.squadre, mls.giornate) == (30, 14) and "sprint" in mls.note
+    assert (mls.squadre, mls.giornate, mls.gironi) == (30, 14, 2) and "sprint" in mls.note
     assert format_of("Ecuador", "Liga Pro").note is None and format_of("Ecuador", "Liga Pro").punti_fase == "interi"
     assert "non confermato" in format_of("Colombia", "Primera A").note and format_of("Colombia", "Primera A").verificato
     assert format_of("Kosovo", "Superliga").verificato and format_of("Bolivia", "Primera División").verificato is False
