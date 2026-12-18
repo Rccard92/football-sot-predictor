@@ -170,7 +170,7 @@ def test_table_b_week_recount_and_clv_from(db):
     assert secchi["200p"]["n"] == 2 and secchi["200p"]["won"] == 1 and secchi["200p"]["roi"] == pytest.approx(0.0)
     low = secchi["145_159"]
     # chiusura g4: probabilita' senza margine di HOME = (1/2,5) / (1/2,5 + 1/3 + 1/3) = 0,375; CLV = 1,50 x 0,375 - 1
-    assert low["clv_n"] == 1 and low["clv"] == pytest.approx(1.5 * 0.375 - 1, abs=1e-3) and low["expected"] == pytest.approx(0.375, abs=1e-3)
+    assert low["clv_n"] == 1 and low["clv"] == pytest.approx(1.5 * 0.375 - 1, abs=1e-3) and low["expected"] == pytest.approx(0.375, abs=0.006)  # attese scritte a 2 decimali (0,38)
     assert low["small"] and low["n"] == 1
     # solo il 10/12 (filtro del periodo): niente CLV
     only = S.table_b(db, date_from=D1, date_to=D1)
