@@ -445,7 +445,7 @@ function SignRow({ s, selected, onPick, narrow, stale, pin }: { s: EvaluatedSign
           {pct0(s.prob_cecchino)}
         </td>
         {narrow ? null : (
-          <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
+          <td className="px-1 py-1.5 text-right tabular-nums text-slate-600" data-testid="scarto">
             {signedPct(s.scarto ?? s.value)}
           </td>
         )}
@@ -574,8 +574,8 @@ export function SignsTable({
             </th>
             {narrow ? null : (
               <>
-                {/* ritocchi del 17/12/2026 (ritocco 1): «valore» diventa «scarto», senza verde; accanto lo storico */}
-                <th className="w-[50px] px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }} title={SCARTO_HELP}>
+                {/* ritocchi del 17/12/2026 (ritocco 1): «valore» diventa «scarto», grigio neutro (mai verde, anche col tema del marchio); accanto lo storico */}
+                <th className="w-[50px] px-1 py-1 text-right font-medium" title={SCARTO_HELP}>
                   scarto
                 </th>
                 <th className="w-[88px] px-1 py-1 text-right font-medium" title={STORICO_HELP}>

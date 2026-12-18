@@ -443,7 +443,7 @@ function FormNotes() {
     <ul className="list-disc space-y-0.5 pl-4 text-[13px] text-slate-700">
       <li>
         <b>Q</b> = la quota usata dalle regole: la seconda lettura Bet365 (75&apos; prima del via) se c&apos;è, altrimenti quella del mattino. Stati, colori, R1,
-        valore e conteggi si calcolano su Q; le giocate già salvate non cambiano.
+        scarto e conteggi si calcolano su Q; le giocate già salvate non cambiano.
       </li>
       <li>
         <b>Tre stati</b>: giocabile (quota nella fascia, nessuna regola di blocco); fuori fascia (quota fuori dalla fascia); bloccato (R1, R2 PT, anomalia
