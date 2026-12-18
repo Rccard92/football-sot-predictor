@@ -215,11 +215,38 @@ def test_data_check_reasons():
     }
     out = S.data_check(row)
     assert out == {"flag": True, "reasons": [S.REASON_NO_FORMAT, S.REASON_SECOND_READ, S.REASON_PENALTY]}
-    # Serie A ha la riga (anche se ancora da controllare: non conta, risposta del 18/12); l'affidabilita' rossa non conta
+    # Serie A ha la riga controllata; l'affidabilita' rossa non conta
     ok = S.data_check({"country": "Italy", "league": "Serie A", "reliability": {"level": "red", "red": ["x"], "yellow": []}})
     assert ok == {"flag": False, "reasons": []}
     # gara fuori dalla Tabella: paese e campionato della partita
     assert S.data_check(None, "Nowhere", "X")["reasons"] == [S.REASON_NO_FORMAT]
+    # dal 19/12: riga ancora da controllare (una delle 9 lasciate dal CF)
+    assert S.data_check(None, "Bulgaria", "First League") == {"flag": True, "reasons": [S.REASON_ROW_TO_CHECK]}
+
+
+def test_formats_after_cf_check_18dic():
+    """Risposte del CF del 18/12 sera: 88 righe, 9 da controllare, 7 corrette o compilate, note di Colombia ed Ecuador."""
+    from app.services.analyst.formats import DA_CONTROLLARE, all_formats, format_of
+
+    rows = all_formats()
+    assert len(rows) == 88
+    left = {(r["country"], r["league"]) for r in rows if not r["verificato"]}
+    assert left == set(DA_CONTROLLARE) and len(left) == 9
+    be = format_of("Belgium", "Jupiler Pro League")
+    assert (be.squadre, be.giornate, be.tagli, be.dimezzati) == (18, 34, (), False)
+    assert be.zone == ((1, 1, "titolo"), (17, 18, "retrocessione")) and be.verificato
+    l3 = format_of("France", "Ligue 3")
+    assert (3, 6, "playoff") in l3.zone and (16, 18, "retrocessione") in l3.zone and l3.note is None
+    rs = format_of("Serbia", "Super Liga")
+    assert (rs.squadre, rs.giornate, rs.tagli) == (14, 26, (6,)) and (11, 14, "retrocessione") in rs.zone
+    uy = format_of("Uruguay", "Primera División")
+    assert uy.squadre == 16 and uy.giornate is None  # Intermedio 7 e Clausura 15 sulla stessa riga: dal calendario
+    assert (format_of("Argentina", "Liga Profesional Argentina").giornate, format_of("Argentina", "Primera Nacional").giornate) == (16, 34)
+    mls = format_of("USA", "Major League Soccer")
+    assert (mls.squadre, mls.giornate) == (30, 14) and "sprint" in mls.note
+    assert format_of("Ecuador", "Liga Pro").note is None and format_of("Ecuador", "Liga Pro").punti_fase == "interi"
+    assert "non confermato" in format_of("Colombia", "Primera A").note and format_of("Colombia", "Primera A").verificato
+    assert format_of("Kosovo", "Superliga").verificato and format_of("Bolivia", "Primera División").verificato is False
 
 
 # --- chiusura di tutte le gare --------------------------------------------------------------------------------------

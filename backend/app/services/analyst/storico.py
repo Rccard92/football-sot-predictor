@@ -78,6 +78,8 @@ GROUP_LABEL = dict(GROUPS)
 REASON_NO_FORMAT = "campionato senza riga nella tabella dei formati"
 REASON_SECOND_READ = "seconda lettura delle quote mancante"
 REASON_PENALTY = "penalità in classifica: controlla"
+# dal 19/12/2026, dopo il controllo della tabella da parte del CF
+REASON_ROW_TO_CHECK = "riga della tabella dei formati ancora da controllare"
 
 
 # --- fasce e gruppi (puri) ------------------------------------------------------------------------------------------
@@ -211,13 +213,16 @@ def _r(v: float | None) -> float | None:
 
 def data_check(row: dict[str, Any] | None, country: str | None = None, league: str | None = None) -> dict[str, Any]:
     """Motivi del riquadro giallo «Dati da verificare» (versione 2 del 18/12). La riga della tabella dei formati
-    «ancora da controllare» entra solo quando il CF avra' controllato la tabella (oggi 81 righe su 83)."""
+    «ancora da controllare» c'e' dal 19/12: il CF ha controllato la tabella e ne restano 9 (risposta 6 del 18/12 sera)."""
     row = row or {}
     c = country if country is not None else row.get("country")
     lg = league if league is not None else row.get("league")
     reasons: list[str] = []
-    if format_of(c, lg) is None:
+    fmt = format_of(c, lg)
+    if fmt is None:
         reasons.append(REASON_NO_FORMAT)
+    elif not fmt.verificato:
+        reasons.append(REASON_ROW_TO_CHECK)
     yellow = (row.get("reliability") or {}).get("yellow") or []
     if any(str(y).startswith("2ª lettura mancante") for y in yellow):
         reasons.append(REASON_SECOND_READ)

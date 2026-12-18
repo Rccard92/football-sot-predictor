@@ -52,8 +52,8 @@ Il Report è cumulativo: vale il periodo scelto, «Tutto» se non se ne sceglie 
   - «campionato senza riga nella tabella dei formati»;
   - «seconda lettura delle quote mancante»;
   - «penalità in classifica: controlla».
-- «Riga ancora da controllare» entrerà solo quando il CF avrà controllato la tabella dei formati, esposta in
-  GET `/api/analyst-journal/formats`.
+- «riga della tabella dei formati ancora da controllare»: attivo dal 19/12, dopo il controllo del CF della tabella
+  (GET `/api/analyst-journal/formats`). Vale per le 9 righe ancora da controllare.
 - Al «Salva giocata» compare una conferma: «Ho controllato i dati». È un solo clic e non blocca mai. Vale anche in live.
 - La giocata salva `data_check_json` = {flag, reasons, confirmed}. Nella risposta della Tabella il riquadro si chiama
   `data_verify`, perché `data_check` era già il controllo dei dati delle squadre.
@@ -73,3 +73,19 @@ Il Report è cumulativo: vale il periodo scelto, «Tutto» se non se ne sceglie 
   `value` resta per compatibilità.
 - `/entries`: `storico` (quello salvato) e `data_check`.
 - `/reports`: `market_bands.a` e `market_bands.b`; nella sezione delle regole, `rule_value.data_row`.
+
+## Tabella dei formati · controllo del CF del 18/12 (risposte della sera)
+
+- 88 righe: 79 verificate e 9 da controllare. Le 9 sono Spagna 1ª RFEF gruppi 1 e 2, Austria 2. Liga, Grecia SL2,
+  Turchia 2. Lig, Slovacchia 2. liga, Bulgaria, Brasile B e Bolivia (`DA_CONTROLLARE` in `formats.py`).
+- **Belgio:** 18 squadre, 34 giornate (dal 7/8/2026 al 23/5/2027), niente play-off, tagli o punti dimezzati;
+  1ª titolo, 17ª-18ª retrocesse.
+- **Ligue 3:** play-off 3ª-6ª (poi spareggio con la 16ª di Ligue 2), retrocessione 16ª-18ª.
+- **Serbia:** 14 squadre, 26 giornate, poi gruppi prime 6 e 7ª-14ª (giornate dal calendario); 4 retrocessioni (11ª-14ª).
+- **Uruguay:** 16 squadre. Le giornate restano dal calendario, perché la stessa riga vale per Intermedio (7) e Clausura (15).
+- **Argentina LPF:** 30 squadre, 16 giornate per torneo. **Primera Nacional:** 36 squadre, 34 giornate.
+  Le zone non si calcolano.
+- **MLS:** stagione sprint 2027, 30 squadre e 14 giornate; play-off delle prime 8 di ogni conference. Il 2027/28 sarà una
+  riga nuova.
+- **Colombia:** verificata, con la nota sulla parità nei quadrangolari (2026-II non confermato).
+- **Ecuador:** verificata, nota tolta (punti interi nella seconda fase).

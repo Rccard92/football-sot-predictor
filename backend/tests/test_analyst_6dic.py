@@ -84,7 +84,7 @@ def test_kosovo_macedonia_36_games_malta_opening_phase():
     assert format_of("Kosovo", "Superliga").giornate == 36
     assert format_of("Macedonia", "First League").giornate == 36
     malta = format_of("Malta", "Premier League")
-    assert malta.giornate == 16 and malta.fase == "fase di apertura" and not malta.verificato
+    assert malta.giornate == 16 and malta.fase == "fase di apertura" and malta.verificato  # controllata dal CF il 18/12
 
 
 # --- punti 3 e 4 -----------------------------------------------------------------------------------------------
