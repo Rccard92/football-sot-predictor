@@ -231,7 +231,7 @@ def test_formats_after_cf_check_18dic():
     rows = all_formats()
     assert len(rows) == 88
     left = {(r["country"], r["league"]) for r in rows if not r["verificato"]}
-    assert left == set(DA_CONTROLLARE) and len(left) == 9
+    assert left == set(DA_CONTROLLARE) and len(left) == 2  # 9 il 18/12 sera, 2 dal 19/12
     be = format_of("Belgium", "Jupiler Pro League")
     assert (be.squadre, be.giornate, be.tagli, be.dimezzati) == (18, 34, (), False)
     assert be.zone == ((1, 1, "titolo"), (17, 18, "retrocessione")) and be.verificato
@@ -246,7 +246,7 @@ def test_formats_after_cf_check_18dic():
     assert (mls.squadre, mls.giornate, mls.gironi) == (30, 14, 2) and "sprint" in mls.note
     assert format_of("Ecuador", "Liga Pro").note is None and format_of("Ecuador", "Liga Pro").punti_fase == "interi"
     assert "non confermato" in format_of("Colombia", "Primera A").note and format_of("Colombia", "Primera A").verificato
-    assert format_of("Kosovo", "Superliga").verificato and format_of("Bolivia", "Primera División").verificato is False
+    assert format_of("Kosovo", "Superliga").verificato and format_of("Bolivia", "Primera División").verificato is True
 
 
 # --- chiusura di tutte le gare --------------------------------------------------------------------------------------

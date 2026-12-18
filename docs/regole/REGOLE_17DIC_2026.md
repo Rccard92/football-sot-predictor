@@ -89,3 +89,28 @@ Il Report è cumulativo: vale il periodo scelto, «Tutto» se non se ne sceglie 
   riga nuova.
 - **Colombia:** verificata, con la nota sulla parità nei quadrangolari (2026-II non confermato).
 - **Ecuador:** verificata, nota tolta (punti interi nella seconda fase).
+
+## Tabella dei formati · le 9 righe rimaste (CF, 19/12)
+
+- Chiuse 7 righe: Spagna 1ª RFEF gruppi 1 e 2, Austria 2. Liga (retrocessione 14ª-16ª), Grecia SL2 (fase unica, zone
+  non pubblicate), Slovacchia 2. liga (1ª promossa, 2ª allo spareggio, 15ª-16ª retrocesse), Bolivia (coppe 2ª-6ª,
+  15ª spareggio, 16ª retrocessa) e Brasile B (promozione 1ª-2ª, play-off 3ª-6ª, retrocessione 17ª-20ª).
+- Restano da controllare 2 righe:
+  - **Turchia 2. Lig:** giornate dal calendario (Rosso 17 squadre e 32 giornate, Bianco 18 e 34), promozione 1ª,
+    play-off 2ª-5ª in ogni girone; la retrocessione non è chiara.
+  - **Bulgaria:** 14 squadre; la seconda fase non è chiara.
+- Nuovo campo `ricontrollo`: Bolivia a inizio 2027, Brasile B a marzo 2027, MLS a luglio 2027 con la riga 2027/28.
+
+## Squadre riserva nelle zone (CF, 19/12)
+
+- Le squadre riserva non entrano mai nelle zone di promozione né di play-off promozione. Quei posti scorrono alla prima
+  squadra non riserva. Nelle zone di retrocessione le riserve restano. Si calcola sulla classifica alla data.
+- Nella scheda di una riserva la motivazione comincia con «squadra riserva: non può salire». Per lei contano solo le
+  zone di retrocessione.
+- Le riserve si riconoscono dal nome: « B», « II», « III», «(Am)» e così via (05/12), più i nomi propri Bilbao
+  Athletic, Real Madrid Castilla, Deportivo Fabril, FC Liefering e Young Violets. Il fornitore oggi scrive solo
+  «FC Liefering» senza suffisso. Da qui le gare del Liefering escono dal Diario come quelle delle altre riserve
+  (regola L del 05/12).
+- I gironi della stagione regolare che il fornitore chiama «Group 1» (1ª RFEF) o «Red Group» e «White Group»
+  (Turchia 2. Lig) non sono più presi per gruppi di una seconda fase. Classifica, zone e gare che restano sono quelle
+  della stagione regolare.

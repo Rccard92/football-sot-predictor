@@ -111,6 +111,45 @@ def fasce_from_format(zone: tuple[tuple[Any, ...], ...] | None, teams: int, *, e
     return out, words
 
 
+RESERVE_TEXT = "squadra riserva: non può salire"
+
+
+def reserve_slide(zones: list[str], descriptions: dict[str, Any], table: list[dict[str, Any]]) -> tuple[list[str], dict[str, Any], set[int]]:
+    """Regola del CF del 19/12/2026: le squadre riserva non entrano mai nelle zone di promozione ne' di play-off; quei
+    posti scorrono alla prima squadra non riserva (il posto passa alla successiva, come fanno le federazioni). Nelle
+    zone di retrocessione le riserve restano. Le riserve si riconoscono dal nome (app.services.reserve_teams).
+
+    Si fa sulla classifica alla data: la posizione della riserva e' quella di oggi. Restituisce le fasce, le parole
+    spostate con le loro zone e gli id delle riserve."""
+    from app.services.reserve_teams import is_reserve_team
+
+    by_rank = {int(t["rank"]): t for t in table}
+    reserve_ranks = {r for r, t in by_rank.items() if is_reserve_team(t.get("team"))}
+    reserve_ids = {int(by_rank[r]["team_id"]) for r in reserve_ranks}
+    if not reserve_ranks:
+        return zones, descriptions, reserve_ids
+    queue = [(z, descriptions.get(str(i + 1))) for i, z in enumerate(zones) if z in (ZONE_TITLE, ZONE_GOAL)]
+    out: list[str] = []
+    words: dict[str, Any] = {}
+    for rank in range(1, len(zones) + 1):
+        z, d = zones[rank - 1], descriptions.get(str(rank))
+        if z == ZONE_DANGER:
+            out.append(z)
+        elif rank in reserve_ranks:
+            out.append(ZONE_MIDDLE)
+            continue
+        elif queue:
+            z, d = queue.pop(0)
+            out.append(z)
+        else:
+            out.append(ZONE_MIDDLE)
+            if zones[rank - 1] in (ZONE_TITLE, ZONE_GOAL):
+                continue
+        if d is not None:
+            words[str(rank)] = d
+    return out, words, reserve_ids
+
+
 def _can_reach(points: int, left: int, target_points: int) -> bool:
     return points + 3 * left >= target_points
 
@@ -435,8 +474,19 @@ def end_of_season(
             reason = "zone della classifica non note: il fornitore non le dà e il campionato non è nella tabella dei formati"
         return {**base, "text": f"motivazione n.d.: {reason}"}
     zones, desc = built
-    hs = team_status(home_id, table, left, zones, descriptions=desc, wins_tiebreak=brazil, top=top, europe=europe)
-    as_ = team_status(away_id, table, left, zones, descriptions=desc, wins_tiebreak=brazil, top=top, europe=europe)
+    # 19/12/2026 (CF): le zone di promozione e play-off saltano le squadre riserva
+    zones, desc, reserves = reserve_slide(zones, desc, table)
+
+    def _status(team_id: int) -> dict[str, Any] | None:
+        if team_id not in reserves:
+            return team_status(team_id, table, left, zones, descriptions=desc, wins_tiebreak=brazil, top=top, europe=europe)
+        # la riserva non puo' salire: per lei contano solo le zone di retrocessione
+        only_danger = [ZONE_DANGER if z == ZONE_DANGER else ZONE_MIDDLE for z in zones]
+        st = team_status(team_id, table, left, only_danger, descriptions=desc, wins_tiebreak=brazil, middle_none_gap=None, top=top, europe=europe)
+        return {**st, "text": f"{RESERVE_TEXT} · {st['text']}", "reserve": True} if st else st
+
+    hs = _status(int(home_id))
+    as_ = _status(int(away_id))
     text = " · ".join(_team_text(name, st) for name, st in ((home, hs), (away, as_)) if st) or "motivazione n.d.: squadre non trovate nella classifica"
     if fmt is not None and fmt.tabella_annuale:
         text += f" · {fmt.tabella_annuale}"

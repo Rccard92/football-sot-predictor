@@ -86,6 +86,9 @@ def is_knockout(round_name: str | None) -> bool:
 
 
 _PHASE_GROUP_WORDS = ("group", "quadrangular", "cuadrangular", "hexagonal", "octagonal")
+# 19/12/2026: gironi della stagione regolare che il fornitore chiama «Group»: 1ª RFEF «Group 1 - 17», Turchia 2. Lig
+# «2. Lig Red Group - 17». Non sono gruppi di una seconda fase: la classifica e le zone sono quelle della tabella.
+_REGULAR_GROUP = re.compile(r"(?:\bgroup\s+(?:\d+|[ivx]+|[a-h])|\b(?:red|white|black|blue|green|yellow)\s+group)$", re.IGNORECASE)
 
 
 def phase_group_of(round_name: str | None) -> str | None:
@@ -95,6 +98,8 @@ def phase_group_of(round_name: str | None) -> str | None:
     if not r or is_knockout(r):
         return None
     head = re.sub(r"\s*-\s*\d+\s*$", "", r)
+    if _REGULAR_GROUP.search(head):
+        return None
     return head if any(w in head.lower() for w in _PHASE_GROUP_WORDS) else None
 
 
