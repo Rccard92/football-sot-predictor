@@ -22,6 +22,10 @@ _PREFIX = re.compile(r"^jong\s", re.IGNORECASE)
 
 # squadre vere che finiscono come una riserva (controllate a mano: 05/12/2026)
 NOT_RESERVE = frozenset({"willem ii"})
+# 19/12/2026 (CF): riserve con un nome proprio, senza suffisso. Il fornitore oggi scrive «FC Liefering» (Salisburgo);
+# Bilbao Athletic, Castilla, Fabril e Young Violets li scrive «Athletic Club II», «Real Madrid II», «Deportivo La Coruña II»
+# e «Austria Vienna (Am)», gia' riconosciute. «Athletic Club» del Brasile non e' una riserva.
+RESERVE_NAMES = frozenset({"bilbao athletic", "real madrid castilla", "deportivo fabril", "fc liefering", "young violets"})
 
 RESERVE_LABEL = "squadra riserva"
 
@@ -35,6 +39,8 @@ def is_reserve_team(name: str | None) -> bool:
     n = _norm(name)
     if not n or n.casefold() in NOT_RESERVE:
         return False
+    if n.casefold() in RESERVE_NAMES:
+        return True
     return bool(_SUFFIX_EXACT.search(n) or _SUFFIX_ANY.search(n) or _PREFIX.search(n))
 
 
@@ -46,4 +52,4 @@ def reserve_in(home: str | None, away: str | None) -> str | None:
     return None
 
 
-__all__ = ["NOT_RESERVE", "RESERVE_LABEL", "is_reserve_team", "reserve_in"]
+__all__ = ["NOT_RESERVE", "RESERVE_LABEL", "RESERVE_NAMES", "is_reserve_team", "reserve_in"]

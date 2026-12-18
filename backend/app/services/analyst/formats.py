@@ -18,6 +18,7 @@ gruppi della seconda fase come «Relegation Play-offs»). Qui si scrive A MANO, 
 - tabella_annuale: Apertura/Clausura con retrocessione o coppe sulla tabella annuale (si scrive il motivo, non si
   calcola);
 - playoff: formato della fase finale («semifinali andata e ritorno, finale secca»);
+- ricontrollo: quando la riga va ricontrollata (Bolivia e Brasile B a inizio 2027, MLS a luglio 2027);
 - gironi: quante zone o conference separate (2 per Argentina e MLS): le squadre di un girone sono squadre / gironi;
 - verificato: False finche' il CF non controlla la riga (Salute dei dati conta le righe da verificare);
 - fase: nome della prima fase quando la stagione continua dopo (06/12/2026, Malta «fase di apertura»): il badge conta
@@ -68,6 +69,8 @@ class LeagueFormat:
     fase: str | None = None
     # 19/12/2026: zone o conference separate (Argentina LPF e Primera Nacional, MLS): ognuno gioca nel suo girone
     gironi: int = 1
+    # 19/12/2026 (CF): quando la riga va ricontrollata (stagione finita o formato che cambia), testo libero
+    ricontrollo: str | None = None
 
     @property
     def europe(self) -> bool:
@@ -120,7 +123,7 @@ FORMATS: tuple[LeagueFormat, ...] = (
        playoff="semifinali e finale andata e ritorno"),
     *(
         _f("Spain", f"Primera División RFEF - Group {g}", 3, squadre=20, giornate=38, zone=((1, 1, "promozione"), (2, 5, "playoff"), (16, 20, "retrocessione")),
-           playoff="semifinali e finale andata e ritorno", note="retrocessioni da verificare (squadre riserva)")
+           playoff="semifinali e finale andata e ritorno", note="le squadre riserva non possono salire")
         for g in ("1", "2")
     ),
     _f("France", "Ligue 1", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (2, 6, "coppe"), (16, 16, "playout"), (17, 18, "retrocessione"))),
@@ -138,17 +141,24 @@ FORMATS: tuple[LeagueFormat, ...] = (
     _f("Portugal", "Primeira Liga", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (2, 5, "coppe"), (16, 16, "playout"), (17, 18, "retrocessione"))),
     _f("Portugal", "Segunda Liga", 2, squadre=18, giornate=34, zone=((1, 2, "promozione"), (3, 3, "playoff"), (16, 16, "playout"), (17, 18, "retrocessione"))),
     _f("Austria", "Bundesliga", 1, squadre=12, giornate=22, dopo="poi 10 nei gruppi da 6 (punti dimezzati)", tagli=(6,), dimezzati=True),
-    _f("Austria", "2. Liga", 2, squadre=16, giornate=30, zone=((1, 1, "promozione"), (15, 16, "retrocessione")), note="retrocessioni variabili: da verificare"),
+    # CF 18/12 sera: retrocessione 14ª-16ª; la 1ª sale solo se non e' una squadra riserva (le zone saltano le riserve)
+    _f("Austria", "2. Liga", 2, squadre=16, giornate=30, zone=((1, 1, "promozione"), (14, 16, "retrocessione")),
+       note="4 squadre riserva; una retrocessa in meno se una licenza è negata"),
     _f("Switzerland", "Super League", 1, squadre=12, giornate=33, dopo="poi 5 nei gruppi (prime 6, ultime 6)", tagli=(6,),
        zone=((1, 1, "titolo"), (2, 4, "coppe"), (11, 11, "playout"), (12, 12, "retrocessione"))),
     _f("Switzerland", "Challenge League", 2, squadre=10, giornate=36, zone=((1, 1, "promozione"), (2, 2, "playoff"), (10, 10, "retrocessione"))),
     _f("Denmark", "Superliga", 1, squadre=12, giornate=22, dopo="poi 10 nei gruppi da 6", tagli=(6,)),
     _f("Denmark", "1. Division", 2, squadre=12, giornate=22, dopo="poi 10 nei gruppi da 6", tagli=(6,)),
     _f("Greece", "Super League 1", 1, squadre=14, giornate=26, dopo="poi gruppi finali (prime 4, 5ª-8ª, ultime 6)", tagli=(4, 8)),
-    _f("Greece", "Super League 2", 2, squadre=16, giornate=30, note="zone da compilare dal CF"),
+    # CF 18/12 sera: fase unica, zone non pubblicate (come l'Argentina)
+    _f("Greece", "Super League 2", 2, squadre=16, giornate=30,
+       note="fase unica, niente play-off né play-out; zone non pubblicate, si decidono prima del via; le squadre B possono retrocedere ma non salire"),
     _f("Turkey", "Süper Lig", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (2, 5, "coppe"), (16, 18, "retrocessione"))),
     _f("Turkey", "1. Lig", 2, squadre=20, giornate=38, zone=((1, 2, "promozione"), (3, 6, "playoff"), (17, 20, "retrocessione"))),
-    _f("Turkey", "2. Lig", 3, note="due gironi: giornate dal calendario per girone (32 e 34, gia' giuste); zone da compilare"),
+    # CF 18/12 sera: giornate dal calendario (Rosso 17 squadre e 32 giornate, Bianco 18 e 34); zone per girone; retrocessione da controllare
+    _f("Turkey", "2. Lig", 3, squadre=35, gironi=2, zone=((1, 1, "promozione"), (2, 5, "playoff")),
+       playoff="2ª-5ª e 3ª-4ª in ciascun girone",
+       note="due gironi: Rosso 17 squadre (32 giornate), Bianco 18 (34), giornate dal calendario; retrocessione da controllare"),
     # --- Europa centrale e orientale -----------------------------------------------------------------------
     _f("Poland", "Ekstraklasa", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (2, 4, "coppe"), (16, 18, "retrocessione"))),
     _f("Poland", "I Liga", 2, squadre=18, giornate=34, zone=((1, 2, "promozione"), (3, 6, "playoff"), (16, 18, "retrocessione"))),
@@ -156,7 +166,8 @@ FORMATS: tuple[LeagueFormat, ...] = (
     _f("Czech-Republic", "Czech Liga", 1, squadre=16, giornate=30, dopo="poi gruppi finali (prime 6 +5, 7ª-10ª spareggi, ultime 6 +5)", tagli=(6, 10)),
     _f("Czech-Republic", "FNL", 2, squadre=16, giornate=30, zone=((1, 1, "promozione"), (2, 3, "playoff"), (15, 16, "retrocessione"))),
     _f("Slovakia", "Super Liga", 1, squadre=12, giornate=22, dopo="poi 10 nei gruppi da 6", tagli=(6,)),
-    _f("Slovakia", "2. liga", 2, squadre=16, giornate=30, note="zone da compilare dal CF"),
+    _f("Slovakia", "2. liga", 2, squadre=16, giornate=30, zone=((1, 1, "promozione"), (2, 2, "playoff"), (15, 16, "retrocessione")),
+       playoff="la 2ª allo spareggio con la penultima della 1ª lega"),
     _f("Hungary", "NB I", 1, squadre=12, giornate=33, zone=((1, 1, "titolo"), (2, 3, "coppe"), (11, 12, "retrocessione"))),
     _f("Hungary", "NB II", 2, squadre=16, giornate=30, zone=((1, 2, "promozione"), (15, 16, "retrocessione"))),
     _f("Romania", "Liga I", 1, squadre=16, giornate=30, dopo="poi play-off (prime 6, +10) o play-out (+9), punti dimezzati", tagli=(6,), dimezzati=True),
@@ -177,7 +188,7 @@ FORMATS: tuple[LeagueFormat, ...] = (
     # (stagione di passaggio: dal 2027/28 12 squadre). La seconda fase si legge dal calendario.
     _f("Serbia", "Super Liga", 1, squadre=14, giornate=26, dopo="poi gruppi (prime 6, 7ª-14ª): giornate dal calendario", tagli=(6,),
        zone=((1, 1, "titolo"), (11, 14, "retrocessione")), note="stagione di passaggio: 4 retrocessioni, dal 2027/28 12 squadre"),
-    _f("Bulgaria", "First League", 1, note="squadre e giornate 2026/27 da compilare dal CF (calendario del fornitore: 14 squadre)"),
+    _f("Bulgaria", "First League", 1, squadre=14, note="14 squadre confermate; seconda fase 2026/27 da controllare"),
     _f("Ukraine", "Premier League", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 4, "coppe"), (13, 14, "playout"), (15, 16, "retrocessione"))),
     _f("Georgia", "Erovnuli Liga", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (8, 9, "playout"), (10, 10, "retrocessione"))),
     _f("Georgia", "Erovnuli Liga 2", 2, squadre=10, giornate=36, zone=((1, 1, "promozione"), (2, 3, "playoff"))),
@@ -197,11 +208,14 @@ FORMATS: tuple[LeagueFormat, ...] = (
     _f("Nigeria", "NPFL", 1, squadre=20, giornate=38, zone=((1, 1, "titolo"), (2, 3, "coppe"), (17, 20, "retrocessione"))),
     # --- Americhe -------------------------------------------------------------------------------------------
     _f("Brazil", "Serie A", 1, squadre=20, giornate=38, zone=((1, 1, "titolo"), (2, 12, "coppe"), (17, 20, "retrocessione"))),
-    _f("Brazil", "Serie B", 2, squadre=20, giornate=38, zone=((1, 4, "promozione"), (17, 20, "retrocessione")), note="promozione 2026 da verificare"),
+    # CF 18/12 sera (stagione 2026): 2 promosse, play-off 3ª-6ª (3ª-6ª e 4ª-5ª andata e ritorno)
+    _f("Brazil", "Serie B", 2, squadre=20, giornate=38, zone=((1, 2, "promozione"), (3, 6, "playoff"), (17, 20, "retrocessione")),
+       playoff="3ª-6ª e 4ª-5ª andata e ritorno", note="stagione 2026", ricontrollo="marzo 2027, per la stagione 2027"),
     _f("Chile", "Primera División", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 7, "coppe"), (15, 16, "retrocessione"))),
     _f("Chile", "Primera B", 2, squadre=16, giornate=30, zone=((1, 1, "promozione"), (2, 7, "playoff"), (16, 16, "retrocessione"))),
-    _f("Bolivia", "Primera División", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 4, "coppe"), (15, 15, "playout"), (16, 16, "retrocessione")),
-       note="zone 2026 da verificare"),
+    # CF 18/12 sera (stagione 2026, finita il 13/12): prime 3 Libertadores, poi 3 Sudamericana; 15ª allo spareggio
+    _f("Bolivia", "Primera División", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 6, "coppe"), (15, 15, "playout"), (16, 16, "retrocessione")),
+       note="stagione 2026, niente play-off; la 15ª allo spareggio", ricontrollo="inizio 2027, per la stagione 2027"),
     _f("Paraguay", "Division Profesional - Clausura", 1, squadre=12, giornate=22, zone=((1, 1, "titolo"),),
        tabella_annuale="coppe e retrocessione sulla tabella annuale e sulla media punti di 3 stagioni: non calcolate"),
     _f("Paraguay", "Division Profesional - Apertura", 1, squadre=12, giornate=22, zone=((1, 1, "titolo"),),
@@ -231,24 +245,18 @@ FORMATS: tuple[LeagueFormat, ...] = (
     # da fine luglio 2027, sara' una riga nuova.
     _f("USA", "Major League Soccer", 1, squadre=30, giornate=14, gironi=2,
        playoff="prime 8 di ogni conference, eliminazione diretta, finale a fine maggio",
-       note="stagione sprint 2027: 14 partite solo contro la propria conference; due conference: zone non calcolate"),
+       note="stagione sprint 2027: 14 partite solo contro la propria conference; due conference: zone non calcolate",
+       ricontrollo="luglio 2027, con la riga 2027/28"),
 )
 # fmt: on
 
-# Controllo del CF del 18/12/2026 (risposte del 18/12 sera): tutte le righe sono controllate tranne queste 9, che restano
-# «da verificare» perche' manca una fonte sicura sul 2026/27. Le righe controllate entrano come verificate; Kosovo e
-# Macedonia lo erano gia' dal 06/12.
+# Controllo del CF del 18/12/2026: tutte le righe sono controllate tranne queste, che restano «da verificare».
+# Il 18/12 sera ne restavano 9; il 19/12 il CF ne ha chiuse 7 (Spagna 1ª RFEF, Austria 2. Liga, Grecia SL2, Slovacchia
+# 2. liga, Bolivia, Brasile B). Restano la retrocessione della Turchia 2. Lig e la seconda fase della Bulgaria.
 DA_CONTROLLARE = frozenset(
     {
-        ("Spain", "Primera División RFEF - Group 1"),
-        ("Spain", "Primera División RFEF - Group 2"),
-        ("Austria", "2. Liga"),
-        ("Greece", "Super League 2"),
         ("Turkey", "2. Lig"),
-        ("Slovakia", "2. liga"),
         ("Bulgaria", "First League"),
-        ("Brazil", "Serie B"),
-        ("Bolivia", "Primera División"),
     }
 )
 FORMATS = tuple(f if (f.country, f.league) in DA_CONTROLLARE else replace(f, verificato=True) for f in FORMATS)
@@ -345,6 +353,7 @@ def all_formats() -> list[dict[str, Any]]:
             "note": f.note,
             "verificato": f.verificato,
             "gironi": f.gironi,
+            "ricontrollo": f.ricontrollo,
             "fase": f.fase,
         }
         for f in FORMATS
