@@ -76,7 +76,7 @@ def test_b_format_table_is_consistent_and_keeps_the_rounds_already_right():
         if f.squadre:
             assert all(1 <= r <= f.squadre for r in zone_ranks(f.zone, f.squadre)), f.league
             if f.giornate:
-                assert f.giornate >= f.squadre - 1, f.league
+                assert f.giornate >= f.squadre // f.gironi - 1, f.league  # zone o conference: il girone (19/12)
         assert all(0 < c < (f.squadre or 99) for c in f.tagli), f.league
     right = {
         ("Italy", "Serie A"): 38, ("Italy", "Serie B"): 38, ("Italy", "Serie C - Girone A"): 38, ("Slovenia", "1. SNL"): 36,

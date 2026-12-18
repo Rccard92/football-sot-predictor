@@ -18,6 +18,7 @@ gruppi della seconda fase come «Relegation Play-offs»). Qui si scrive A MANO, 
 - tabella_annuale: Apertura/Clausura con retrocessione o coppe sulla tabella annuale (si scrive il motivo, non si
   calcola);
 - playoff: formato della fase finale («semifinali andata e ritorno, finale secca»);
+- gironi: quante zone o conference separate (2 per Argentina e MLS): le squadre di un girone sono squadre / gironi;
 - verificato: False finche' il CF non controlla la riga (Salute dei dati conta le righe da verificare);
 - fase: nome della prima fase quando la stagione continua dopo (06/12/2026, Malta «fase di apertura»): il badge conta
   fino alla fine di quella fase («ultime 2 giornate della fase di apertura»), senza stato delle squadre e senza P27.
@@ -29,7 +30,7 @@ massime serie) e, se mancano, la motivazione dice il motivo preciso.
 from __future__ import annotations
 
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any
 
@@ -65,6 +66,8 @@ class LeagueFormat:
     note: str | None = None
     verificato: bool = False
     fase: str | None = None
+    # 19/12/2026: zone o conference separate (Argentina LPF e Primera Nacional, MLS): ognuno gioca nel suo girone
+    gironi: int = 1
 
     @property
     def europe(self) -> bool:
@@ -122,13 +125,16 @@ FORMATS: tuple[LeagueFormat, ...] = (
     ),
     _f("France", "Ligue 1", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (2, 6, "coppe"), (16, 16, "playout"), (17, 18, "retrocessione"))),
     _f("France", "Ligue 2", 2, squadre=18, giornate=34, zone=((1, 2, "promozione"), (3, 5, "playoff"), (16, 16, "playout"), (17, 18, "retrocessione"))),
-    _f("France", "Ligue 3", 3, squadre=18, giornate=34, zone=((1, 2, "promozione"), (3, 3, "playoff"), (15, 18, "retrocessione")), note="retrocessioni da verificare"),
+    # CF 18/12 (FFF, 4/8/2026): play-off 3ª-6ª, retrocedono 16ª-18ª
+    _f("France", "Ligue 3", 3, squadre=18, giornate=34, zone=((1, 2, "promozione"), (3, 6, "playoff"), (16, 18, "retrocessione")),
+       playoff="play-off 3ª-6ª, poi spareggio con la 16ª di Ligue 2"),
     # --- resto d'Europa occidentale ------------------------------------------------------------------------
     _f("Netherlands", "Eredivisie", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (2, 8, "coppe"), (16, 16, "playout"), (17, 18, "retrocessione"))),
     _f("Netherlands", "Eerste Divisie", 2, squadre=20, giornate=38, zone=((1, 2, "promozione"), (3, 8, "playoff")),
        note="play-off anche ai vincitori dei periodi; nessuna retrocessione"),
-    _f("Belgium", "Jupiler Pro League", 1, tagli=(6,), dimezzati=True,
-       note="formato 2026/27 da compilare dal CF (squadre e giornate): il calendario del fornitore manca"),
+    # CF 18/12 (BX1 11/12/2025, Wikipedia 2026/27): 18 squadre, 34 giornate dal 7/8/2026 al 23/5/2027, niente play-off e
+    # quindi niente tagli ne' punti dimezzati (servivano solo per i play-off); retrocedono le ultime 2
+    _f("Belgium", "Jupiler Pro League", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (17, 18, "retrocessione"))),
     _f("Portugal", "Primeira Liga", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (2, 5, "coppe"), (16, 16, "playout"), (17, 18, "retrocessione"))),
     _f("Portugal", "Segunda Liga", 2, squadre=18, giornate=34, zone=((1, 2, "promozione"), (3, 3, "playoff"), (16, 16, "playout"), (17, 18, "retrocessione"))),
     _f("Austria", "Bundesliga", 1, squadre=12, giornate=22, dopo="poi 10 nei gruppi da 6 (punti dimezzati)", tagli=(6,), dimezzati=True),
@@ -167,7 +173,10 @@ FORMATS: tuple[LeagueFormat, ...] = (
     _f("Malta", "Premier League", 1, squadre=12, giornate=16, fase="fase di apertura", note="Giovanni 06/12: 16 giornate nella fase di apertura, senza P27"),
     _f("Albania", "Superliga", 1, squadre=10, giornate=36, dopo="poi final four (prime 4)", tagli=(4,),
        zone=((1, 4, "finale", "la final four"), (8, 8, "playout"), (9, 10, "retrocessione"))),
-    _f("Serbia", "Super Liga", 1, note="squadre e giornate 2026/27 da compilare dal CF (calendario del fornitore: 14 squadre)"),
+    # CF 18/12 (Wikipedia 2026/27, 021.rs): 14 squadre, 26 giornate, poi gruppo prime 6 e gruppo 7ª-14ª; 4 retrocessioni
+    # (stagione di passaggio: dal 2027/28 12 squadre). La seconda fase si legge dal calendario.
+    _f("Serbia", "Super Liga", 1, squadre=14, giornate=26, dopo="poi gruppi (prime 6, 7ª-14ª): giornate dal calendario", tagli=(6,),
+       zone=((1, 1, "titolo"), (11, 14, "retrocessione")), note="stagione di passaggio: 4 retrocessioni, dal 2027/28 12 squadre"),
     _f("Bulgaria", "First League", 1, note="squadre e giornate 2026/27 da compilare dal CF (calendario del fornitore: 14 squadre)"),
     _f("Ukraine", "Premier League", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 4, "coppe"), (13, 14, "playout"), (15, 16, "retrocessione"))),
     _f("Georgia", "Erovnuli Liga", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (8, 9, "playout"), (10, 10, "retrocessione"))),
@@ -200,20 +209,49 @@ FORMATS: tuple[LeagueFormat, ...] = (
     _f("Colombia", "Primera A", 1, squadre=20, zone=((1, 8, "playoff", "i quadrangolari (prime 8)"),), punti_fase="da_zero",
        gruppi={"Quadrangular": ((1, 1, "finale"),)},
        tabella_annuale="retrocessione sulla media punti (promedio): non calcolata",
-       note="giornate dal calendario (19 + 6 dei quadrangolari, gia' giuste); eventuale bonus nei quadrangolari da verificare"),
+       note="2026-II: 19 giornate, prime 8 in 2 quadrangolari da 4 andata e ritorno (6 giornate, dal calendario), vincitrici in finale. "
+            "A parità di punti nei quadrangolari passa la meglio piazzata della fase iniziale (regola 2025; 2026-II non confermato). "
+            "Non cambia i punti (CF 18/12)"),
     _f("Ecuador", "Liga Pro", 1, squadre=16, giornate=30, dopo="poi 10 nei gruppi (o 6 nel gruppo 7ª-10ª)", tagli=(6, 10), punti_fase="interi",
-       gruppi={"Championship Group": ((1, 1, "titolo"), (2, 4, "coppe")), "Placement Group": ((1, 2, "coppe"),), "Relegation Group": ((-2, -1, "retrocessione"),)},
-       note="punti portati nella seconda fase e zone da verificare"),
-    _f("Uruguay", "Primera División", 1, tabella_annuale="titolo, coppe e retrocessione sulla tabella annuale e sulla media punti: non calcolati",
+       gruppi={"Championship Group": ((1, 1, "titolo"), (2, 4, "coppe")), "Placement Group": ((1, 2, "coppe"),), "Relegation Group": ((-2, -1, "retrocessione"),)}),
+    # CF 18/12: 16 squadre; Apertura 15, Intermedio 7, Clausura 15 giornate. Le giornate restano dal calendario: la stessa
+    # riga vale per Intermedio e Clausura, e 15 fisse farebbero sbagliare l'Intermedio (7)
+    _f("Uruguay", "Primera División", 1, squadre=16, note="Apertura 15, Intermedio 7, Clausura 15 giornate (dal calendario)",
+       tabella_annuale="titolo, coppe e retrocessione sulla tabella annuale e sulla media punti: non calcolati",
        playoff="semifinale e finale del campionato"),
     _f("Mexico", "Liga MX", 1, squadre=18, giornate=17, zone=((1, 6, "playoff", "la liguilla diretta (prime 6)"), (7, 10, "playoff", "il play-in (7ª-10ª)")),
        tabella_annuale="nessuna retrocessione", playoff="play-in gara secca, liguilla andata e ritorno"),
-    _f("Argentina", "Liga Profesional Argentina", 1, playoff="ottavi, quarti e semifinali gara secca, finale secca",
+    # CF 18/12: 30 squadre in 2 zone da 15, 16 giornate per torneo, prime 8 di ogni zona agli ottavi
+    _f("Argentina", "Liga Profesional Argentina", 1, squadre=30, giornate=16, gironi=2, playoff="ottavi, quarti e semifinali gara secca, finale secca",
+       note="2 zone da 15: prime 8 di ogni zona agli ottavi (zone non calcolate)",
        tabella_annuale="retrocessione sulla tabella annuale e sulla media punti: non calcolata"),
-    _f("Argentina", "Primera Nacional", 2, playoff="fase finale gara secca"),
-    _f("USA", "Major League Soccer", 1, playoff="primo turno al meglio delle 3, poi gara secca", note="due conference: zone non calcolate"),
+    # CF 18/12: 36 squadre in 2 zone da 18, 34 giornate
+    _f("Argentina", "Primera Nacional", 2, squadre=36, giornate=34, gironi=2, playoff="fase finale gara secca", note="2 zone da 18 (zone non calcolate)"),
+    # CF 18/12 (Fox Sports e Goal, 19/3/2026): stagione «sprint» 2027, da febbraio ad aprile. Il 2027/28 estate-primavera,
+    # da fine luglio 2027, sara' una riga nuova.
+    _f("USA", "Major League Soccer", 1, squadre=30, giornate=14, gironi=2,
+       playoff="prime 8 di ogni conference, eliminazione diretta, finale a fine maggio",
+       note="stagione sprint 2027: 14 partite solo contro la propria conference; due conference: zone non calcolate"),
 )
 # fmt: on
+
+# Controllo del CF del 18/12/2026 (risposte del 18/12 sera): tutte le righe sono controllate tranne queste 9, che restano
+# «da verificare» perche' manca una fonte sicura sul 2026/27. Le righe controllate entrano come verificate; Kosovo e
+# Macedonia lo erano gia' dal 06/12.
+DA_CONTROLLARE = frozenset(
+    {
+        ("Spain", "Primera División RFEF - Group 1"),
+        ("Spain", "Primera División RFEF - Group 2"),
+        ("Austria", "2. Liga"),
+        ("Greece", "Super League 2"),
+        ("Turkey", "2. Lig"),
+        ("Slovakia", "2. liga"),
+        ("Bulgaria", "First League"),
+        ("Brazil", "Serie B"),
+        ("Bolivia", "Primera División"),
+    }
+)
+FORMATS = tuple(f if (f.country, f.league) in DA_CONTROLLARE else replace(f, verificato=True) for f in FORMATS)
 
 
 @lru_cache(maxsize=1)
@@ -306,6 +344,7 @@ def all_formats() -> list[dict[str, Any]]:
             "playoff": f.playoff,
             "note": f.note,
             "verificato": f.verificato,
+            "gironi": f.gironi,
             "fase": f.fase,
         }
         for f in FORMATS
@@ -313,6 +352,6 @@ def all_formats() -> list[dict[str, Any]]:
 
 
 __all__ = [
-    "DANGER_KINDS", "FORMATS", "GOAL_KINDS", "LeagueFormat", "all_formats", "format_of", "is_top_division",
+    "DA_CONTROLLARE", "DANGER_KINDS", "FORMATS", "GOAL_KINDS", "LeagueFormat", "all_formats", "format_of", "is_top_division",
     "phase_group_zones", "zone_ranks", "zone_words",
 ]
