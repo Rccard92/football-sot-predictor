@@ -257,8 +257,12 @@ export function LiveSaveDialog({
     newsOk &&
     live.can_save && Boolean(key) && quota != null && !whyNot && sign != null && (!blocked || (exception && reason.trim().length >= EXCEPTION_MIN)) && !busy
 
-  const save = async () => {
+  // ritocchi del 17/12/2026 (ritocco 3): conferma con un clic «Ho controllato i dati», mai un blocco
+  const [askData, setAskData] = useState(false)
+  const save = async (dataConfirmed = false) => {
     if (!quota) return
+    if (row.data_verify?.flag && !dataConfirmed) return setAskData(true)
+    setAskData(false)
     setBusy(true)
     setError(null)
     try {
@@ -273,6 +277,7 @@ export function LiveSaveDialog({
         exception_reason: blocked && exception ? reason.trim() : undefined,
         notes: notes.trim() || undefined,
         news: { ...news, text: news.text.trim() },
+        data_checked: Boolean(row.data_verify?.flag && dataConfirmed),
       })
       setSaved(res.entry)
       onSaved?.(res.entry)
@@ -444,7 +449,23 @@ export function LiveSaveDialog({
             </label>
 
             {error ? <p className="text-[13px] text-rose-700">{error}</p> : null}
-            <div className="flex flex-wrap items-center gap-2">
+            {askData ? (
+              <section className="rounded-xl border-2 border-slate-800 p-3" role="alertdialog" aria-label="Questa gara ha dati da verificare" data-testid="conferma-dati">
+                <p className="text-[14px] font-semibold text-slate-900">
+                  Salva giocata · {signLabel(sign?.label ?? key)} a {quota ? q2(quota) : 'n.d.'}
+                </p>
+                <p className="mt-1 text-[13px] text-slate-700">Questa gara ha dati da verificare: {(row.data_verify?.reasons ?? []).join(' · ')}.</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => void save(true)} disabled={busy} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
+                    {busy ? 'Salvo…' : 'Ho controllato i dati'}
+                  </button>
+                  <button type="button" onClick={() => setAskData(false)} disabled={busy} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    Annulla
+                  </button>
+                </div>
+              </section>
+            ) : null}
+            <div className={`flex flex-wrap items-center gap-2 ${askData ? 'hidden' : ''}`}>
               <button
                 type="button"
                 disabled={!canSave}

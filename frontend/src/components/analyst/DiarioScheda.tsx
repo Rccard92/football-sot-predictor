@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { WeatherIcon } from './WeatherIcon'
 import type {
+  DataCheck,
   DiffLevel,
   EvaluatedSign,
   MatchTableRow,
   RowEvaluation,
   SignState,
+  Storico,
   TableBlock,
   TableCards,
   TableGame,
@@ -443,8 +445,13 @@ function SignRow({ s, selected, onPick, narrow, stale, pin }: { s: EvaluatedSign
           {pct0(s.prob_cecchino)}
         </td>
         {narrow ? null : (
-          <td className="px-1 py-1.5 text-right tabular-nums" style={{ background: C.model.bg, color: C.model.text }}>
-            {signedPct(s.value)}
+          <td className="px-1 py-1.5 text-right tabular-nums text-slate-600" data-testid="scarto">
+            {signedPct(s.scarto ?? s.value)}
+          </td>
+        )}
+        {narrow ? null : (
+          <td className="px-1 py-1.5 text-right tabular-nums">
+            <StoricoText storico={s.storico} label={s.label} />
           </td>
         )}
         {narrow ? null : (
@@ -457,7 +464,7 @@ function SignRow({ s, selected, onPick, narrow, stale, pin }: { s: EvaluatedSign
       </tr>
       {detail ? (
         <tr className={`border-b border-slate-100 ${bg}`} data-testid="segno-motivi">
-          <td colSpan={narrow ? 4 : 7} className="pb-1.5 pl-[34px] pr-2">
+          <td colSpan={narrow ? 4 : 8} className="pb-1.5 pl-[34px] pr-2">
             <div className={pin ? "sticky left-[34px] max-w-[270px]" : undefined}>
             {/* su schermi stretti lo stato sta qui, davanti ai motivi */}
             {narrow ? (
@@ -545,9 +552,9 @@ export function SignsTable({
     <section ref={boxRef} className="rounded-xl border border-slate-200 p-3">
       <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Segni · decidi qui</p>
       <DisagreementBanner evaluation={evaluation} />
-      {scroll ? <p className="mt-1 text-[11px] text-slate-400">← scorri la tabella per Cecchino, valore e stato →</p> : null}
+      {scroll ? <p className="mt-1 text-[11px] text-slate-400">← scorri la tabella per Cecchino, scarto, storico e stato →</p> : null}
       <div className="mt-1.5 overflow-x-auto overscroll-x-contain" data-testid="segni-scroll">
-      <table className={`w-full table-fixed text-[13px] ${scroll ? 'min-w-[440px]' : ''}`}>
+      <table className={`w-full table-fixed text-[13px] ${scroll ? 'min-w-[530px]' : ''}`}>
         <thead>
           <tr className="border-b border-slate-200 text-[11px] text-slate-400">
             <th className={`py-1 pl-2 text-left font-medium ${scroll ? "sticky left-0 z-10 w-[124px] bg-white shadow-[3px_0_4px_-3px_rgba(0,0,0,0.35)]" : ""}`}>Segno</th>
@@ -567,8 +574,12 @@ export function SignsTable({
             </th>
             {narrow ? null : (
               <>
-                <th className="w-[50px] px-1 py-1 text-right font-medium" style={{ background: C.model.bg, color: C.model.text }} title="Valore secondo il Cecchino: quota ÷ quota Cecchino − 1">
-                  valore
+                {/* ritocchi del 17/12/2026 (ritocco 1): «valore» diventa «scarto», grigio neutro (mai verde, anche col tema del marchio); accanto lo storico */}
+                <th className="w-[50px] px-1 py-1 text-right font-medium" title={SCARTO_HELP}>
+                  scarto
+                </th>
+                <th className="w-[88px] px-1 py-1 text-right font-medium" title={STORICO_HELP}>
+                  storico
                 </th>
                 <th className="w-[72px] py-1 pl-1.5 text-center font-medium">stato</th>
               </>
@@ -587,8 +598,52 @@ export function SignsTable({
       </div>
       <p className="mt-1 text-[12px] text-slate-500">
         Grigio = mercato (il dato più affidabile). Azzurro = modello Cecchino (solo controllo). Quote Bet365 delle {readTime(evaluation)}. ▲ ▼ = movimento
-        della quota dal mattino (dettaglio al passaggio del mouse).
+        della quota dal mattino (dettaglio al passaggio del mouse). Scarto = quota Bet365 ÷ quota Cecchino − 1: non è un vantaggio provato. Storico =
+        resa passata dello stesso segno con lo scarto nella stessa fascia (tutta la tabella del Diario, quota del mattino); verde solo se tutto
+        l&apos;intervallo al 95% sta sopra zero.
       </p>
+    </section>
+  )
+}
+
+/** Spiegazioni al passaggio del mouse (ritocchi del 17/12/2026, versione 2). */
+export const SCARTO_HELP =
+  'Quanto la quota Bet365 supera quella del Cecchino (quota Bet365 ÷ quota Cecchino − 1). Non è un vantaggio provato: guarda la colonna storico.'
+export const STORICO_HELP =
+  'Resa avuta in passato dallo stesso segno con uno scarto della stessa fascia, su tutta la tabella del Diario (tutte le gare e tutti i segni), alla quota del mattino e con l\'esito finale. Sotto 100 gare «pochi dati». Verde solo se tutto l\'intervallo al 95% sta sopra zero. Si ricalcola ogni notte.'
+
+/** «−7% su 812», «pochi dati (64)», «n.d.»: grigio di norma, verde solo con l'intervallo al 95% tutto sopra zero. */
+export function StoricoText({ storico, label }: { storico?: Storico | null; label?: string }) {
+  if (!storico) return <span className="text-slate-400">n.d.</span>
+  const n = storico.n.toLocaleString('it-IT')
+  const range = storico.ci_low != null && storico.ci_high != null ? ` (intervallo al 95% da ${signedPct(storico.ci_low)} a ${signedPct(storico.ci_high)})` : ''
+  const title = `${label ? `${signLabel(label)} con ` : ''}scarto ${storico.band_label}: resa ${signedPct(storico.roi)} su ${n} gare${range}`
+  if (storico.few)
+    return (
+      <span className="text-[12px] font-semibold text-slate-400" title={title} data-testid="storico">
+        pochi dati ({n})
+      </span>
+    )
+  return (
+    <span className="font-semibold" style={{ color: storico.green ? C.win.text : 'var(--color-slate-500)' }} title={title} data-testid="storico">
+      {signedPct(storico.roi)} su {n}
+    </span>
+  )
+}
+
+/** Riquadro giallo «Dati da verificare» in alto nella scheda (ritocco 3): solo un avviso, l'analista decide. */
+export function DataCheckBox({ check }: { check?: DataCheck | null }) {
+  if (!check?.flag || !check.reasons.length) return null
+  return (
+    <section className="rounded-xl border-2 px-3 py-2" style={{ background: C.warn.bg, borderColor: 'var(--color-amber-400)' }} role="status" data-testid="dati-da-verificare">
+      <p className="text-[13px] font-semibold" style={{ color: C.warn.text }}>
+        ⚠ Dati da verificare
+      </p>
+      <ul className="mt-0.5 list-disc pl-5 text-[13px] text-slate-700">
+        {check.reasons.map((r) => (
+          <li key={r}>{r}</li>
+        ))}
+      </ul>
     </section>
   )
 }
@@ -596,7 +651,7 @@ export function SignsTable({
 function SignGroup({ label, rows, selectedKey, pick, narrow, secondDone, pin }: { label: string; rows: EvaluatedSign[]; selectedKey: string | null; pick?: (key: string) => () => void; narrow: boolean; secondDone?: boolean; pin?: boolean }) {
   return (
     <>
-      <GroupRow label={label} cols={narrow ? 4 : 7} pin={pin} />
+      <GroupRow label={label} cols={narrow ? 4 : 8} pin={pin} />
       {rows.map((s) => (
         <SignRow key={s.key} s={s} selected={selectedKey === s.key} onPick={pick ? pick(s.key) : undefined} narrow={narrow} stale={Boolean(secondDone) && s.q_source === "morning"} pin={pin} />
       ))}
@@ -1093,7 +1148,7 @@ export function EntryReminder({ row }: { row: MatchTableRow }) {
         {best
           ? [
               `scelto per probabilità del book senza margine ${pct0(best.prob_book)}`,
-              `valore ${signedPct(best.value)} (solo informazione)`,
+              `scarto ${signedPct(best.value)} (solo informazione, non è un vantaggio provato)`,
               `quota di pareggio ${best.q ? `${Math.round(100 / best.q)}%` : 'n.d.'}`,
               best.q_source === 't75' || best.q_source === 't30' ? `quota ${q2(best.morning)} → ${q2(best.q)}` : best.q_source === 'mancante' ? 'quota 2ª lettura mancante' : 'seconda lettura n.d.',
             ].join(' · ') + ' · '

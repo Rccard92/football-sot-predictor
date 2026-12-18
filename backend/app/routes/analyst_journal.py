@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import io
+import logging
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -91,6 +92,7 @@ from app.services.analyst.news import ANSWERS as NEWS_ANSWERS
 from app.services.analyst.news import VERSION as NEWS_VERSION
 from app.services.analyst.news_db import news_for_save
 from app.services.analyst.news_db import search as news_search_run
+from app.services.analyst.storico import attach_storico, data_check, storico_map, storico_to_save
 from app.services.analyst.live_entries import CHECK_OK as LIVE_CHECK_OK
 from app.services.analyst.live_entries import CHECK_TO_VERIFY as LIVE_CHECK_TO_VERIFY
 from app.services.analyst.live_entries import LIVE_RULES_CHECKED, LIVE_WINDOW, LiveDataError, build_live_json, live_sign_state
@@ -103,6 +105,7 @@ from app.services.analyst.live_entries import save_block as live_save_block
 from app.services.analyst.live_entries import sign_block as live_sign_block
 
 router = APIRouter(prefix="/analyst-journal", tags=["analyst-journal"])
+logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -356,6 +359,7 @@ def match_table(
         for e in db.execute(select(AnalystEntry).where(AnalystEntry.today_fixture_id.in_(ids))).scalars():
             plays_by_fx.setdefault(int(e.today_fixture_id), []).append(e)
     expected = _expected_goals(db, ids)
+    smap = _storico_safe(db)
     for r in chunk:
         plays = plays_by_fx.get(r["today_fixture_id"], [])
         r["my_entries"] = [
@@ -365,7 +369,9 @@ def match_table(
             if me is not None and e.user_id == me
         ]
         r["others_played"] = sum(1 for e in plays if e.user_id != me)
-        r["evaluation"] = evaluations[r["today_fixture_id"]]
+        # ritocchi del 17/12/2026: scarto, fascia e storico per segno; «dati da verificare» della gara
+        r["evaluation"] = attach_storico(evaluations[r["today_fixture_id"]], smap)
+        r["data_verify"] = data_check(r)  # «data_check» della riga e' gia' il controllo dei dati delle squadre
         r["expected_goals"] = expected.get(r["today_fixture_id"]) or _expected_from_probs(r["evaluation"])
         # colori delle quote con le regole di acquisto di oggi (07/11/2026)
         r["quotes"] = [
@@ -541,7 +547,27 @@ def fixture_info(
         "markets": markets,
         "hints": checklist_hints(db, fx, market_key),
         "my_entries": mine,
+        # ritocchi del 17/12/2026 (ritocco 3): riquadro giallo e conferma «Ho controllato i dati» prima di salvare
+        "data_verify": _fixture_data_check(db, fx),
     }
+
+
+def _storico_safe(db: Session) -> dict[str, Any]:
+    """Storico della scheda; se l'archivio non si legge, la Tabella e il salvataggio funzionano lo stesso (storico n.d.)."""
+    try:
+        return storico_map(db)
+    except Exception:  # noqa: BLE001
+        logger.warning("storico del Diario non letto", exc_info=True)
+        db.rollback()
+        return {"cells": {}, "computed_at": None}
+
+
+def _fixture_data_check(db: Session, fx: CecchinoTodayFixture) -> dict[str, Any]:
+    try:
+        row = row_for(db, int(fx.id))
+    except Exception:  # noqa: BLE001 - l'avviso non deve mai impedire di aprire il modulo
+        row = None
+    return data_check(row, fx.country_name, fx.league_name)
 
 
 # --- regole di acquisto (07/11/2026) --------------------------------------------------------------
@@ -1007,6 +1033,16 @@ def _health_token(authorization: str | None = Header(default=None), key: str | N
         raise HTTPException(status_code=401, detail="Chiave mancante o errata.")
 
 
+@router.get("/formats")
+def get_formats(principal: Principal = Depends(journal_principal)) -> dict[str, Any]:
+    """Tabella dei formati dei campionati in sola lettura (risposta di Giovanni del 18/12): il CF la controlla riga per
+    riga; le righe «ancora da controllare» entreranno nei «Dati da verificare» solo dopo il suo controllo."""
+    from app.services.analyst.formats import all_formats
+
+    rows = all_formats()
+    return {"formats": rows, "total": len(rows), "to_check": sum(1 for r in rows if not r.get("verificato"))}
+
+
 @router.get("/data-health/guard", dependencies=[Depends(_health_token)])
 def get_data_health_guard(day: date | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Lo stesso, in sola lettura per la guardia del mattino del CF (chiave DIARIO_HEALTH_TOKEN, niente login), con la
@@ -1142,6 +1178,14 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
             raise HTTPException(status_code=400, detail=f"Scrivi cosa potrebbe smentire questa giocata (almeno {RISK_NOTE_MIN} caratteri)")
     rules = load_rules(db)
     _row, sign, alerts = _sign_context(db, fx, market_key, rules)
+    # ritocchi del 17/12/2026: lo storico mostrato nella scheda (segno pre-gara) e i «dati da verificare» si salvano
+    # con la giocata e non si ricalcolano piu'; la conferma «Ho controllato i dati» non blocca mai il salvataggio
+    try:
+        storico_json = storico_to_save(_storico_safe(db), sign)
+    except Exception:  # noqa: BLE001 - lo storico non deve mai impedire di salvare
+        logger.warning("storico non salvato per la giocata", exc_info=True)
+        storico_json = None
+    data_check_json = {**data_check(_row, fx.country_name, fx.league_name), "confirmed": bool(body.get("data_checked"))}
     if live_state is not None:
         sign = _live_sign(rules, _row or {}, sign, market_key, quota, live_state, now)
     state = (sign or {}).get("state")
@@ -1211,6 +1255,8 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         risk_note=risk_note or None,
         tech_json=tech,
         news_json=news_json,
+        storico_json=storico_json,
+        data_check_json=data_check_json,
         **live_fields,
     )
     db.add(entry)
@@ -1810,6 +1856,11 @@ def reports(
     out["book_compare"] = book_compare(rows, who)
     # 16/12/2026 (Parte B): conto mensile per risposta alla domanda «Notizia dell'ultima ora?»
     out["news"] = news_rows(rows, _progression_money(db, rows), who)
+    # ritocchi del 17/12/2026 (ritocco 2): per mercato e fascia di quota. A = giocate degli analisti (stesso filtro del
+    # termometro), B = tutta la tabella del Diario nel periodo (il mercato, mai mescolato alle giocate)
+    from app.services.analyst.storico import table_a, table_b
+
+    out["market_bands"] = {"a": table_a(rows), "b": table_b(db, date_from, date_to)}
     out["live"] = {
         "kind": kind if kind in ("pre", "live") else "tutte",
         "entries": len(all_live),
@@ -1944,6 +1995,8 @@ def rule_value(
         "hypothesis_verdict": {"from": HYPOTHESIS_FROM.isoformat(), "target": HYPOTHESIS_TARGET, **group_summary(hypothesis_all)},
         "alert_rows": alert_rows,
         "advice_row": {"key": "oltre_soglia", "label": "oltre la soglia consigliata (solo informazione)", **group_summary(over_advice)},
+        # ritocchi del 17/12/2026 (ritocco 3): giocate salvate con «dati da verificare» (solo quelle dal 18/12)
+        "data_row": {"key": "dati_da_verificare", "label": "con dati da verificare", **group_summary([e for e in rows if ((getattr(e, "data_check_json", None) or {}).get("flag"))])},
         "rule": rule if want_rule else None,
         "alert": want_alert,
         "rule_filters": list(RULE_FILTERS),

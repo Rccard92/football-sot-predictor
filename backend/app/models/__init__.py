@@ -84,6 +84,7 @@ from app.models.analyst_progression import (
 )
 from app.models.analyst_segni import AnalystSegniEntry, AnalystSegniLog, AnalystSegniProgression
 from app.models.analyst_news import AnalystNewsSearch
+from app.models.analyst_sign_daily import AnalystSignDaily
 from app.models.push_notification import PushEvent, PushPrefs, PushSubscription
 from app.models.cecchino_v3 import (
     CecchinoV3EvaluatorPlay,
@@ -172,6 +173,7 @@ __all__ = [
     "AnalystSegniEntry",
     "AnalystSegniLog",
     "AnalystNewsSearch",
+    "AnalystSignDaily",
     "AnalystSegniProgression",
     "AnalystProgressionMonth",
     "CecchinoXgLeagueTag",

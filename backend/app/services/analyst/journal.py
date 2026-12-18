@@ -219,6 +219,9 @@ def entry_payload(entry: AnalystEntry, *, user_name: str | None = None, now: dat
         "answers": getattr(entry, "answers_json", None),
         # notizia dell'ultima ora (Parte B del 16/12/2026): None per le giocate salvate prima
         "news": getattr(entry, "news_json", None),
+        # ritocchi del 17/12/2026: storico salvato con la giocata e «dati da verificare» con i motivi
+        "storico": getattr(entry, "storico_json", None),
+        "data_check": getattr(entry, "data_check_json", None),
         "risk_note": getattr(entry, "risk_note", None),
         "tech": getattr(entry, "tech_json", None),
         # giocate LIVE (06/12/2026, punto 10): None per le giocate pre-gara
