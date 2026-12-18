@@ -118,6 +118,10 @@ class AnalystEntry(Base, TimestampMixin):
     # notizia dell'ultima ora (16/12/2026, Parte B): domanda unica, proposta del tool, ricerca «Cerca notizie» e
     # versione della regola (services/analyst/news.py). None per le giocate salvate prima: answers_json resta.
     news_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # ritocchi del 17/12/2026: storico del segno come mostrato nella scheda al salvataggio (scarto, fascia, resa,
+    # gare) e «dati da verificare» (si/no, motivi, conferma dell'analista). None per le giocate salvate prima.
+    storico_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    data_check_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class AnalystMatchNote(Base, TimestampMixin):

@@ -50,15 +50,15 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def due_reads(db: Session, now: datetime) -> list[tuple[CecchinoTodayFixture, datetime]]:
-    """Gare ammesse che partono entro 75 minuti e non hanno ancora la seconda lettura."""
+def due_reads(db: Session, now: datetime, *, kind: str = KIND, before: timedelta = READ_BEFORE) -> list[tuple[CecchinoTodayFixture, datetime]]:
+    """Gare ammesse che partono entro 75 minuti (before) e non hanno ancora la lettura di quel tipo (kind)."""
     rows = db.execute(
         select(CecchinoTodayFixture, Fixture.kickoff_at)
         .join(Fixture, Fixture.id == CecchinoTodayFixture.local_fixture_id)
         .where(
             CecchinoTodayFixture.eligibility_status == "eligible",
             Fixture.kickoff_at > now,
-            Fixture.kickoff_at <= now + READ_BEFORE,
+            Fixture.kickoff_at <= now + before,
         )
     ).all()
     if not rows:
@@ -67,7 +67,7 @@ def due_reads(db: Session, now: datetime) -> list[tuple[CecchinoTodayFixture, da
         int(i)
         for (i,) in db.execute(
             select(AnalystOddsRead.today_fixture_id).where(
-                AnalystOddsRead.today_fixture_id.in_([int(f.id) for f, _ in rows]), AnalystOddsRead.kind == KIND
+                AnalystOddsRead.today_fixture_id.in_([int(f.id) for f, _ in rows]), AnalystOddsRead.kind == kind
             )
         ).all()
     }
@@ -118,6 +118,38 @@ def run_second_read(db: Session, client: Any, now: datetime | None = None, *, ma
         db.add(
             AnalystOddsRead(
                 today_fixture_id=int(fx.id), provider_fixture_id=int(fx.provider_fixture_id), kind=KIND,
+                status="ok" if quotes else "nd", read_at=now, kickoff=kickoff, bookmaker_id=BET365[0], markets_json=quotes or None,
+            )
+        )
+        out["ok" if quotes else "nd"] += 1
+    db.commit()
+    return out
+
+
+# Ritocchi del 17/12/2026 (versione 2 del 18/12, risposta di Giovanni): da ora la chiusura si legge per TUTTE le gare
+# del Diario, 60 minuti prima del via come quella delle giocate (closing.BEFORE_KICKOFF), solo Bet365. Serve alla
+# Tabella B del Report (CLV e vinte attese del mercato). Una chiamata per gara, circa 75 al giorno (160 il sabato),
+# dentro il piano API attuale (7.500 al giorno). Le giocate tengono la loro chiusura (closing.py), non cambia nulla.
+CLOSE_KIND = "close"
+CLOSE_BEFORE = timedelta(minutes=60)
+
+
+def run_close_read(db: Session, client: Any, now: datetime | None = None, *, max_calls: int = 80) -> dict[str, int]:
+    now = now or datetime.now(timezone.utc)
+    out = {"due": 0, "ok": 0, "nd": 0, "errors": 0}
+    due = due_reads(db, now, kind=CLOSE_KIND, before=CLOSE_BEFORE)
+    out["due"] = len(due)
+    for fx, kickoff in due[:max_calls]:
+        try:
+            items = client.get_fixture_odds_by_fixture(int(fx.provider_fixture_id))
+        except Exception:  # noqa: BLE001 - si riprova al giro dopo, finche' la gara non parte
+            logger.warning("chiusura di tutte le gare: quote non lette per %s", fx.provider_fixture_id, exc_info=True)
+            out["errors"] += 1
+            continue
+        quotes = book_quotes(items or [], *BET365)
+        db.add(
+            AnalystOddsRead(
+                today_fixture_id=int(fx.id), provider_fixture_id=int(fx.provider_fixture_id), kind=CLOSE_KIND,
                 status="ok" if quotes else "nd", read_at=now, kickoff=kickoff, bookmaker_id=BET365[0], markets_json=quotes or None,
             )
         )
@@ -328,6 +360,9 @@ def second_read_loop() -> None:
                     retry = run_retry_read(db, client)
                     if retry.get("due"):
                         logger.info("secondo tentativo T-30 %s", retry)
+                    close = run_close_read(db, client)
+                    if close.get("due"):
+                        logger.info("chiusura di tutte le gare %s", close)
                 finally:
                     if postgres:
                         db.execute(text("select pg_advisory_unlock(:k)"), {"k": _SECOND_READ_LOCK})

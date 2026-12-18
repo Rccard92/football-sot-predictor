@@ -99,6 +99,19 @@ def start_analyst_closing() -> None:
     threading.Thread(target=second_read_loop, name="analyst-second-read", daemon=True).start()
 
 
+@app.on_event("startup")
+def start_analyst_storico() -> None:
+    """Ritocchi del Diario del 17/12/2026: archivio della tabella del Diario (storico della scheda e Tabella B),
+    ricostruito ogni notte dalle 4 (subito se e' vuoto). Nessuna chiamata API: usa i dati gia' salvati."""
+    if not settings.analyst_closing_enabled:
+        return
+    import threading
+
+    from app.services.analyst.storico import nightly_loop
+
+    threading.Thread(target=nightly_loop, name="analyst-storico", daemon=True).start()
+
+
 @app.exception_handler(SQLAlchemyError)
 async def sqlalchemy_unhandled_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
     """Log degli errori SQLAlchemy non gestiti a livello di route (senza URL/credenziali)."""
