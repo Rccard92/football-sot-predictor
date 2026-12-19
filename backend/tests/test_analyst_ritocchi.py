@@ -207,7 +207,7 @@ def test_table_a_sum_equals_closed_plays_of_thermometer():
 # --- dati da verificare ---------------------------------------------------------------------------------------------
 
 
-def test_data_check_reasons():
+def test_data_check_reasons(monkeypatch):
     row = {
         "country": "Nowhere", "league": "Liga Fantasma",
         "reliability": {"level": "red", "red": ["Dati della squadra"], "yellow": ["2ª lettura mancante (prevista 17:15)"]},
@@ -220,7 +220,11 @@ def test_data_check_reasons():
     assert ok == {"flag": False, "reasons": []}
     # gara fuori dalla Tabella: paese e campionato della partita
     assert S.data_check(None, "Nowhere", "X")["reasons"] == [S.REASON_NO_FORMAT]
-    # dal 19/12: riga ancora da controllare (una delle 9 lasciate dal CF)
+    # riga ancora da controllare: dal 19/12 la tabella e' tutta verificata, la si finge non controllata
+    from dataclasses import replace
+
+    real = S.format_of
+    monkeypatch.setattr(S, "format_of", lambda c, lg: replace(real(c, lg), verificato=False) if real(c, lg) else None)
     assert S.data_check(None, "Bulgaria", "First League") == {"flag": True, "reasons": [S.REASON_ROW_TO_CHECK]}
 
 
@@ -231,7 +235,7 @@ def test_formats_after_cf_check_18dic():
     rows = all_formats()
     assert len(rows) == 88
     left = {(r["country"], r["league"]) for r in rows if not r["verificato"]}
-    assert left == set(DA_CONTROLLARE) and len(left) == 2  # 9 il 18/12 sera, 2 dal 19/12
+    assert left == set(DA_CONTROLLARE) and len(left) == 0  # 9 il 18/12 sera, 0 dal 19/12
     be = format_of("Belgium", "Jupiler Pro League")
     assert (be.squadre, be.giornate, be.tagli, be.dimezzati) == (18, 34, (), False)
     assert be.zone == ((1, 1, "titolo"), (17, 18, "retrocessione")) and be.verificato
@@ -285,10 +289,12 @@ def test_nightly_schedule(db):
     archive(db)
     # archivio vuoto: si costruisce subito, anche di giorno
     assert S.run_nightly(db, now=datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)) is not None
-    # gia' fatto oggi: niente; il giorno dopo alle 3 di notte: niente; dalle 4: si'
+    # gia' fatto oggi: niente; il giorno dopo alle 4:30 niente (le gare del giorno prima sono «finite» solo dalle 6);
+    # dalle 7 (ora italiana, 6 UTC d'inverno): si'
     assert S.run_nightly(db, now=datetime(2026, 12, 18, 20, 0, tzinfo=timezone.utc)) is None
-    assert S.run_nightly(db, now=datetime(2026, 12, 19, 2, 0, tzinfo=timezone.utc)) is None
-    assert S.run_nightly(db, now=datetime(2026, 12, 19, 3, 30, tzinfo=timezone.utc)) is not None
+    assert S.run_nightly(db, now=datetime(2026, 12, 19, 3, 30, tzinfo=timezone.utc)) is None
+    assert S.run_nightly(db, now=datetime(2026, 12, 19, 5, 59, tzinfo=timezone.utc)) is None
+    assert S.run_nightly(db, now=datetime(2026, 12, 19, 6, 0, tzinfo=timezone.utc)) is not None
 
 
 # --- rotte: salvataggio con storico e dati da verificare, formati in GET --------------------------------------------
@@ -346,6 +352,6 @@ def test_routes_save_storico_and_data_check_and_formats(db, monkeypatch):
         db.expire_all()
         assert db.get(AnalystEntry, entry["id"]).storico_json["n"] == 356
         fm = client.get(f"{base}/formats").json()
-        assert fm["total"] >= 80 and fm["to_check"] >= 1 and {"country", "league", "verificato"} <= set(fm["formats"][0])
+        assert fm["total"] >= 80 and fm["to_check"] == 0 and {"country", "league", "verificato"} <= set(fm["formats"][0])
     finally:
         app.dependency_overrides.clear()

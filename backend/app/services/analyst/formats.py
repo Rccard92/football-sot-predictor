@@ -155,10 +155,12 @@ FORMATS: tuple[LeagueFormat, ...] = (
        note="fase unica, niente play-off né play-out; zone non pubblicate, si decidono prima del via; le squadre B possono retrocedere ma non salire"),
     _f("Turkey", "Süper Lig", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (2, 5, "coppe"), (16, 18, "retrocessione"))),
     _f("Turkey", "1. Lig", 2, squadre=20, giornate=38, zone=((1, 2, "promozione"), (3, 6, "playoff"), (17, 20, "retrocessione"))),
-    # CF 18/12 sera: giornate dal calendario (Rosso 17 squadre e 32 giornate, Bianco 18 e 34); zone per girone; retrocessione da controllare
-    _f("Turkey", "2. Lig", 3, squadre=35, gironi=2, zone=((1, 1, "promozione"), (2, 5, "playoff")),
+    # CF 18/12 sera e 19/12 (annuncio TFF del 13/7/2026): giornate dal calendario (Rosso 17 squadre e 32 giornate, Bianco 18
+    # e 34); zone per girone. Retrocessione 16ª-18ª: le posizioni oltre le squadre del girone non contano, quindi nel Rosso
+    # (17 squadre, Altınordu ritirato) e' 16ª-17ª, nel Bianco 16ª-18ª
+    _f("Turkey", "2. Lig", 3, squadre=35, gironi=2, zone=((1, 1, "promozione"), (2, 5, "playoff"), (16, 18, "retrocessione")),
        playoff="2ª-5ª e 3ª-4ª in ciascun girone",
-       note="due gironi: Rosso 17 squadre (32 giornate), Bianco 18 (34), giornate dal calendario; retrocessione da controllare"),
+       note="due gironi: Rosso 17 squadre (32 giornate, Altınordu ritirato), Bianco 18 (34), giornate dal calendario; retrocedono Rosso 16ª-17ª, Bianco 16ª-18ª"),
     # --- Europa centrale e orientale -----------------------------------------------------------------------
     _f("Poland", "Ekstraklasa", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (2, 4, "coppe"), (16, 18, "retrocessione"))),
     _f("Poland", "I Liga", 2, squadre=18, giornate=34, zone=((1, 2, "promozione"), (3, 6, "playoff"), (16, 18, "retrocessione"))),
@@ -188,7 +190,11 @@ FORMATS: tuple[LeagueFormat, ...] = (
     # (stagione di passaggio: dal 2027/28 12 squadre). La seconda fase si legge dal calendario.
     _f("Serbia", "Super Liga", 1, squadre=14, giornate=26, dopo="poi gruppi (prime 6, 7ª-14ª): giornate dal calendario", tagli=(6,),
        zone=((1, 1, "titolo"), (11, 14, "retrocessione")), note="stagione di passaggio: 4 retrocessioni, dal 2027/28 12 squadre"),
-    _f("Bulgaria", "First League", 1, squadre=14, note="14 squadre confermate; seconda fase 2026/27 da controllare"),
+    # CF 19/12: 14 squadre, 11ª allo spareggio con la 2ª della Seconda lega, 12ª-14ª retrocesse; giornate dal calendario.
+    # Le ultime 8 giornate della stagione regolare cominciano alla ripresa di febbraio: ricontrollo prima della ripresa
+    _f("Bulgaria", "First League", 1, squadre=14, zone=((11, 11, "playout"), (12, 14, "retrocessione")),
+       playoff="la 11ª allo spareggio con la 2ª della Seconda lega", note="seconda fase 2026/27 non confermata",
+       ricontrollo="febbraio 2027, prima della ripresa"),
     _f("Ukraine", "Premier League", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 4, "coppe"), (13, 14, "playout"), (15, 16, "retrocessione"))),
     _f("Georgia", "Erovnuli Liga", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (8, 9, "playout"), (10, 10, "retrocessione"))),
     _f("Georgia", "Erovnuli Liga 2", 2, squadre=10, giornate=36, zone=((1, 1, "promozione"), (2, 3, "playoff"))),
@@ -250,15 +256,10 @@ FORMATS: tuple[LeagueFormat, ...] = (
 )
 # fmt: on
 
-# Controllo del CF del 18/12/2026: tutte le righe sono controllate tranne queste, che restano «da verificare».
-# Il 18/12 sera ne restavano 9; il 19/12 il CF ne ha chiuse 7 (Spagna 1ª RFEF, Austria 2. Liga, Grecia SL2, Slovacchia
-# 2. liga, Bolivia, Brasile B). Restano la retrocessione della Turchia 2. Lig e la seconda fase della Bulgaria.
-DA_CONTROLLARE = frozenset(
-    {
-        ("Turkey", "2. Lig"),
-        ("Bulgaria", "First League"),
-    }
-)
+# Controllo del CF del 18/12/2026: le righe qui restano «da verificare». Il 18/12 sera ne restavano 9; il 19/12 il CF ne
+# ha chiuse 7 e poi le ultime 2 (Turchia 2. Lig e Bulgaria): dal 19/12 la tabella e' tutta verificata. Una riga nuova
+# ancora da controllare va scritta qui.
+DA_CONTROLLARE: frozenset[tuple[str, str]] = frozenset()
 FORMATS = tuple(f if (f.country, f.league) in DA_CONTROLLARE else replace(f, verificato=True) for f in FORMATS)
 
 

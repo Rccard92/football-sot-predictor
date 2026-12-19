@@ -114,3 +114,19 @@ Il Report è cumulativo: vale il periodo scelto, «Tutto» se non se ne sceglie 
 - I gironi della stagione regolare che il fornitore chiama «Group 1» (1ª RFEF) o «Red Group» e «White Group»
   (Turchia 2. Lig) non sono più presi per gruppi di una seconda fase. Classifica, zone e gare che restano sono quelle
   della stagione regolare.
+
+## Tabella dei formati chiusa (CF, 19/12 notte)
+
+- Tutte le 88 righe sono verificate: il riquadro giallo «riga ancora da controllare» oggi non scatta per nessun
+  campionato. Scatterebbe di nuovo per una riga nuova messa tra quelle da controllare.
+- **Turchia 2. Lig:** retrocessione 16ª-18ª. Nel girone Rosso, con 17 squadre (Altınordu ritirato), vale 16ª-17ª;
+  nel Bianco 16ª-18ª. Fonte: annuncio TFF del 13/7/2026.
+- **Bulgaria:** 14 squadre, 11ª allo spareggio con la 2ª della Seconda lega, 12ª-14ª retrocesse, giornate dal calendario.
+  La seconda fase 2026/27 non è confermata: va ricontrollata a febbraio 2027, prima della ripresa, perché le ultime 8
+  giornate della stagione regolare cominciano subito dopo la pausa.
+
+## Ricalcolo dell'archivio alle 7 (19/12)
+
+- Lo storico della scheda e la Tabella B si ricalcolano ogni mattina dalle 7 (ora italiana), non più dalle 4.
+- Prima l'archivio restava sempre indietro di un giorno, perché le gare del giorno prima diventano «finite» solo col
+  ricontrollo delle 6. Per questo il 19/12 mancavano il 18/12 e il CLV.
