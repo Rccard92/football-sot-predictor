@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import JSON, BigInteger, Date, DateTime, Float, Index, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, Float, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -98,8 +98,33 @@ class CecchinoV5AnalystReport(Base):
     sources_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # canoni di esposizione che la partita soddisfaceva al momento del giudizio: [{key, text}]
     exposure_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # lettura della partita (19/12/2026, docs/v5/LETTURA_PARTITA_PIANO.md): {punti, giocherei, niente}
+    lettura_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     author: Mapped[str] = mapped_column(String(64), nullable=False)
     revisions: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CecchinoV5AnalystProposal(Base):
+    """Consiglio «giocherei» dell'analista AI (19/12/2026, fase 4): una giocata della partita o una linea di squadra, con
+    la probabilita' della V5 al momento del consiglio. Vale l'ultimo invio prima del calcio d'inizio (active); i consigli
+    sostituiti restano, non attivi. L'esito si legge dalla giocata o dalle statistiche della partita."""
+
+    __tablename__ = "cecchino_v5_analyst_proposals"
+    __table_args__ = (Index("ix_cecchino_v5_analyst_proposals_fixture", "fixture_id"),)
+
+    id: Mapped[int] = mapped_column(PkInteger, primary_key=True, autoincrement=True)
+    fixture_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    play_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # cecchino_v5_plays.id, se e' una giocata
+    market_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str] = mapped_column(String(160), nullable=False)
+    probability: Mapped[float] = mapped_column(Float, nullable=False)
+    model: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    author: Mapped[str] = mapped_column(String(64), nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

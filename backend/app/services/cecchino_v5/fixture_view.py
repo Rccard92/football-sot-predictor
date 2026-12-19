@@ -396,6 +396,26 @@ def _combos_block(hist: History, f: CecchinoV4Fixture, goals: dict[str, Any] | N
     return [combo_dict(c, f.home_team, f.away_team) for c in cands[:3]]
 
 
+def _lettura_block(db: Session, hist: History, f: CecchinoV4Fixture) -> dict[str, Any] | None:
+    """Fatti della partita (pesa / racconto) e lettura dell'analista AI; un errore toglie solo il riquadro."""
+    from app.services.cecchino_v5 import analyst
+    from app.services.cecchino_v5.lettura import safe_facts
+
+    facts = safe_facts(db, hist, f)
+    written = None
+    try:
+        with db.begin_nested():
+            written = analyst.lettura_for(db, int(f.id))
+            # prova dei consigli bocciata: la lettura resta, «cosa giocherei» no (preregistrazione)
+            if written and written.get("giocherei") and analyst.proposals_trial(db)["summary"]["state"] == analyst.STATE_FAILED:
+                written = {**written, "giocherei": [], "niente": "I consigli dell'analista sono stati bocciati dalla loro prova: resta solo la lettura."}
+    except Exception:  # noqa: BLE001
+        logger.exception("lettura dell'analista V5 %s", f.id)
+    if not facts and not written:
+        return None
+    return {"facts": facts, "analyst": written}
+
+
 def fixture_view(db: Session, today_fixture_id: int) -> dict[str, Any]:
     today = db.get(CecchinoTodayFixture, today_fixture_id)
     if today is None:
@@ -437,6 +457,7 @@ def _fixture_view(db: Session, f: CecchinoV4Fixture) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 - senza scheda resta il resto della card
         logger.exception("scheda V5 %s", f.id)
         scheda = None
+    lettura = _lettura_block(db, hist, f)
     return {
         "status": "ok",
         "version": VERSION,
@@ -461,6 +482,9 @@ def _fixture_view(db: Session, f: CecchinoV4Fixture) -> dict[str, Any]:
         "specialist_labels": SPECIALIST_LABELS,
         "verdict": verdict_block,
         "scheda": scheda,
+        # lettura della partita (19/12/2026, docs/v5/LETTURA_PARTITA_PIANO.md): i fatti del Cecchino e, se c'e', la
+        # lettura scritta dall'analista AI
+        "lettura": lettura,
         "colpi": _colpi_block(db, plays),
         "lineup": _lineup_block(db, f),
         "dynamic": _dynamic_block(hist, f, odds),

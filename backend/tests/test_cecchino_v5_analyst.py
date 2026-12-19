@@ -324,7 +324,7 @@ def test_fixture_reasons_need_a_shown_pick_and_list_every_canon():
         play_ns(12, "tiri_giocatore", "PLAYER:shots:1:7", player_api_id=7),
     ]
     reasons = x.fixture_reasons(f, plays, ctx)
-    assert {r["key"] for r in reasons} == set(x.EXPOSURE_KEYS) - {x.E_COLPO}
+    assert {r["key"] for r in reasons} == set(x.EXPOSURE_KEYS) - {x.E_COLPO, x.E_REFEREE}  # arbitro: test_cecchino_v5_lettura
     texts = " | ".join(r["text"] for r in reasons)
     assert "50% dei tiri" in texts and "3 giorni prima (Coppa)" in texts and "storico corto" in texts and "formazione probabile" not in texts
     assert "ospite: ultima partita nello storico 37 giorni fa" in texts

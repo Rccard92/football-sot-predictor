@@ -491,6 +491,41 @@ export type V5FixtureView = {
   lineup?: V5Lineup | null
   dynamic?: V5Dynamic
   plays?: V5FixturePlay[]
+  /** lettura della partita (19/12/2026): fatti del Cecchino e lettura dell'analista AI */
+  lettura?: V5Lettura | null
+}
+
+/** Peso di un fatto: «pesa» sposta le giocate (tratto misurato che si ripete), «racconto» no. */
+export type V5LetturaWeight = 'pesa' | 'racconto'
+
+export type V5LetturaFact = {
+  topic: 'arbitro' | 'squadra' | 'giocatore' | 'precedenti' | string
+  weight: V5LetturaWeight
+  text: string
+}
+
+export type V5LetturaPick = {
+  play_id: number | null
+  market_key: string
+  label: string
+  probability: number
+  model?: string | null
+  perche: string | null
+}
+
+export type V5Lettura = {
+  facts: {
+    points: V5LetturaFact[]
+    lineup_source?: string | null
+    reliability?: Record<string, { value: number; sample: string; weight: V5LetturaWeight }>
+  } | null
+  analyst: {
+    punti: { testo: string; peso: V5LetturaWeight }[]
+    giocherei: V5LetturaPick[]
+    niente: string | null
+    summary?: string | null
+    at?: string | null
+  } | null
 }
 
 export function fetchV5TodayFixture(todayFixtureId: number): Promise<V5FixtureView> {

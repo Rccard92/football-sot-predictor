@@ -11,7 +11,9 @@ mostrato della scheda (o un colpo scelto) e almeno uno di questi canoni:
 - dati:       un consiglio mostrato ha il bollino dati scarsi, oppure lo storico di una squadra e' fermo;
 - forma:      la linea di un consiglio mostrato di squadra sarebbe uscita al massimo 4 volte su 10 nelle ultime partite
               vere, mentre il modello la stima sopra il 65%;
-- rotazione:  il giocatore di un consiglio mostrato e' partito titolare al massimo 2 volte nelle ultime 5 della squadra.
+- rotazione:  il giocatore di un consiglio mostrato e' partito titolare al massimo 2 volte nelle ultime 5 della squadra;
+- arbitro:    (dal 19/12/2026) la partita ha un consiglio mostrato sui cartellini e il fattore arbitro della V5 sui
+              cartellini e' oltre +-8% (docs/v5/LETTURA_PARTITA_PIANO.md, fase 3).
 
 Sopra il tetto giornaliero passano le partite con piu' canoni. Tutto si calcola da dati di prima della partita.
 """
@@ -29,7 +31,10 @@ from app.services.cecchino_v5.constants import COLPO_PREFIX, CONS_PREFIX, STATUS
 
 E_ABSENCES, E_CALENDAR, E_DATA, E_FORM, E_ROTATION = "assenze", "calendario", "dati", "forma", "rotazione"
 E_COLPO = "colpo"  # dal 08/12/2026: la partita ha un colpo scelto (docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md)
-EXPOSURE_KEYS = (E_ABSENCES, E_CALENDAR, E_DATA, E_FORM, E_ROTATION, E_COLPO)
+E_REFEREE = "arbitro"  # dal 19/12/2026: consiglio sui cartellini con un arbitro fuori media
+EXPOSURE_KEYS = (E_ABSENCES, E_CALENDAR, E_DATA, E_FORM, E_ROTATION, E_COLPO, E_REFEREE)
+REFEREE_MARKET = f"{CONS_PREFIX}cartellini"
+REFEREE_STRONG = 0.08  # fattore arbitro della V5 sui cartellini oltre +-8%
 
 ABSENT_SHARE = 0.20  # quota dei tiri recenti della squadra fatta dagli assenti
 ABSENT_MIN_SHOTS = 30  # tiri di squadra sotto cui la quota non si calcola
@@ -59,6 +64,7 @@ class Context:
     missing: dict[int, dict[str, list[dict[str, Any]]]] = field(default_factory=dict)  # partita -> lato -> assenti
     recent: dict[str, list[tuple[bool, dict[str, tuple[float, float]]]]] = field(default_factory=dict)  # squadra storico -> (in casa, valori)
     last_day: dict[str, date] = field(default_factory=dict)  # squadra storico -> ultima partita
+    referee: dict[int, float] = field(default_factory=dict)  # partita -> fattore arbitro della V5 sui cartellini
 
 
 def _names(items: list[str], limit: int = 3) -> str:
@@ -166,6 +172,16 @@ def fixture_reasons(f: Any, plays: list[Any], ctx: Context) -> list[dict[str, st
                 starts = rotation_starts(pid, ctx.games.get(int(team_id)) or [])
                 if starts is not None and starts[0] <= ROTATION_MAX_STARTS:
                     out.append({"key": E_ROTATION, "text": f"{name}: titolare {_times(starts[0])} nelle ultime {starts[1]} della squadra"})
+    factor = ctx.referee.get(int(f.id))
+    if factor is not None and abs(factor - 1.0) >= REFEREE_STRONG - 1e-9:
+        for p in shown:
+            if p.specialist != REFEREE_MARKET:
+                continue
+            legs = p.legs_json if isinstance(p.legs_json, dict) else {}
+            tone = "severo" if factor > 1 else "permissivo"
+            sign = "+" if factor > 1 else "−"
+            out.append({"key": E_REFEREE, "text": f"{legs.get('pick_label') or p.label}: arbitro {f.referee} {tone} "
+                                                  f"(fattore della V5 {sign}{abs(factor - 1) * 100:.0f}%)"})
     return out
 
 
@@ -312,5 +328,28 @@ def load_context(db: Session, hist: Any, fixtures: list[Any], day: date) -> Cont
     if hist is not None:
         teams = {t for f in fixtures for t in (f.home_team_history, f.away_team_history) if t}
         ctx.recent, ctx.last_day = history_recent(hist.matches, teams, day)
+        ctx.referee = referee_factors(hist, fixtures)
     return ctx
+
+
+def referee_factors(hist: Any, fixtures: list[Any]) -> dict[int, float]:
+    """Fattore arbitro della V5 sui cartellini per partita (quello del modello dal vivo); partite senza arbitro o senza
+    storico restano fuori. Un errore su una partita non ferma le altre."""
+    import logging
+
+    from app.services.cecchino_v5.playable import team_breakdown
+
+    out: dict[int, float] = {}
+    for f in fixtures:
+        if not f.referee or not f.home_team_history or not f.away_team_history:
+            continue
+        try:
+            b = team_breakdown(hist, "cards", division=f.league_code, day=f.match_date, home=f.home_team_history,
+                               away=f.away_team_history, referee=f.referee)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).warning("fattore arbitro non calcolato per %s", f.id, exc_info=True)
+            continue
+        if b is not None and b.referee_factor is not None:
+            out[int(f.id)] = float(b.referee_factor)
+    return out
 

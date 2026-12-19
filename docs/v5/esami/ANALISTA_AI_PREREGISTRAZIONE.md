@@ -139,3 +139,36 @@ Le giocate `dubbio` si contano e si mostrano, ma non entrano nella misura princi
   `COLPI_SCELTI_PREREGISTRAZIONE.md`); l'analista giudica anche i colpi scelti e le gambe da combo della partita, come
   le giocate della scheda. Il tetto di 15 è un massimo, non un numero da raggiungere: se le partite esposte sono due,
   se ne guardano due. Nessun giudizio era stato salvato.
+- 19/12/2026, dopo 94 giudizi, su richiesta dell'utente (lettura della partita, `docs/v5/LETTURA_PARTITA_PIANO.md`):
+  1. **settimo controllo «arbitro»** e motivo `arbitro`: la severità totale dell'arbitro va d'accordo con le giocate
+     sui cartellini e sui falli? Vale solo per i giudizi salvati da oggi; i 94 di prima restano con sei controlli.
+     Casa/trasferta dell'arbitro e giocatore-contro-arbitro non bastano per uno scarto: misurati, sono caso (si
+     ripetono 0,08 e 0,00 fra le due metà della storia; la severità totale 0,54).
+  2. **canone di esposizione «arbitro»**: la partita ha un consiglio mostrato sui cartellini e il fattore arbitro della
+     V5 sui cartellini è oltre ±8%.
+  3. **lettura della partita**: con il giudizio l'analista può scrivere 1-10 punti, ognuno «pesa» o «racconto», e
+     «giocherei» (0-5 giocate) oppure «niente» con il motivo. Si mostra nella scheda della partita. Non cambia
+     probabilità, giocate sigillate, prova della scheda né la misura principale di questa prova (confermate contro
+     scartate), che resta identica.
+  Nessuna regola della misura principale cambia.
+
+## Consigli dell'analista: prova a parte (scritta il 19/12/2026, prima del primo consiglio)
+
+Un consiglio «giocherei» è una giocata della partita (`play_id`) oppure una linea di squadra scelta dall'analista
+(`STAT:<tiri|tiri in porta|angoli|cartellini>:<totale|casa|ospite>:<over|under>:<linea>`). La probabilità non la
+mette l'analista: è quella della V5 al momento del consiglio (la giocata sigillata, oppure la linea tarata della V5
+come nella scheda). Vale l'ultimo invio prima del calcio d'inizio; quelli sostituiti restano, non attivi.
+
+- **Esito**: quello della giocata, oppure quello della linea sulle statistiche della partita (stesse regole delle
+  giocate di squadra). Nulli e senza dati non contano.
+- **Misura**: scarto medio = vinta (1/0) meno probabilità della V5, sui consigli chiusi, errore calcolato per partita,
+  intervallo a una coda al 90% (z = 1,2816).
+- **Giudizio a 150 consigli chiusi**: promosso se il limite basso dello scarto è sopra zero (i consigli vincono più di
+  quanto stima la V5 anche nel caso peggiore: la lettura aggiunge qualcosa ai numeri); bocciato altrimenti. Prima dei
+  150: in prova, nessun giudizio anticipato.
+- **Nessun minimo**: nessun numero di consigli al giorno o a partita; «oggi niente» è una risposta valida e non pesa.
+- Si mostrano a parte i consigli che sono giocate della V5 e le linee scelte dall'analista.
+- Se promosso, cosa farne (evidenziarli, usarli nelle combo) lo decide l'utente. Se bocciato, la lettura resta come
+  racconto ma «Cosa giocherei» non si mostra più.
+- Dove sta: `analyst.py` (`proposals_trial`, `judge_proposals`), tabella `cecchino_v5_analyst_proposals`; lo stato è in
+  `GET /api/cecchino/v5/analista/prova` (campo `proposte`) e nello strumento MCP `cecchino_v5_analista_prova`.

@@ -58,6 +58,8 @@ class AnalystReportIn(BaseModel):
     sources: list[str] | None = None
     verdicts: list[AnalystVerdictIn]
     author: str | None = None
+    # lettura della partita (19/12/2026): {punti: [{testo, peso}], giocherei: [{play_id | market_key, perche}], niente}
+    lettura: dict[str, Any] | None = None
 
 
 @router.post("/v5-analista/giudizi")
