@@ -32,7 +32,7 @@ def _season(label: str, rng: random.Random, start: date, harsh_ref: bool) -> lis
     out = []
     for i in range(400):
         day = start + timedelta(days=i // 4)
-        ref = "A. Duro" if i % 2 == 0 else "B. Mite"
+        ref = "A. Duro" if (i // 10) % 2 == 0 else "B. Mite"  # ogni coppia di squadre ha tutti e due gli arbitri
         m = e.Match(10_000 * e.season_int(label) + i, "I1", e.season_int(label), label, day, 1 + i % 10, 11 + i % 10, ref)
         for side, team in ((True, m.home_id), (False, m.away_id)):
             for k in range(11):
