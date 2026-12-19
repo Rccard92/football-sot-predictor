@@ -29,6 +29,8 @@ import {
   type V5SchedaRow,
   type V5SchedaTrack,
   type V5Verdict,
+  type V5Lettura,
+  type V5LetturaWeight,
 } from '../../lib/cecchinoV5Api'
 import { quotaVerdict } from '../../lib/v5QuotaVerdict'
 import {
@@ -1143,6 +1145,101 @@ function SchedaHero({ scheda, v }: { scheda: V5Scheda; v: V5Verdict | undefined 
   )
 }
 
+// --- Lettura della partita (19/12/2026, docs/v5/LETTURA_PARTITA_PIANO.md) -----------------------------------------
+// I fatti che il Cecchino sa della partita (arbitro, squadre, giocatori, precedenti), ognuno con il suo peso, e la
+// lettura scritta dall'analista AI quando c'è. «Pesa»: un tratto misurato che si ripete e sposta le giocate.
+// «Racconto»: vero, ma non cambia la stima.
+
+function WeightTag({ w }: { w: V5LetturaWeight }) {
+  return <span className={`${w === 'pesa' ? todayBadgeOk : todayBadgeMuted} shrink-0`}>{w}</span>
+}
+
+function FactList({ items }: { items: { text: string; weight: V5LetturaWeight }[] }) {
+  return (
+    <ul className="space-y-2">
+      {items.map((p, i) => (
+        <li key={i} className="flex items-start gap-2">
+          <span className="mt-0.5">
+            <WeightTag w={p.weight} />
+          </span>
+          <span className="min-w-0 break-words text-sm leading-snug text-slate-700">{p.text}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function LetturaCard({ lettura }: { lettura: V5Lettura }) {
+  const a = lettura.analyst
+  const points = lettura.facts?.points ?? []
+  const weighty = points.filter((p) => p.weight === 'pesa')
+  const story = points.filter((p) => p.weight !== 'pesa')
+  return (
+    <section className={`${todayCard} ${todayCardPadding}`} data-testid="v5-lettura">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h3 className={todaySectionTitle}>La lettura del Cecchino</h3>
+        {a ? <span className={todayBadgeActive}>analista AI · in prova</span> : null}
+      </div>
+
+      {a ? (
+        <div className="rounded-xl border border-line bg-surface-2 p-4" data-testid="v5-lettura-analista">
+          {a.at ? <p className={`${LABEL} mb-2`}>Scritta alle {a.at.slice(11, 16)} del {a.at.slice(8, 10)}/{a.at.slice(5, 7)}</p> : null}
+          <FactList items={a.punti.map((p) => ({ text: p.testo, weight: p.peso }))} />
+          <div className="mt-3 border-t border-slate-100 pt-3">
+            <div className={`${EYEBROW} mb-1`}>Cosa giocherei</div>
+            {a.giocherei.length ? (
+              <ul className="space-y-2">
+                {a.giocherei.map((g) => (
+                  <li key={`${g.play_id ?? ''}${g.market_key}`} className="flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="break-words text-[15px] font-medium text-slate-900">{g.label}</div>
+                      {g.perche ? <p className={`${LABEL} mt-0.5 break-words`}>{g.perche}</p> : null}
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="text-base font-semibold tabular-nums text-slate-900">{pct(g.probability)}</div>
+                      <div className="text-[11px] text-slate-500">V5</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-slate-700">
+                <b className="font-medium">Oggi niente.</b> {a.niente}
+              </p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <p className={`${LABEL} mb-3`}>L'analista AI non ha ancora letto questa partita: qui sotto i fatti del Cecchino.</p>
+      )}
+
+      {weighty.length ? (
+        <div className={a ? 'mt-4' : ''}>
+          <div className={`${EYEBROW} mb-2`}>I fatti che pesano</div>
+          <FactList items={weighty} />
+        </div>
+      ) : null}
+
+      {story.length ? (
+        <details className="group mt-4 border-t border-slate-100 pt-3">
+          <summary className="cursor-pointer list-none text-sm font-medium text-slate-600 [&::-webkit-details-marker]:hidden">
+            <span className="group-open:hidden">Mostra il racconto ({story.length})</span>
+            <span className="hidden group-open:inline">Nascondi il racconto</span>
+          </summary>
+          <div className="mt-3">
+            <FactList items={story} />
+          </div>
+        </details>
+      ) : null}
+
+      <p className="mt-3 text-[12px] leading-snug text-slate-400">
+        Pesa: un tratto che si ripete nel tempo e sposta le giocate (misurato sul database del Cecchino). Racconto: vero, ma
+        non cambia la stima della V5. La lettura non tocca mai probabilità e consigli della scheda.
+      </p>
+    </section>
+  )
+}
+
 // --- Colpi scelti, in prova (08/12/2026, docs/v5/esami/COLPI_SCELTI_PREREGISTRAZIONE.md) ---------------------------
 // Poche linee sui tiri in porta dove il modello si allontana dalle medie di stagione. Il riquadro compare solo se la
 // partita ne ha: nessun colpo è la risposta normale.
@@ -1421,6 +1518,7 @@ export function CecchinoV5Panel({ todayFixtureId, v4FixtureId }: { todayFixtureI
       ) : data.verdict ? (
         <VerdictHero v={data.verdict} />
       ) : null}
+      {data.lettura ? <LetturaCard lettura={data.lettura} /> : null}
       {data.colpi ? <ColpiCard colpi={data.colpi} /> : null}
 
       <details className="group space-y-5">

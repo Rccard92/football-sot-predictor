@@ -140,10 +140,11 @@ def get_analyst_dossier(
 
 @router.get("/v5/analista/prova")
 def get_analyst_trial(db: Session = Depends(readonly_session)) -> JSONResponse:
-    """Stato della prova dell'analista AI: giocate confermate contro scartate."""
+    """Stato della prova dell'analista AI: giocate confermate contro scartate; dal 19/12/2026 anche la prova dei suoi
+    consigli «giocherei» (proposte)."""
     from app.services.cecchino_v5 import analyst
 
-    return JSONResponse(content=jsonable_encoder(analyst.trial(db)))
+    return JSONResponse(content=jsonable_encoder({**analyst.trial(db), "proposte": analyst.proposals_trial(db)}))
 
 
 @router.get("/v5/analista/giudizi")
@@ -155,7 +156,7 @@ def get_analyst_verdicts(
 
     start = _parse_date(date_from)
     end = _parse_date(date_to) if date_to else start
-    return JSONResponse(content=jsonable_encoder(analyst.verdict_list(db, start, end)))
+    return JSONResponse(content=jsonable_encoder({**analyst.verdict_list(db, start, end), "proposte": analyst.proposals_trial(db, start, end)}))
 
 
 @router.get("/v3/v32-exam")
@@ -267,6 +268,15 @@ def get_taratura_exam(start: bool = Query(default=False)) -> JSONResponse:
     """Controllo sulla taratura continua (docs/v5/esami/TARATURA_CONTINUA_PREREGISTRAZIONE.md): `start=true` lo avvia
     in sottofondo, una volta sola."""
     from app.services.cecchino_v5.taratura_exam import exam_state
+
+    return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
+
+
+@router.get("/v5/ammonito-exam")
+def get_ammonito_exam(start: bool = Query(default=False)) -> JSONResponse:
+    """Esame «giocatore ammonito» (docs/v5/esami/AMMONITO_PREREGISTRAZIONE.md): `start=true` lo avvia in sottofondo,
+    una volta sola."""
+    from app.services.cecchino_v5.ammonito_exam import exam_state
 
     return JSONResponse(content=jsonable_encoder(exam_state(start=start)))
 

@@ -188,10 +188,11 @@ def cecchino_v5_dossier(
     """Analista AI della V5. Senza fixture_ids: elenco delle partite ESPOSTE del giorno (di base oggi): quelle con un
     consiglio mostrato della scheda dove il modello e' piu' fragile (canoni: assenze pesanti, calendario fitto, dati
     scarsi, linea contro le ultime partite, giocatore a rischio rotazione), al massimo `cap` (di base 15), con il
-    motivo dell'esposizione, calcio d'inizio, quante giocate e quante gia' giudicate, piu' il protocollo (i sei
+    motivo dell'esposizione, calcio d'inizio, quante giocate e quante gia' giudicate, piu' il protocollo (i sette
     controlli, i giudizi ammessi, le regole). include_all=true mostra anche le non esposte. Con fixture_ids (al massimo 8 per volta): il dossier completo di
     quelle partite: giocate con play_id, probabilita' e attesa; da dove viene ogni attesa (media del campionato, forza
-    delle squadre, arbitro); ultime 5 partite vere di ogni squadra e dei giocatori; formazione e assenti; segnali sui
+    delle squadre, arbitro); ultime 5 partite vere di ogni squadra e dei giocatori; formazione e assenti; facts per la
+    lettura (arbitro, squadre, giocatori sotto la lente, precedenti, ognuno pesa o racconto); segnali sui
     dati. only_open=false mostra anche le partite gia' iniziate (per rivederle)."""
     query: dict[str, Any] = {"only_open": str(bool(only_open)).lower(), "include_all": str(bool(include_all)).lower()}
     if cap:
@@ -215,21 +216,30 @@ def cecchino_v5_giudica(
     summary: str,
     verdicts: list[dict[str, Any]],
     sources: list[str] | None = None,
+    lettura: dict[str, Any] | None = None,
 ) -> str:
     """Analista AI della V5: salva il giudizio su UNA partita, solo prima del calcio d'inizio (dopo il server rifiuta).
     Un secondo invio sostituisce il primo. E' l'unica scrittura di questo server e tocca solo le tabelle dell'analista:
     non cambia giocate, probabilita' o prova della scheda.
-    - checks: i sei controlli assenze, turnover, motivazione, meteo, allenatore, dati; ognuno niente | segnalo | non_trovato.
+    - checks: i sette controlli assenze, turnover, motivazione, meteo, allenatore, dati, arbitro; ognuno niente |
+      segnalo | non_trovato.
     - summary: due o tre frasi su cosa hai trovato per la partita.
     - verdicts: UNO per ogni giocata sigillata della partita (tutte), {play_id, verdict, reason, note}; verdict =
       confermo | dubbio | scarto; con dubbio o scarto servono reason (assenze, turnover, motivazione, meteo,
-      allenatore, dati, formazione, altro) e note con il fatto; se il motivo e' uno dei sei controlli, quel controllo
-      deve essere 'segnalo'.
-    - sources: indirizzi o nomi delle fonti consultate (al massimo 8)."""
+      allenatore, dati, arbitro, formazione, altro) e note con il fatto; se il motivo e' uno dei sette controlli, quel
+      controllo deve essere 'segnalo'.
+    - sources: indirizzi o nomi delle fonti consultate (al massimo 8).
+    - lettura (dal 19/12/2026, la lettura della partita che l'utente vede nella scheda): {punti: [{testo, peso}] da 1 a
+      10 con peso 'pesa' o 'racconto' come nei facts del dossier; giocherei: da 0 a 5 [{play_id} oppure {market_key:
+      'STAT:<shots|sot|corners|cards>:<total|home|away>:<over|under>:<linea>'}, ognuna con 'perche']; niente: il motivo
+      se non giocheresti nulla}. Nulla e' obbligatorio: 'oggi niente' e' valido. La probabilita' dei consigli la mette
+      la V5 e i consigli entrano nella loro prova."""
     if _caller_key.get() != "":
         return _shape({"errore": "il giudizio dell'analista si salva solo con l'accesso del proprietario"})
     body = {"fixture_id": fixture_id, "checks": checks, "summary": summary, "verdicts": verdicts, "sources": sources or [],
             "author": "claude via mcp"}
+    if lettura:
+        body["lettura"] = lettura
     with _client() as c:
         r = c.post("/api/audit/v5-analista/giudizi", json=body, headers={"Authorization": f"Bearer {AUDIT_API_TOKEN}"})
     if r.status_code >= 400:
@@ -240,8 +250,9 @@ def cecchino_v5_giudica(
 @mcp.tool()
 def cecchino_v5_analista_prova(date_from: str | None = None, date_to: str | None = None) -> str:
     """Analista AI della V5: stato della prova (giocate confermate contro scartate, giudizio a 300 con almeno 40
-    scarti). Con date_from (e date_to) anche i giudizi di quel periodo con l'esito di ogni giocata e la sintesi per
-    partita: serve per rivedere dopo le partite dove il modello e l'analista hanno visto giusto o sbagliato."""
+    scarti) e, dal 19/12/2026, della prova dei consigli «giocherei» (proposte, giudizio a 150 chiusi). Con date_from
+    (e date_to) anche i giudizi e i consigli di quel periodo con l'esito e la sintesi per partita: serve per rivedere
+    dopo le partite dove il modello e l'analista hanno visto giusto o sbagliato."""
     path, query = "/api/cecchino/v5/analista/prova", None
     if date_from:
         path, query = "/api/cecchino/v5/analista/giudizi", {"date_from": date_from, "date_to": date_to or date_from}

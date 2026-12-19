@@ -37,9 +37,20 @@ ANALYST_FROM = date(2026, 12, 8)
 V_CONFIRM, V_DOUBT, V_DISCARD = "confermo", "dubbio", "scarto"
 VERDICTS = (V_CONFIRM, V_DOUBT, V_DISCARD)
 R_NONE = "nessuno"
-REASONS = (R_NONE, "assenze", "turnover", "motivazione", "meteo", "allenatore", "dati", "formazione", "altro")
-CHECKS = ("assenze", "turnover", "motivazione", "meteo", "allenatore", "dati")
+# dal 19/12/2026 (registro della preregistrazione): settimo controllo e motivo «arbitro»
+REASONS = (R_NONE, "assenze", "turnover", "motivazione", "meteo", "allenatore", "dati", "arbitro", "formazione", "altro")
+CHECKS = ("assenze", "turnover", "motivazione", "meteo", "allenatore", "dati", "arbitro")
 CHECK_VALUES = ("niente", "segnalo", "non_trovato")
+
+# lettura della partita (19/12/2026, docs/v5/LETTURA_PARTITA_PIANO.md, fase 2): punti pesa / racconto e «cosa giocherei»
+LETTURA_POINTS_MAX = 10
+LETTURA_POINT_MAX = 300
+LETTURA_PICKS_MAX = 5
+LETTURA_WHY_MAX = 300
+# prova dei consigli dell'analista (fase 4, docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md, «Consigli dell'analista»)
+PROPOSALS_FROM = date(2026, 12, 19)
+PROPOSALS_N = 150  # consigli chiusi per il giudizio
+PROPOSAL_STATS = ("shots", "sot", "corners", "cards")
 
 TRIAL_N = 300  # giocate giudicate con esito per il giudizio
 TRIAL_MIN_DISCARDED = 40  # di cui almeno tanti scarti
@@ -71,7 +82,17 @@ PROTOCOL: dict[str, Any] = {
         "meteo": "pioggia forte, vento, neve, campo pesante (tiri, tiri in porta, angoli)",
         "allenatore": "cambio di allenatore o di modulo nelle ultime tre partite",
         "dati": "numeri del dossier credibili? squadra giusta, storico aggiornato, arbitro giusto, attesa coerente con le ultime partite",
+        "arbitro": "la severita' dell'arbitro (facts.referee) va d'accordo con le giocate sui cartellini e sui falli? Conta "
+                   "la severita' totale (pesa); casa/trasferta e giocatore-contro-arbitro sono racconto e non bastano per uno scarto",
     },
+    "lettura": [
+        "Con il giudizio scrivi la lettura della partita (campo lettura): 'punti' da 1 a 10, ognuno {testo, peso}, peso "
+        "'pesa' o 'racconto' come nei facts del dossier: non spacciare un racconto per un fatto che pesa.",
+        "'giocherei': da 0 a 5 giocate, ognuna {play_id} (una giocata della partita) oppure {market_key} di squadra "
+        "(STAT:<shots|sot|corners|cards>:<total|home|away>:<over|under>:<linea>), con 'perche'. La probabilita' la "
+        "mette la V5, non tu: ogni consiglio entra nella sua prova.",
+        "Nessun consiglio e' obbligatorio: senza giocate scrivi 'niente' con il motivo. 'Oggi niente' e' una risposta valida.",
+    ],
     "valori_controllo": {
         "niente": "cercato, nulla da segnalare",
         "segnalo": "trovato qualcosa che tocca una giocata",
@@ -90,6 +111,7 @@ PROTOCOL: dict[str, Any] = {
         "forma": "la linea sarebbe uscita al massimo 4 volte su 10 nelle ultime partite vere",
         "rotazione": "il giocatore del consiglio e' partito titolare al massimo 2 volte nelle ultime 5",
         "colpo": "la partita ha una singola dei colpi scelti: una linea dove il modello si allontana di almeno 12 punti dalle medie di stagione",
+        "arbitro": "consiglio mostrato sui cartellini con un arbitro fuori media (fattore della V5 oltre +-8%)",
     },
     "regole": [
         "Non cambi mai la probabilita' del modello: dai solo il giudizio.",
@@ -190,6 +212,79 @@ def clean_sources(raw: Any) -> list[str]:
     return [str(x).strip()[:SOURCE_MAX] for x in raw if str(x).strip()][:SOURCES_MAX]
 
 
+def clean_lettura(raw: Any) -> dict[str, Any] | None:
+    """Lettura della partita (facoltativa): punti {testo, peso} e «giocherei» oppure «niente» con il motivo."""
+    from app.services.cecchino_v5.lettura import WEIGHTS
+
+    if raw is None or raw == {} or raw == "":
+        return None
+    if not isinstance(raw, dict):
+        raise AnalystError(422, "La lettura e' un oggetto con punti, giocherei e niente.")
+    points_raw = raw.get("punti")
+    if not isinstance(points_raw, list) or not points_raw or len(points_raw) > LETTURA_POINTS_MAX:
+        raise AnalystError(422, f"La lettura vuole da 1 a {LETTURA_POINTS_MAX} punti, ognuno {{testo, peso}}.")
+    points = []
+    for item in points_raw:
+        if not isinstance(item, dict):
+            raise AnalystError(422, "Ogni punto della lettura e' {testo, peso}.")
+        text = str(item.get("testo") or "").strip()[:LETTURA_POINT_MAX]
+        weight = str(item.get("peso") or "").strip().lower()
+        if not text or weight not in WEIGHTS:
+            raise AnalystError(422, f"Ogni punto vuole un testo e un peso fra {', '.join(WEIGHTS)}.")
+        points.append({"testo": text, "peso": weight})
+    picks_raw = raw.get("giocherei") or []
+    if not isinstance(picks_raw, list) or len(picks_raw) > LETTURA_PICKS_MAX:
+        raise AnalystError(422, f"'giocherei' e' un elenco di al massimo {LETTURA_PICKS_MAX} giocate.")
+    picks = []
+    for item in picks_raw:
+        if not isinstance(item, dict):
+            raise AnalystError(422, "Ogni giocata di 'giocherei' e' {play_id} oppure {market_key}, con 'perche'.")
+        why = str(item.get("perche") or "").strip()[:LETTURA_WHY_MAX] or None
+        if item.get("play_id") is not None:
+            try:
+                picks.append({"play_id": int(item["play_id"]), "perche": why})
+            except (TypeError, ValueError) as exc:
+                raise AnalystError(422, "play_id di 'giocherei' non valido.") from exc
+        elif str(item.get("market_key") or "").strip():
+            picks.append({"market_key": str(item["market_key"]).strip(), "perche": why})
+        else:
+            raise AnalystError(422, "Ogni giocata di 'giocherei' vuole play_id oppure market_key.")
+    keys = [p.get("play_id") or p.get("market_key") for p in picks]
+    if len(set(keys)) != len(keys):
+        raise AnalystError(422, "La stessa giocata compare due volte in 'giocherei'.")
+    nothing = str(raw.get("niente") or "").strip()[:LETTURA_WHY_MAX] or None
+    if not picks and not nothing:
+        raise AnalystError(422, "Senza giocate in 'giocherei' serve 'niente' con il motivo.")
+    return {"punti": points, "giocherei": picks, "niente": None if picks else nothing}
+
+
+def proposal_line(hist: Any, f: Any, key: str) -> dict[str, Any]:
+    """Probabilita' della V5 (tarata, come la scheda) per una linea di squadra proposta dall'analista."""
+    from app.services.cecchino_v4.selection.labels import market_label
+    from app.services.cecchino_v5.analyst_exposure import pick_parts
+    from app.services.cecchino_v5.constants import VALID_LINES
+    from app.services.cecchino_v5.playable import line_table, team_breakdown
+
+    parts = pick_parts(key)
+    if parts is None or parts[0] not in PROPOSAL_STATS or parts[1] not in ("total", "home", "away") or parts[2] not in ("over", "under"):
+        raise AnalystError(422, f"market_key non valido: {key}. Forma: STAT:<shots|sot|corners|cards>:<total|home|away>:<over|under>:<linea>.")
+    stat, side, direction, line = parts
+    lo, hi = VALID_LINES[(stat, side)]
+    if not (lo <= line <= hi) or abs(line - int(line) - 0.5) > 1e-9:
+        raise AnalystError(422, f"Linea {line:g} fuori dalle linee della V5 per {stat} {side} ({lo:g}-{hi:g}, solo ,5).")
+    if hist is None or not f.home_team_history or not f.away_team_history:
+        raise AnalystError(409, "La V5 non ha lo storico delle squadre: niente probabilita' per questa linea.")
+    b = team_breakdown(hist, stat, division=f.league_code, day=f.match_date, home=f.home_team_history,
+                       away=f.away_team_history, referee=f.referee)
+    if b is None:
+        raise AnalystError(409, f"La V5 non ha l'attesa per {stat} in questa partita.")
+    mean = {"total": b.total, "home": b.home, "away": b.away}[side]
+    _, p_cal = line_table(stat, side, mean, [line], b.model)[(line, direction)]
+    key = f"STAT:{stat}:{side}:{direction}:{line:.1f}"
+    return {"market_key": key, "label": market_label(key, f.home_team, f.away_team), "probability": round(p_cal, 4),
+            "model": b.model, "expected": round(mean, 2)}
+
+
 def fixture_exposure(db: Session, f: Any, plays: list[Any]) -> list[dict[str, str]]:
     """Canoni di esposizione della partita adesso (analyst_exposure.py)."""
     from app.services.cecchino_v5.analyst_exposure import fixture_reasons, load_context
@@ -199,19 +294,24 @@ def fixture_exposure(db: Session, f: Any, plays: list[Any]) -> list[dict[str, st
 
 
 def save_report(
-    db: Session, payload: dict[str, Any], *, now: datetime | None = None, exposure_of: Any = None
+    db: Session, payload: dict[str, Any], *, now: datetime | None = None, exposure_of: Any = None, hist_of: Any = None
 ) -> dict[str, Any]:
     """Salva i controlli di una partita e il giudizio di tutte le sue giocate sigillate della scheda. Solo prima del
     calcio d'inizio; un secondo invio sostituisce il primo (si contano le revisioni). `exposure_of(db, partita, giocate)`
-    da' i canoni di esposizione da conservare con il giudizio; se fallisce si salva lo stesso."""
+    da' i canoni di esposizione da conservare con il giudizio; se fallisce si salva lo stesso.
+
+    Dal 19/12/2026 anche la lettura della partita (facoltativa): i punti e i consigli «giocherei», che entrano nella
+    prova dei consigli con la probabilita' della V5 (`hist_of(db)` da' lo storico per le linee di squadra). Un invio
+    senza lettura lascia quella di prima."""
     from app.models.cecchino_v4 import CecchinoV4Fixture
-    from app.models.cecchino_v5 import CecchinoV5AnalystReport, CecchinoV5AnalystVerdict, CecchinoV5Play
+    from app.models.cecchino_v5 import CecchinoV5AnalystProposal, CecchinoV5AnalystReport, CecchinoV5AnalystVerdict, CecchinoV5Play
 
     now = now or datetime.now(timezone.utc)
     try:
         fixture_id = int(payload.get("fixture_id"))
     except (TypeError, ValueError) as exc:
         raise AnalystError(422, "Serve fixture_id (quello del dossier).") from exc
+    lettura = clean_lettura(payload.get("lettura"))
     checks = clean_checks(payload.get("checks"))
     summary = str(payload.get("summary") or "").strip()[:SUMMARY_MAX]
     if not summary:
@@ -247,6 +347,28 @@ def save_report(
     for v in verdicts:
         if v["reason"] in CHECKS and checks[v["reason"]] != "segnalo":
             raise AnalystError(422, f"Giocata {v['play_id']}: il motivo '{v['reason']}' vuole lo stesso controllo segnato 'segnalo'.")
+    if lettura is not None:
+        every = {int(p.id): p for p in db.execute(select(CecchinoV5Play).where(CecchinoV5Play.fixture_id == fixture_id)).scalars()}
+        hist = None
+        resolved = []
+        for pick in lettura["giocherei"]:
+            if pick.get("play_id") is not None:
+                p = every.get(pick["play_id"])
+                if p is None:
+                    raise AnalystError(422, f"'giocherei': la giocata {pick['play_id']} non e' di questa partita.")
+                legs = p.legs_json if isinstance(p.legs_json, dict) else {}
+                resolved.append({"play_id": int(p.id), "market_key": p.market_key, "label": legs.get("pick_label") or p.label,
+                                 "probability": p.probability, "model": legs.get("model"), "perche": pick["perche"]})
+                continue
+            if hist is None:
+                if hist_of is not None:
+                    hist = hist_of(db)
+                else:
+                    from app.services.cecchino_v5.fixture_view import cached_history
+
+                    hist = cached_history(db)
+            resolved.append({**proposal_line(hist, f, pick["market_key"]), "play_id": None, "perche": pick["perche"]})
+        lettura = {**lettura, "giocherei": resolved}
 
     exposure = None
     if exposure_of is not None:
@@ -261,13 +383,27 @@ def save_report(
     if report is None:
         db.add(CecchinoV5AnalystReport(
             fixture_id=fixture_id, day=f.match_date, checks_json=checks, summary=summary, sources_json=sources,
-            exposure_json=exposure, author=author, revisions=1, created_at=now, updated_at=now,
+            exposure_json=exposure, lettura_json=lettura, author=author, revisions=1, created_at=now, updated_at=now,
         ))
     else:
         report.checks_json, report.summary, report.sources_json = checks, summary, sources
         if exposure is not None:
             report.exposure_json = exposure
+        if lettura is not None:
+            report.lettura_json = lettura
         report.author, report.revisions, report.updated_at = author, (report.revisions or 1) + 1, now
+    if lettura is not None:
+        # vale l'ultima lettura prima del calcio d'inizio: i consigli di prima restano, solo non attivi
+        for old in db.execute(
+            select(CecchinoV5AnalystProposal).where(CecchinoV5AnalystProposal.fixture_id == fixture_id, CecchinoV5AnalystProposal.active.is_(True))
+        ).scalars():
+            old.active, old.updated_at = False, now
+        for r in lettura["giocherei"]:
+            db.add(CecchinoV5AnalystProposal(
+                fixture_id=fixture_id, day=f.match_date, play_id=r["play_id"], market_key=r["market_key"][:64],
+                label=str(r["label"])[:160], probability=float(r["probability"]), model=(r.get("model") or None),
+                reason=r.get("perche"), author=author, active=True, created_at=now, updated_at=now,
+            ))
     existing = {
         int(v.play_id): v
         for v in db.execute(
@@ -286,8 +422,12 @@ def save_report(
             row.author, row.revisions, row.updated_at = author, (row.revisions or 1) + 1, now
     db.commit()
     counts = {k: sum(1 for v in verdicts if v["verdict"] == k) for k in VERDICTS}
-    return {"saved": True, "fixture_id": fixture_id, "match": f"{f.home_team} - {f.away_team}", "verdicts": counts,
-            "revision": 1 if report is None else report.revisions}
+    out = {"saved": True, "fixture_id": fixture_id, "match": f"{f.home_team} - {f.away_team}", "verdicts": counts,
+           "revision": 1 if report is None else report.revisions}
+    if lettura is not None:
+        out["lettura"] = {"punti": len(lettura["punti"]), "giocherei": [
+            {"label": r["label"], "probability": r["probability"]} for r in lettura["giocherei"]], "niente": lettura["niente"]}
+    return out
 
 
 # --- letture -------------------------------------------------------------------------------------------------------------
@@ -472,10 +612,15 @@ def fixture_dossier(
         "data_flags": data_flags(f, recent),
         "lineup": _lineup(db, f),
     }
+    # i fatti della lettura (lettura.py): arbitro, squadre, giocatori sotto la lente, precedenti, ognuno pesa / racconto
+    from app.services.cecchino_v5.lettura import safe_facts
+
+    out["facts"] = safe_facts(db, hist, f)
     if report is not None:
         out["analyst_report"] = {
             "checks": report.checks_json, "summary": report.summary, "sources": report.sources_json or [],
             "at": _rome(report.updated_at), "revisions": report.revisions, "exposure_when_judged": report.exposure_json,
+            "lettura": getattr(report, "lettura_json", None),
         }
     return out
 
@@ -676,3 +821,78 @@ def verdict_list(db: Session, date_from: date, date_to: date) -> dict[str, Any]:
             "verdicts": [{k: v for k, v in r.items() if k not in ("fixture_id", "day")} for r in rows if r["fixture_id"] == fid],
         })
     return {"from": date_from.isoformat(), "to": date_to.isoformat(), "fixtures": fixtures, "trial": trial(db)}
+
+
+# --- consigli dell'analista: prova (fase 4, 19/12/2026) -----------------------------------------------------------------
+_FINISHED = ("FT", "AET", "PEN")  # come pipeline.FINISHED_STATUSES
+
+
+def proposal_outcome(market_key: str, play: Any, f: Any) -> str | None:
+    """Esito di un consiglio: dalla giocata se e' una giocata della partita, altrimenti dalle statistiche della partita
+    finita (stesse regole delle giocate di squadra)."""
+    if play is not None:
+        return play.result
+    if f is None or (f.status or "") not in _FINISHED or f.ft_home is None or f.ft_away is None:
+        return None
+    from app.services.cecchino_v4.selection.settlement import settle
+
+    result = {"ft_home": f.ft_home, "ft_away": f.ft_away, "ht_home": f.ht_home, "ht_away": f.ht_away}
+    return settle(market_key, result, f.stats_json)
+
+
+def judge_proposals(stats: dict[str, Any]) -> tuple[str, str | None, float | None]:
+    """(stato, motivo, limite basso): a PROPOSALS_N consigli chiusi promosso se anche nel caso peggiore vincono piu'
+    della stima della V5, altrimenti bocciato. Prima: in prova. Nessun minimo di consigli al giorno."""
+    low = stats["residual"] - CONS_Z * stats["se"] if stats["n"] and stats["se"] is not None else None
+    if stats["n"] >= PROPOSALS_N and low is not None:
+        if low > 0:
+            return STATE_PASSED, None, low
+        return STATE_FAILED, "I consigli dell'analista vincono quanto stima la V5: la lettura non aggiunge nulla ai numeri.", low
+    return STATE_TRIAL, None, low
+
+
+def proposals_trial(db: Session, date_from: date | None = None, date_to: date | None = None) -> dict[str, Any]:
+    """Prova dei consigli «giocherei»: scarto medio (vinta - probabilita' della V5) dei consigli attivi chiusi, errore
+    per partita, giudizio a PROPOSALS_N. Con date_from anche l'elenco dei consigli del periodo con l'esito."""
+    from app.models.cecchino_v4 import CecchinoV4Fixture
+    from app.models.cecchino_v5 import CecchinoV5AnalystProposal as Pr, CecchinoV5Play
+
+    props = list(db.execute(select(Pr).where(Pr.active.is_(True), Pr.day >= PROPOSALS_FROM).order_by(Pr.day, Pr.fixture_id, Pr.id)).scalars())
+    fids = sorted({int(p.fixture_id) for p in props})
+    fixtures = {int(f.id): f for f in db.execute(select(CecchinoV4Fixture).where(CecchinoV4Fixture.id.in_(fids))).scalars()} if fids else {}
+    pids = sorted({int(p.play_id) for p in props if p.play_id is not None})
+    plays = {int(p.id): p for p in db.execute(select(CecchinoV5Play).where(CecchinoV5Play.id.in_(pids))).scalars()} if pids else {}
+    rows = []
+    for p in props:
+        f = fixtures.get(int(p.fixture_id))
+        result = proposal_outcome(p.market_key, plays.get(int(p.play_id)) if p.play_id is not None else None, f)
+        rows.append({"fixture_id": int(p.fixture_id), "day": p.day.isoformat(), "match": f"{f.home_team} - {f.away_team}" if f else None,
+                     "label": p.label, "probability": p.probability, "play_id": p.play_id, "market_key": p.market_key,
+                     "perche": p.reason, "result": result})
+    closed = [r for r in rows if r["result"] in ("vinta", "persa")]
+    stats = group_stats([(r["fixture_id"], float(r["probability"]), r["result"] == "vinta") for r in closed])
+    state, reason, low = judge_proposals(stats)
+    by_source = {
+        name: _public(group_stats([(r["fixture_id"], float(r["probability"]), r["result"] == "vinta") for r in closed if sel(r)]))
+        for name, sel in (("giocate_della_v5", lambda r: r["play_id"] is not None), ("linee_scelte", lambda r: r["play_id"] is None))
+    }
+    out: dict[str, Any] = {
+        "summary": {"state": state, "reason": reason, "proposals": len(rows), "closed": len(closed), "needed": PROPOSALS_N,
+                    "hit": _r(stats["hit"]), "p_avg": _r(stats["p_avg"]), "residual": _r(stats["residual"]), "residual_low": _r(low)},
+        "by_source": by_source,
+        "rules": {"needed": PROPOSALS_N, "from": PROPOSALS_FROM.isoformat(), "doc": PROTOCOL["doc"]},
+    }
+    if date_from is not None:
+        end = date_to or date_from
+        out["proposals"] = [r for r in rows if date_from.isoformat() <= r["day"] <= end.isoformat()]
+    return out
+
+
+def lettura_for(db: Session, fixture_id: int) -> dict[str, Any] | None:
+    """La lettura dell'analista di una partita per la scheda, se c'e'."""
+    from app.models.cecchino_v5 import CecchinoV5AnalystReport
+
+    rep = db.execute(select(CecchinoV5AnalystReport).where(CecchinoV5AnalystReport.fixture_id == fixture_id)).scalars().first()
+    if rep is None or not getattr(rep, "lettura_json", None):
+        return None
+    return {**rep.lettura_json, "summary": rep.summary, "at": _rome(rep.updated_at), "checks": rep.checks_json}

@@ -159,6 +159,7 @@ from app.models.cecchino_v4 import (  # Cecchino V4: tabelle proprie, additive
     CecchinoV4TeamMap,
 )
 from app.models.cecchino_v5 import (  # Cecchino V5: giocate degli specialisti, quote trovate (scheda), analista AI
+    CecchinoV5AnalystProposal,
     CecchinoV5AnalystReport,
     CecchinoV5AnalystVerdict,
     CecchinoV5FoundQuote,
@@ -310,6 +311,7 @@ __all__ = [
     "CecchinoV4Shortlist",
     "CecchinoV4ShortlistItem",
     "CecchinoV4TeamMap",
+    "CecchinoV5AnalystProposal",
     "CecchinoV5AnalystReport",
     "CecchinoV5AnalystVerdict",
     "CecchinoV5FoundQuote",
