@@ -30,7 +30,7 @@ def test_formats_after_cf_19dic():
     rows = all_formats()
     assert len(rows) == 88
     left = {(r["country"], r["league"]) for r in rows if not r["verificato"]}
-    assert left == set(DA_CONTROLLARE) == {("Turkey", "2. Lig"), ("Bulgaria", "First League")}
+    assert left == set(DA_CONTROLLARE) == set()  # tabella chiusa il 19/12
     for g in ("1", "2"):
         es = format_of("Spain", f"Primera División RFEF - Group {g}")
         assert es.verificato and es.note == "le squadre riserva non possono salire"
@@ -46,11 +46,18 @@ def test_formats_after_cf_19dic():
     br = format_of("Brazil", "Serie B")
     assert br.zone == ((1, 2, "promozione"), (3, 6, "playoff"), (17, 20, "retrocessione")) and "marzo 2027" in br.ricontrollo
     tr = format_of("Turkey", "2. Lig")
-    assert tr.giornate is None and tr.gironi == 2 and tr.zone == ((1, 1, "promozione"), (2, 5, "playoff")) and not tr.verificato
+    assert tr.giornate is None and tr.gironi == 2 and tr.verificato
+    assert tr.zone == ((1, 1, "promozione"), (2, 5, "playoff"), (16, 18, "retrocessione"))
+    # una sola zona per i due gironi: nel Rosso (17) diventa 16ª-17ª, nel Bianco (18) 16ª-18ª
+    from app.services.analyst.formats import zone_ranks
+
+    assert [r for r, (k, _) in zone_ranks(tr.zone, 17).items() if k == "retrocessione"] == [16, 17]
+    assert [r for r, (k, _) in zone_ranks(tr.zone, 18).items() if k == "retrocessione"] == [16, 17, 18]
     bg = format_of("Bulgaria", "First League")
-    assert bg.squadre == 14 and not bg.verificato
+    assert bg.squadre == 14 and bg.giornate is None and bg.verificato
+    assert bg.zone == ((11, 11, "playout"), (12, 14, "retrocessione")) and "febbraio 2027" in bg.ricontrollo
     assert "luglio 2027" in format_of("USA", "Major League Soccer").ricontrollo
-    assert {r["ricontrollo"] for r in rows if r["ricontrollo"]} == {bo.ricontrollo, br.ricontrollo, format_of("USA", "Major League Soccer").ricontrollo}
+    assert {r["ricontrollo"] for r in rows if r["ricontrollo"]} == {bo.ricontrollo, br.ricontrollo, bg.ricontrollo, format_of("USA", "Major League Soccer").ricontrollo}
 
 
 def test_reserve_names():

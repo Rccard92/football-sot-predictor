@@ -516,7 +516,9 @@ def table_b(db: Session, date_from: date | None = None, date_to: date | None = N
 
 # --- giro notturno --------------------------------------------------------------------------------------------------
 
-BUILD_HOUR = 4  # dalle 4 di notte (ora italiana), una volta al giorno
+# dalle 7 (ora italiana), una volta al giorno. Fino al 19/12/2026 era dalle 4, ma le gare del giorno prima diventano
+# «finite» solo col ricontrollo delle 6: l'archivio restava indietro di un giorno (CLV del 18/12 mancante il 19/12)
+BUILD_HOUR = 7
 LOOP_SECONDS = 1800
 _LOCK = 20261218
 
@@ -530,7 +532,7 @@ def built_today(db: Session, today: date) -> bool:
 
 
 def run_nightly(db: Session, now: datetime | None = None) -> dict[str, Any] | None:
-    """Ricostruisce l'archivio se e' notte (dalle 4) e non e' gia' stato fatto oggi, o se l'archivio e' vuoto."""
+    """Ricostruisce l'archivio se e' mattina (dalle 7) e non e' gia' stato fatto oggi, o se l'archivio e' vuoto."""
     now = now or datetime.now(timezone.utc)
     local = now.astimezone(_ROME)
     empty = db.execute(select(func.count(AnalystSignDaily.id))).scalar() == 0
