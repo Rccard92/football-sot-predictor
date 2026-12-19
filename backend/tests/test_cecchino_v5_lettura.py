@@ -284,3 +284,44 @@ def test_referee_canon_needs_a_shown_cards_pick_and_a_strong_referee():
 def test_referee_factors_skip_errors():
     f = SimpleNamespace(id=1, referee="X", home_team_history="A", away_team_history="B", league_code="I1", match_date=DAY)
     assert x.referee_factors(SimpleNamespace(), [f]) == {}  # storico finto: errore assorbito
+
+
+def test_referee_matches_from_lab_with_v4_referees(db):
+    """Arbitro dal database: cartellini del Lab, arbitro dalle partite V4, piu' le partite V4 che il Lab non ha."""
+    from sqlalchemy import text
+
+    db.execute(text(
+        "CREATE TABLE cecchino_lab_matches (id INTEGER PRIMARY KEY, division_code TEXT, match_date DATE, home_team TEXT, "
+        "away_team TEXT, referee TEXT, home_yellow_cards INT, away_yellow_cards INT, home_red_cards INT, away_red_cards INT, "
+        "ft_home_goals INT, ft_away_goals INT)"
+    ))
+    add_fixture(db)
+    old = date(2025, 10, 5)
+    db.add(CecchinoV4Fixture(
+        id=70, api_fixture_id=7070, league_code="I1", api_league_id=135, competition="Serie A", season_label="2025/2026",
+        match_date=old, kickoff_at=NOW - timedelta(days=400), home_team_api_id=10, away_team_api_id=20, home_team="AS Roma",
+        away_team="Juventus", home_team_history="Roma", away_team_history="Juventus", referee="A. Colombo", status="FT",
+    ))
+    db.add(CecchinoV4Fixture(  # stagione in corso, non ancora nel Lab: statistiche V4
+        id=71, api_fixture_id=7071, league_code="I1", api_league_id=135, competition="Serie A", season_label="2026/2027",
+        match_date=date(2026, 11, 8), kickoff_at=NOW - timedelta(days=40), home_team_api_id=30, away_team_api_id=20,
+        home_team="Fiorentina", away_team="Juventus", home_team_history="Fiorentina", away_team_history="Juventus",
+        referee="Andrea Colombo", status="FT", stats_json={"home": {"yellow": 1, "red": 0}, "away": {"yellow": 3, "red": 0}},
+    ))
+    db.commit()
+    rows = [(1, old, "Roma", "Juventus", None, 2, 3, 0, 0), (2, date(2025, 10, 6), "Lazio", "Milan", None, 1, 1, 0, 0),
+            (3, date(2024, 10, 6), "Lazio", "Milan", None, 9, 9, 0, 0)]  # 2024/25: stagione senza Colombo, fuori
+    for r in rows:
+        db.execute(text("INSERT INTO cecchino_lab_matches VALUES (:id, 'I1', :d, :h, :a, :ref, :yh, :ya, :rh, :ra, 1, 0)"),
+                   dict(zip(("id", "d", "h", "a", "ref", "yh", "ya", "rh", "ra"), r)))
+    db.commit()
+    got = le.referee_matches_db(db, "I1", "Andrea Colombo", DAY)
+    assert sorted((m.day, m.home, m.referee, m.values["cards"]) for m in got) == [
+        (old, "Roma", "A. Colombo", (2.0, 3.0)),
+        (date(2025, 10, 6), "Lazio", None, (1.0, 1.0)),
+        (date(2026, 11, 8), "Fiorentina", "Andrea Colombo", (1.0, 3.0)),
+    ]
+    out = le.referee_facts(got, division="I1", referee="Andrea Colombo", day=DAY, home="Roma", away="Juventus",
+                           home_label="AS Roma", away_label="Juventus")
+    assert out["matches"] == 2
+    assert le.referee_matches_db(db, "I1", "Mario Rossi", DAY) == []

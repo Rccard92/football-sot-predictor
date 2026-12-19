@@ -174,6 +174,73 @@ def referee_facts(
     return out
 
 
+def referee_matches_db(db: Session, league: str, referee: str | None, before: date) -> list[Any]:
+    """Partite finite del campionato nelle stagioni in cui l'arbitro ha diretto (dal 2021/22): quelle del Lab con i
+    cartellini, con l'arbitro preso dalle partite V4 come fa la V5.3, piu' le partite V4 con le statistiche che il Lab
+    non ha ancora. Serve perche' lo storico lungo della V5.3 dal vivo non tiene l'elenco delle partite (memoria).
+    Cartellini = gialli + 2 x rossi."""
+    from sqlalchemy import text
+
+    from app.models.cecchino_v4 import CecchinoV4Fixture as Fx
+    from app.services.cecchino_v4.selection.settlement import cards_points
+    from app.services.cecchino_v5.model import HistMatch
+
+    key = referee_key(referee)
+    if not key:
+        return []
+    finished = Fx.status.in_(("FT", "AET", "PEN"))
+    v4 = db.execute(
+        select(Fx.season_label, Fx.match_date, Fx.home_team, Fx.away_team, Fx.home_team_history, Fx.away_team_history,
+               Fx.referee, Fx.stats_json, Fx.ft_home, Fx.ft_away)
+        .where(Fx.league_code == league, finished, Fx.match_date < before, Fx.match_date >= date(2021, 7, 1),
+               Fx.referee.ilike(f"%{key.split()[-1]}%"))
+    ).all()
+    mine = [r for r in v4 if referee_key(r.referee) == key]
+    if not mine:
+        return []
+    seasons = sorted({season_of(r.match_date) for r in mine})
+    refs = {(r.match_date, r.home_team_history or r.home_team, r.away_team_history or r.away_team): r.referee for r in mine}
+    out: list[Any] = []
+    seen: set[tuple[date, str, str]] = set()
+    for r in db.execute(text(
+        """
+        SELECT match_date, home_team, away_team, referee, home_yellow_cards, away_yellow_cards, home_red_cards,
+               away_red_cards, ft_home_goals, ft_away_goals
+        FROM cecchino_lab_matches
+        WHERE division_code = :league AND match_date >= :start AND match_date < :before
+        """
+    ), {"league": league, "start": date(seasons[0], 7, 1), "before": before}).all():
+        day = r.match_date if isinstance(r.match_date, date) else date.fromisoformat(str(r.match_date)[:10])
+        if season_of(day) not in seasons or r.home_yellow_cards is None or r.away_yellow_cards is None:
+            continue
+        k = (day, str(r.home_team), str(r.away_team))
+        seen.add(k)
+        cards = (float(r.home_yellow_cards) + 2 * float(r.home_red_cards or 0), float(r.away_yellow_cards) + 2 * float(r.away_red_cards or 0))
+        goals = (float(r.ft_home_goals), float(r.ft_away_goals)) if r.ft_home_goals is not None and r.ft_away_goals is not None else None
+        out.append(HistMatch(division=league, season=season_of(day), day=day, home=k[1], away=k[2],
+                             referee=r.referee or refs.get(k), values={"cards": cards}, goals=goals))
+    # partite che il Lab non ha ancora (si aggiorna a mano): quelle V4 con le statistiche
+    for r in db.execute(
+        select(Fx.match_date, Fx.home_team, Fx.away_team, Fx.home_team_history, Fx.away_team_history, Fx.referee,
+               Fx.stats_json, Fx.ft_home, Fx.ft_away)
+        .where(Fx.league_code == league, finished, Fx.match_date < before, Fx.match_date >= date(seasons[0], 7, 1),
+               Fx.stats_json.is_not(None))
+    ).all():
+        k = (r.match_date, r.home_team_history or r.home_team, r.away_team_history or r.away_team)
+        if k in seen or season_of(r.match_date) not in seasons:
+            continue
+        st = r.stats_json if isinstance(r.stats_json, dict) else {}
+        h, a = st.get("home"), st.get("away")
+        ch = cards_points(h) if isinstance(h, dict) else None
+        ca = cards_points(a) if isinstance(a, dict) else None
+        if ch is None or ca is None:
+            continue
+        goals = (float(r.ft_home), float(r.ft_away)) if r.ft_home is not None and r.ft_away is not None else None
+        out.append(HistMatch(division=league, season=season_of(r.match_date), day=r.match_date, home=k[1], away=k[2],
+                             referee=r.referee, values={"cards": (float(ch), float(ca))}, goals=goals))
+    return out
+
+
 # --- squadre -------------------------------------------------------------------------------------------------------------
 @dataclass
 class _Team:
@@ -465,7 +532,16 @@ def build_facts(db: Session, hist: Any, f: Any, lineup: dict[str, Any] | None = 
             factor = b.referee_factor if b is not None else None
         except Exception:  # noqa: BLE001 - il fattore e' solo informazione in piu'
             logger.warning("lettura: fattore arbitro non calcolato per %s", f.id, exc_info=True)
-    ref = referee_facts(matches, division=f.league_code, referee=f.referee, day=f.match_date, home=home, away=away,
+    ref_source = matches
+    if f.referee:
+        try:
+            with db.begin_nested():
+                from_db = referee_matches_db(db, f.league_code, f.referee, f.match_date)
+            if any(referee_key(m.referee) == referee_key(f.referee) for m in from_db):
+                ref_source = from_db
+        except Exception:  # noqa: BLE001 - resta lo storico dal vivo
+            logger.warning("lettura: arbitro dal database non letto per %s", f.id, exc_info=True)
+    ref = referee_facts(ref_source, division=f.league_code, referee=f.referee, day=f.match_date, home=home, away=away,
                         home_label=home_label, away_label=away_label, v5_factor=factor) if f.referee else None
     teams = {
         "home": team_facts(matches, division=f.league_code, day=f.match_date, team=home, label=home_label),
