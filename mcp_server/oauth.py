@@ -137,7 +137,9 @@ def redirect_allowed(uri: str) -> bool:
 
 
 def resource_metadata_url(request: Request) -> str:
-    return f"{public_base(request)}/.well-known/oauth-protected-resource/mcp"
+    # Indirizzo senza "/mcp" in fondo: il bordo di rete di Railway trasforma in "chunked" le risposte degli indirizzi
+    # che finiscono con /mcp e su HTTP/2 chiude male la connessione (verificato il 20/12/2026, anche su /x/mcp).
+    return f"{public_base(request)}/.well-known/oauth-protected-resource"
 
 
 def unauthorized(request: Request) -> JSONResponse:
