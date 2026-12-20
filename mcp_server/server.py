@@ -12,6 +12,8 @@ account) e le letture della dashboard passano con la chiave stessa, quindi con i
 Nessuno strumento puo' scrivere: niente POST/PUT/DELETE verso il backend, a parte la lettura SQL di
 audit che il backend esegue in sola lettura e, dal 08/12/2026, cecchino_v5_giudica: salva il giudizio dell'analista
 AI nelle sue due tabelle (docs/v5/esami/ANALISTA_AI_PREREGISTRAZIONE.md), solo con MCP_ACCESS_TOKEN.
+Dal 20/12/2026 anche accesso OAuth (oauth.py) per collegarlo come connettore personalizzato dall'app Claude: login
+con email e password di un account amministratore del Cecchino, stessi poteri di MCP_ACCESS_TOKEN.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import time
 from typing import Any
 
 import httpx
+import oauth
 import uvicorn
 from mcp.server.fastmcp import FastMCP
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -282,20 +285,26 @@ async def _api_key_valid(key: str) -> bool:
 
 
 class BearerAuth(BaseHTTPMiddleware):
-    """Accesso al server MCP con MCP_ACCESS_TOKEN o con una chiave API personale valida; /health resta
-    libero per il controllo di Railway."""
+    """Accesso al server MCP con MCP_ACCESS_TOKEN, con una chiave API personale valida o, dal 20/12/2026, con un
+    gettone OAuth dell'app Claude (accesso dell'amministratore, vedi oauth.py); /health e le pagine dell'accesso
+    OAuth restano libere."""
 
     async def dispatch(self, request: Request, call_next):  # type: ignore[override]
         if request.url.path == "/health":
-            return JSONResponse({"status": "ok", "backend": bool(BACKEND_URL), "audit": bool(AUDIT_API_TOKEN)})
+            return JSONResponse({"status": "ok", "backend": bool(BACKEND_URL), "audit": bool(AUDIT_API_TOKEN),
+                                 "oauth": oauth.enabled()})
+        if request.url.path in oauth.OPEN_PATHS:
+            return await call_next(request)
         expected = MCP_ACCESS_TOKEN.strip()
         given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
         if expected and given and hmac.compare_digest(given.encode(), expected.encode()):
             caller = ""
+        elif given.startswith(oauth.ACCESS_PREFIX) and oauth.access_token_subject(given):
+            caller = ""  # il gettone OAuth si ottiene solo con un account amministratore
         elif given.startswith(API_KEY_PREFIX) and await _api_key_valid(given):
             caller = given
         else:
-            return JSONResponse({"error": "non autorizzato"}, status_code=401)
+            return oauth.unauthorized(request)
         reset = _caller_key.set(caller)
         try:
             return await call_next(request)
@@ -305,6 +314,8 @@ class BearerAuth(BaseHTTPMiddleware):
 
 def build_app():
     app = mcp.streamable_http_app()
+    if oauth.enabled():
+        app.router.routes[0:0] = oauth.routes()
     app.add_middleware(BearerAuth)
     return app
 

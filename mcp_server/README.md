@@ -21,3 +21,17 @@ Collegamento da Claude Code:
 ```bash
 claude mcp add --transport http cecchino https://<dominio>/mcp --header "Authorization: Bearer <MCP_ACCESS_TOKEN>"
 ```
+
+## Connettore dall'app Claude (dal 20/12/2026)
+
+Telefono, claude.ai e app desktop: Impostazioni → Connettori → Aggiungi connettore personalizzato, indirizzo
+`https://<dominio>/mcp`, nessun client id. L'app apre la pagina di accesso del server: email e password di un
+account **amministratore** del Cecchino. Il controllo lo fa il backend (`/api/auth/login`, con blocco dopo i
+tentativi sbagliati e registro degli accessi); la sessione aperta per il controllo viene chiusa subito.
+
+- `oauth.py`: OAuth 2.1 con PKCE e registrazione dinamica del client. Niente tabelle: client, codici e gettoni sono
+  firmati (HMAC) con `OAUTH_SIGNING_KEY`, o con una chiave derivata da `MCP_ACCESS_TOKEN` se manca.
+- Gettone di accesso 1 ora (l'app lo rinnova da sola), rinnovo 60 giorni.
+- Indirizzi di ritorno ammessi: solo `https://claude.ai/...`, `https://claude.com/...` e indirizzi locali.
+- Per scollegare tutti i dispositivi: imposta (o cambia) `OAUTH_SIGNING_KEY` sul servizio.
+- `MCP_ACCESS_TOKEN` e le chiavi personali `cck_...` continuano a valere come prima.
