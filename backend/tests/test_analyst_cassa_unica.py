@@ -15,6 +15,8 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -28,6 +30,7 @@ from app.models.analyst_progression import (
 )
 from app.models.analyst_segni import AnalystSegniEntry, AnalystSegniLog, AnalystSegniProgression
 from app.models.app_user import AppUser
+from app.models.cecchino_today_fixture import CecchinoTodayFixture
 from app.services.analyst import cassa_unica as cu
 from app.services.analyst import progression as calc
 from app.services.analyst import progression_db as pdb
@@ -41,7 +44,13 @@ NOW = datetime(2026, 12, 20, 13, 0, tzinfo=timezone.utc)
 TABLES = (
     AppUser, AnalystCycle, AnalystEntry, AnalystEntryReview, AnalystSetting, AnalystProgression, AnalystProgressionEntry,
     AnalystProgressionMonth, AnalystProgressionLog, AnalystSegniProgression, AnalystSegniEntry, AnalystSegniLog,
+    CecchinoTodayFixture,  # loghi della dashboard di casa
 )
+
+
+@compiles(JSONB, "sqlite")
+def _jsonb_on_sqlite(_type, _compiler, **_kw):  # noqa: ANN001
+    return "JSON"
 
 
 @pytest.fixture()
