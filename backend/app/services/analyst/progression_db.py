@@ -365,10 +365,16 @@ def _row_payload(db: Session, pe: AnalystProgressionEntry, e: AnalystEntry, bank
             "away_team": games[1] if len(games) > 1 else "",
             "league_name": " + ".join(dict.fromkeys(x.league_name or "n.d." for _, x in legs)),
             "market_label": " + ".join(x.market_label for _, x in legs),
-            "live_note": None, "live": None, "live_badge": None, "live_annulled": None, "late_note": None,
+            "live_note": None, "live": None, "live_badge": None, "live_annulled": None, "late_note": None, "out_of_rule": None,
         }
     )
     return out
+
+
+def _out_of_rule_note(e: AnalystEntry, pe: AnalystProgressionEntry) -> str | None:
+    from app.services.analyst.segni_auto import OUT_OF_RULE, out_of_rule
+
+    return OUT_OF_RULE if out_of_rule(e, pe.added_at) else None
 
 
 def _single_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decimal | None) -> dict[str, Any]:
@@ -405,6 +411,8 @@ def _single_payload(pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: De
         "live_badge": badge_text(e),
         "live_annulled": annulled_text(e),  # CF 06/12/2026: resta in progressione, segnata con il motivo
         "late_note": late_text(e),  # registrata a posteriori da un amministratore (06/12/2026)
+        # 20/12/2026: X o X PT messa qui dopo la regola del 17/12 (resta, i soldi sono stati giocati davvero)
+        "out_of_rule": _out_of_rule_note(e, pe),
         # stake secondo la quota (07/12/2026): campi aggiunti; None sulle righe salvate prima (stake fisso)
         "reference_bank": _money(pe.bank_morning),
         "stake_coef_quota": None if pe.coef_quota is None else f"{calc.D(pe.coef_quota):.6f}",
@@ -854,9 +862,24 @@ def preconditions(db: Session, prog: AnalystProgression, e: AnalystEntry) -> str
         return "La giocata è già in progressione"
     if _in_segni(db, e.id):
         return "La giocata è in una progressione Segni (X o X PT): sta in una sola progressione"
+    if _segni_market(e):
+        return _segni_refusal()
     if calc.month_of(calc.rome_day(_aware(e.kickoff), e.match_date)) != prog.month:
         return "La giocata è di un altro mese: si aggiunge nel suo mese"
     return None
+
+
+def _segni_market(e: AnalystEntry) -> bool:
+    from app.services.analyst.segni_auto import is_segni_market
+
+    return is_segni_market(e.market_key)
+
+
+def _segni_refusal() -> str:
+    """20/12/2026 (Giovanni e amministratore): una X o una X PT non entra mai nella progressione del mese."""
+    from app.services.analyst.segni_auto import NOT_IN_MONTH
+
+    return NOT_IN_MONTH
 
 
 def _in_segni(db: Session, entry_id: int) -> bool:
@@ -1035,6 +1058,8 @@ def combo_preconditions(db: Session, prog: AnalystProgression, entries: list[Ana
         return "Una delle due giocate è già chiusa"
     if any(_in_segni(db, e.id) for e in entries):
         return "Una delle due giocate è in una progressione Segni X: sta in una sola progressione"
+    if any(_segni_market(e) for e in entries):
+        return _segni_refusal()
     key = combo.combo_key([e.id for e in entries])
     if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.combo_key == key)).first() is not None:
         return "Questa schedina è già in progressione"

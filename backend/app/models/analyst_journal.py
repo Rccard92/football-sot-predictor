@@ -122,6 +122,9 @@ class AnalystEntry(Base, TimestampMixin):
     # gare) e «dati da verificare» (si/no, motivi, conferma dell'analista). None per le giocate salvate prima.
     storico_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     data_check_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # progressioni Segni automatiche (20/12/2026): dove e' finita la X o la X PT al salvataggio (progressione Segni o
+    # carta, con il motivo). None per le altre giocate e per quelle salvate prima (services/analyst/segni_auto.py).
+    segni_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class AnalystMatchNote(Base, TimestampMixin):

@@ -407,7 +407,8 @@ def test_entry_fields_for_diario(db):
     other = entry(db, market="OVER_1_5", quota=1.40)
     sdb.add_entry(db, px, good, 2, NOW)
     f = sdb.entry_fields(db, [low, good, other], NOW)
-    assert f[low.id]["state"] == "blocked" and f[good.id]["state"] == "in" and f[good.id]["stake"] == "4.00"
+    # 20/12/2026: le giocate salvate prima e mai messe in una progressione Segni non hanno stato (niente «Metti in»)
+    assert f[low.id] is None and f[good.id]["state"] == "in" and f[good.id]["stake"] == "4.00"
     assert other.id not in f
     # X PT senza progressione attiva: None
     xpt = entry(db, market="DRAW_PT", quota=2.10)
@@ -448,8 +449,9 @@ def test_routes_read_only_gets_and_add(db, monkeypatch):
         base = "/api/analyst-journal"
         chk = client.get(f"{base}/segni/X/check/{e.id}").json()
         assert chk["ok"] and chk["stake"] == "4.00"
-        assert client.post(f"{base}/segni/X/entries", json={"entry_id": e.id}).json()["added"]["stake"] == "4.00"
-        assert client.post(f"{base}/segni/X/entries", json={"entry_id": e.id}).status_code == 409  # doppio clic
+        # 20/12/2026: non si aggiunge piu' a mano (entra da sola al salvataggio)
+        assert client.post(f"{base}/segni/X/entries", json={"entry_id": e.id}).status_code == 410
+        sdb.add_entry(db, px, e, 2, datetime.now(timezone.utc))
         x = client.get(f"{base}/progressioni-segni-x").json()
         assert x["kind"] == "X" and x["progressions"][0]["id"] == px.id and x["progressions"][0]["rows"][0]["entry_id"] == e.id
         assert client.get(f"{base}/progressioni-segni-xpt").json()["progressions"] == []

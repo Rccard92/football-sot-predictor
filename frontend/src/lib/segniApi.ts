@@ -168,27 +168,46 @@ export type SegniCheck = {
   exception_reason: string | null
 }
 
-/** Campo «segni» delle giocate del Diario (solo X e X PT dell'analista con la progressione attiva). */
+/** Campo «segni» delle giocate del Diario (X e X PT). Dal 20/12/2026 entrano da sole al salvataggio:
+ *  «in» la progressione Segni, «carta» con il motivo, «tolta» dall'analista con il motivo. */
 export type EntrySegni = {
   kind: SegniKind
   title: string
-  progression_id: number
+  progression_id: number | null
   paper: boolean
-  state: 'in' | 'can_add' | 'blocked'
+  state: 'in' | 'carta' | 'tolta'
   stake: string | null
   can_remove: boolean
   reason: string | null
+}
+
+/** Dove va una X o una X PT al salvataggio (anteprima della finestra e risposta del salvataggio, 20/12/2026). */
+export type SegniPlacement = {
+  kind: SegniKind
+  title: string
+  dest: 'segni' | 'carta'
+  reason: string | null
+  progression_id: number | null
+  stake: string | null
+  mode: SegniMode | null
+  opened: boolean
+  needs_cap_reason: boolean
+  is_exception?: boolean
+  exception_reason?: string | null
+}
+
+export const previewSegni = (p: { todayFixtureId: number; marketKey: string; quota: number; exception: boolean; exceptionReason?: string; capReason?: string }) => {
+  const q = new URLSearchParams({ today_fixture_id: String(p.todayFixtureId), market_key: p.marketKey, quota: String(p.quota), exception: String(p.exception) })
+  if (p.exception && p.exceptionReason?.trim()) q.set('exception_reason', p.exceptionReason.trim())
+  if (p.capReason?.trim()) q.set('cap_reason', p.capReason.trim())
+  return request<{ segni: SegniPlacement | null }>(`/preview?${q.toString()}`)
 }
 
 const qs = (capReason?: string | null) => (capReason && capReason.trim() ? `?cap_reason=${encodeURIComponent(capReason.trim())}` : '')
 
 export const getSegniBoard = () => request<SegniBoard>('')
 export const checkSegni = (kind: SegniKind, entryId: number, capReason?: string | null) => request<SegniCheck>(`/${kind}/check/${entryId}${qs(capReason)}`)
-export const addSegni = (kind: SegniKind, entryId: number, capReason?: string | null) =>
-  send<{ added: SegniCheck }>('POST', `/${kind}/entries`, { entry_id: entryId, cap_reason: capReason ?? null })
 export const removeSegni = (kind: SegniKind, entryId: number, reason: string) => send<{ removed: boolean }>('POST', `/${kind}/entries/${entryId}/remove`, { reason })
-export const openSegni = (userId: number, kind: SegniKind, initialBank: string) =>
-  send<{ id: number }>('POST', '/open', { user_id: userId, kind, initial_bank: initialBank })
 export const setSegniExposure = (pid: number, pct: string) => send<{ exposure_pct: string }>('PATCH', `/${pid}/exposure`, { pct })
 export const setSegniMode = (pid: number, mode: SegniMode) => send<{ mode: SegniMode }>('PATCH', `/${pid}/mode`, { mode })
 export const setSegniPause = (pid: number, action: 'pause' | 'resume') => send<{ ok: boolean }>('POST', `/${pid}/${action}`)

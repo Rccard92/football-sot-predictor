@@ -371,3 +371,66 @@ def test_monthly_rows_by_answer():
     # la giocata senza domanda nuova non conta; le righe vuote ci sono lo stesso (4 risposte)
     assert sum(r["entries"] for r in out if r["user_name"] == "Tutti") == 3
     assert [r["label"] for r in out if r["user_name"] == "Cristian"] == ["No", "Assenza già nota", "Formazione a sorpresa", "Altra notizia"]
+
+
+# --- 20/12/2026: ricerca da sola, una per gara e per giorno, quota riletta al salvataggio -----------------------------
+
+
+def test_one_search_per_match_per_day_shared(db, bet365):
+    store_history(db, HOME)
+    store_history(db, AWAY)
+    api = FakeApi(items=[lineup_item(xi(2, BASE), xi(1, BASE))])
+    fx = db.get(CecchinoTodayFixture, 1)
+    first = ndb.search(db, 2, fx, "HOME", NOW, client=api, fetch_rss=rss_ok)
+    ndb.clear_cache()  # anche senza la cache di 5 minuti: la ricerca del giorno si riusa
+    calls = len(api.calls)
+    later = ndb.search(db, 3, fx, "AWAY", NOW + timedelta(hours=2), client=api, fetch_rss=rss_ok)
+    assert len(api.calls) == calls and not first["failed"]
+    assert later["shared_from"] == first["search_id"] and later["search_id"] != first["search_id"]
+    assert later["B"] == first["B"] and later["proposal"] == first["proposal"] and later["at"] == first["at"]
+    # la copia vale per il secondo analista al salvataggio, senza i riquadri dentro la giocata
+    saved = ndb.news_for_save(db, {"answer": "no", "search_id": later["search_id"]}, 3, 1, "AWAY", NOW)
+    assert saved["search_id"] == later["search_id"] and "full" not in saved["search"]
+    # il giorno dopo si cerca di nuovo
+    ndb.search(db, 2, fx, "HOME", NOW + timedelta(days=1), client=api, fetch_rss=rss_ok)
+    assert len(api.calls) > calls
+
+
+def test_failed_search_is_not_shared(db):
+    store_history(db, HOME)
+    store_history(db, AWAY)
+    fx = db.get(CecchinoTodayFixture, 1)
+    down = ndb.search(db, 2, fx, "HOME", NOW, client=FakeApi(fail={"fixtures", "injuries", "odds"}), fetch_rss=rss_ok)
+    assert down["failed"] and down["shared_from"] is None
+    ndb.clear_cache()
+    api = FakeApi(items=[lineup_item(xi(1, BASE), xi(1, BASE))])
+    again = ndb.search(db, 2, fx, "HOME", NOW + timedelta(minutes=10), client=api, fetch_rss=rss_ok)
+    assert again["shared_from"] is None and api.calls  # «Cerca di nuovo» rifa' la ricerca
+
+
+def test_quota_now_reads_chosen_sign_or_morning(db, monkeypatch):
+    import app.services.analyst.closing as closing
+
+    monkeypatch.setattr(closing, "book_quotes", lambda items, *a: {"HOME": 1.52, "AWAY": 6.4} if items else {})
+    fx = db.get(CecchinoTodayFixture, 1)
+    api = FakeApi()
+    assert ndb.quota_now(db, fx, "AWAY", NOW, client=api)["quota"] == 6.4  # il segno nuovo, non quello della ricerca
+    q = ndb.quota_now(db, fx, "HOME", NOW, client=api)
+    assert (q["quota"], q["source"], q["bookmaker"]) == (1.52, "bet365", "Bet365")
+    ndb.clear_cache()
+    morning = ndb.quota_now(db, fx, "HOME", NOW, client=FakeApi(fail={"odds"}))
+    assert (morning["quota"], morning["source"]) == (1.55, "mattino")
+    monkeypatch.setattr(ndb, "calls_today", lambda db, now: ndb.DAILY_CALL_CAP)
+    ndb.clear_cache()
+    assert ndb.quota_now(db, fx, "HOME", NOW)["source"] == "mattino"  # oltre il tetto nessuna chiamata
+    saved = ndb.news_for_save(db, {"answer": "no"}, 2, 1, "HOME", NOW, quota_save=q)
+    assert (saved["quota_save"], saved["quota_save_source"]) == (1.52, "bet365")
+
+
+def test_monthly_click_uses_quota_at_save():
+    e = AnalystEntry(
+        id=1, user_id=2, match_date=NOW.date(), outcome="won", quota=2.0, profit_units=1.0, minutes_spent=0, closing_quota=2.0,
+        market_key="HOME", news_json={"answer": "no", "quota_save": 2.2, "search": {"quota": 1.9}},
+    )
+    row = next(r for r in news_rows([e], {}, {2: "Cristian"}) if r["answer"] == "no" and r["user_id"] == 2)
+    assert row["click_n"] == 1 and row["click_vs_closing_pct"] == 10.0

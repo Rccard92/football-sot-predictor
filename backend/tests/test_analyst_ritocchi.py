@@ -329,6 +329,7 @@ def test_routes_save_storico_and_data_check_and_formats(db, monkeypatch):
     monkeypatch.setattr(routes, "row_for", lambda *a, **k: row)
     monkeypatch.setattr(routes, "_entry_check", lambda *a, **k: {"warnings": []})
     monkeypatch.setattr(routes, "news_for_save", lambda *a, **k: {"answer": "no"})
+    monkeypatch.setattr(routes, "news_quota_now", lambda *a, **k: {"quota": 1.6, "source": "bet365", "at": "2026-12-20T10:00:00+00:00"})
     monkeypatch.setattr(routes, "league_admitted", lambda *a, **k: True)
     monkeypatch.setattr(routes, "storico_map", lambda db_: smap)
     app.dependency_overrides[enforce_api_access] = lambda: None

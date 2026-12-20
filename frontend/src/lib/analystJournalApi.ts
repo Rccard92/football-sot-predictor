@@ -1,6 +1,7 @@
 /** Diario analisi (dal 30/10/2026): giocate degli analisti, scheda pronostico, progressioni, report. */
 
 import { AdminHttpError } from './api'
+import type { SegniPlacement } from './segniApi'
 
 function getApiBase(): string {
   const raw = import.meta.env.VITE_API_BASE_URL
@@ -347,6 +348,8 @@ export type JournalReport = {
   book_compare?: BookCompareRow[]
   /** 16/12/2026 (Parte B): conto mensile per risposta alla domanda «Notizia dell'ultima ora?» */
   news?: NewsReportRow[]
+  /** 20/12/2026: X e X PT finite nella progressione del mese dopo la regola del 17/12 */
+  segni_out_of_rule?: SegniOutOfRuleRow[]
   /** ritocchi del 17/12/2026 (ritocco 2): per mercato e fascia di quota, A = giocate, B = tutta la tabella */
   market_bands?: MarketBands
 }
@@ -421,6 +424,8 @@ export type EntryInput = {
   news?: NewsInput
   /** ritocchi del 17/12/2026: l'analista ha premuto «Ho controllato i dati» (non blocca mai il salvataggio) */
   data_checked?: boolean
+  /** 20/12/2026: motivo della X oltre il tetto del giorno (progressione Segni) */
+  cap_reason?: string
 }
 
 // --- Notizia dell'ultima ora (Parte B del prompt unico del 16/12/2026) ---
@@ -443,6 +448,9 @@ export type NewsSearch = {
   quota_source: 'bet365' | 'mattino' | null
   bookmaker: string | null
   lineups_out: boolean
+  /** 20/12/2026: un riquadro con «errore della fonte» (si può cercare di nuovo); copia della ricerca del giorno */
+  failed?: boolean
+  shared_from?: number | null
   proposal: { answer: NewsAnswer; text: string }
   proposal_label: string
   A: {
@@ -488,6 +496,24 @@ export type EntryNews = {
   changed: boolean
   search: (Omit<NewsSearch, 'A' | 'B' | 'C' | 'search_id' | 'proposal_label'> & { panels?: Record<'A' | 'B' | 'C', PanelStatus> }) | null
   answered_at: string
+  /** 20/12/2026: quota riletta al salvataggio per il segno scelto (quella che conta); null in live e prima */
+  quota_save?: number | null
+  quota_save_source?: 'bet365' | 'mattino' | null
+}
+
+/** 20/12/2026: X o X PT nella progressione del mese dopo la regola del 17/12 (restano, segnate «fuori regola») */
+export type SegniOutOfRuleRow = {
+  entry_id: number
+  user_id: number
+  user_name: string | null
+  match_date: string | null
+  game: string
+  market_label: string
+  quota: string
+  stake: string | null
+  outcome: string | null
+  profit: string | null
+  note: string
 }
 export type NewsReportRow = ReportRow & {
   month: string
@@ -598,7 +624,7 @@ export const getFixtureInfo = (id: number, marketKey?: string) =>
   request<FixtureInfo>(`/fixture/${id}${qs({ market_key: marketKey })}`)
 export const listEntries = (f: Filters & { cycle_id?: number; outcome?: Outcome } = {}) =>
   request<{ entries: JournalEntry[] }>(`/entries${qs(f)}`)
-export const createEntry = (input: EntryInput) => send<{ entry: JournalEntry }>('POST', '/entries', input)
+export const createEntry = (input: EntryInput) => send<{ entry: JournalEntry; segni?: SegniPlacement | null }>('POST', '/entries', input)
 export const updateEntry = (id: number, input: Partial<EntryInput>) => send<{ entry: JournalEntry }>('PATCH', `/entries/${id}`, input)
 export const deleteEntry = (id: number) => send<{ deleted: number }>('DELETE', `/entries/${id}`)
 export const getEntry = (id: number) => request<{ entry: JournalEntry; changes: EntryChange[]; photos: EntryPhoto[] }>(`/entries/${id}`)

@@ -4,8 +4,9 @@ Letture (sola GET, stessa autenticazione del Diario):
 - /analyst-journal/progressioni-segni-x e /analyst-journal/progressioni-segni-xpt: righe, cicli e stato di ogni
   progressione del tipo, per il controllo del mattino del CF (punto 7);
 - /analyst-journal/segni: le progressioni Segni della pagina Progressioni.
-Scritture, tutte nel registro: l'analista aggiunge e toglie (prima del via) le sue giocate; l'amministratore attiva,
-cambia esposizione e modalita', mette in pausa e conferma la ripartenza.
+Scritture, tutte nel registro. Dal 20/12/2026 le giocate X e X PT entrano da sole al salvataggio del Diario e la
+progressione si apre da sola alla prima (segni_auto.py): l'analista toglie (prima del via, con il motivo) le sue
+giocate; l'amministratore cambia solo modalita' (carta o soldi veri), esposizione e pausa.
 L'analista vede e tocca solo le sue progressioni; gli amministratori vedono tutto.
 """
 
@@ -22,7 +23,7 @@ from app.core.database import get_db
 from app.core.user_auth import Principal
 from app.models.analyst_journal import AnalystEntry
 from app.models.analyst_segni import AnalystSegniProgression
-from app.routes.analyst_journal import _writer, journal_principal
+from app.routes.analyst_journal import journal_principal
 from app.services.analyst import segni as S
 from app.services.analyst import segni_db as sdb
 from app.services.analyst.journal import settle_entries
@@ -151,15 +152,43 @@ def segni_check(
 # --- scritture dell'analista ---------------------------------------------------------------------------------------
 
 
-@router.post("/segni/{kind}/entries")
-def segni_add(kind: str, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
-    k = _kind(kind)
-    prog = _mine(db, principal, k)
-    e = _entry(db, body.get("entry_id"))
+AUTO_ONLY = "Dal 20/12 le X e le X PT entrano da sole nella progressione Segni al salvataggio del Diario"
+
+
+@router.get("/segni/preview")
+def segni_preview(
+    today_fixture_id: int,
+    market_key: str,
+    quota: float,
+    exception: bool = False,
+    exception_reason: str | None = None,
+    cap_reason: str | None = None,
+    principal: Principal = Depends(journal_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Finestra di salvataggio (20/12/2026): dove andrebbe una X o una X PT e con quale puntata. Non scrive nulla."""
+    from app.models.cecchino_today_fixture import CecchinoTodayFixture
+    from app.services.analyst.journal import fixture_fields
+    from app.services.analyst.segni_auto import preview
+
+    uid = _uid(principal)
+    fx = db.get(CecchinoTodayFixture, int(today_fixture_id))
+    if uid is None or fx is None or not quota > 1:
+        return {"segni": None}
     now = _now()
     refresh_before_stake(db, now)
-    settle_entries(db, user_id=prog.user_id, now=now)
-    return {"added": _run(sdb.add_entry, db, prog, e, _uid(principal), now, _reason(body, "cap_reason"))}
+    settle_entries(db, user_id=uid, now=now)
+    out = preview(
+        db, user_id=uid, fields=fixture_fields(fx), market_key=market_key, quota=quota, exception=exception,
+        exception_reason=" ".join((exception_reason or "").split()) or None, cap_reason=" ".join((cap_reason or "").split()) or None, now=now,
+    )
+    return {"segni": out}
+
+
+@router.post("/segni/{kind}/entries")
+def segni_add(kind: str, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Non si aggiunge piu' a mano (20/12/2026): la giocata entra da sola al salvataggio."""
+    raise HTTPException(status_code=410, detail=AUTO_ONLY)
 
 
 @router.post("/segni/{kind}/entries/{entry_id}/remove")
@@ -175,15 +204,9 @@ def segni_remove(kind: str, entry_id: int, body: dict[str, Any], principal: Prin
 
 @router.post("/segni/open")
 def segni_open(body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Non si apre piu' a mano (20/12/2026): nasce da sola alla prima X o X PT salvata, con cassa 1.000 €."""
     _admin(principal)
-    writer = _writer(principal, db)
-    try:
-        analyst_id = int(body.get("user_id"))
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="user_id mancante") from None
-    k = _kind(str(body.get("kind") or ""))
-    prog = _run(sdb.open_progression, db, analyst_id, k, body.get("initial_bank"), writer.id)
-    return {"id": prog.id}
+    raise HTTPException(status_code=410, detail="Le progressioni Segni si aprono da sole alla prima giocata X o X PT salvata")
 
 
 @router.patch("/segni/{pid}/exposure")

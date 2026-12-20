@@ -78,8 +78,11 @@ def all_progressions(db: Session, user_id: int | None = None) -> list[AnalystSeg
     return list(db.execute(q).scalars().all())
 
 
-def open_progression(db: Session, user_id: int, kind: str, initial_bank: Any, by: int | None, now: datetime | None = None) -> AnalystSegniProgression:
-    """L'amministratore attiva la progressione di un analista con la sua cassa iniziale (es. 1.000 €)."""
+def open_progression(
+    db: Session, user_id: int, kind: str, initial_bank: Any, by: int | None, now: datetime | None = None, *, commit: bool = True
+) -> AnalystSegniProgression:
+    """Apre la progressione di un analista con la sua cassa iniziale. Dal 20/12/2026 si apre da sola alla prima X o
+    X PT salvata (segni_auto.py, by=None, cassa 1.000 €); l'amministratore non la apre piu' a mano."""
     now = now or _now()
     if progression(db, user_id, kind) is not None:
         raise ProgressionError(409, f"{S.KINDS[kind]['title']} già attiva per questo analista")
@@ -97,8 +100,10 @@ def open_progression(db: Session, user_id: int, kind: str, initial_bank: Any, by
     db.add(prog)
     db.flush()
     who = names(db, {user_id}).get(user_id, f"analista {user_id}")
-    log(db, prog.id, by, "attivata", f"{spec['title']} di {who} attivata: cassa iniziale {S.fmt_eur(bank)} €, {spec['start_mode']}", now)
-    db.commit()
+    how = "aperta da sola alla prima giocata" if by is None else "attivata"
+    log(db, prog.id, by, "attivata", f"{spec['title']} di {who} {how}: cassa iniziale {S.fmt_eur(bank)} €, {spec['start_mode']}", now)
+    if commit:
+        db.commit()
     return prog
 
 
@@ -537,35 +542,38 @@ def api_read(db: Session, kind: str, user_id: int | None, now: datetime | None =
 
 
 def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dict[int, dict[str, Any] | None]:
-    """Campo aggiunto alle giocate del Diario: per le X e le X PT, la progressione Segni e il suo stato."""
+    """Campo aggiunto alle giocate del Diario: per le X e le X PT, dove sono finite. Dal 20/12/2026 entrano da sole
+    (segni_auto.py): «in» la progressione Segni, «carta» con il motivo, «tolta» con il motivo. Le giocate salvate prima
+    del 20/12 e mai messe in una progressione Segni: None (non si aggiungono piu' a mano)."""
     wanted = [e for e in entries if e.market_key in S.KIND_BY_MARKET]
     if not wanted:
         return {}
     users = {e.user_id for e in wanted}
     progs = {(p.user_id, p.kind): p for p in db.execute(select(AnalystSegniProgression).where(AnalystSegniProgression.user_id.in_(users))).scalars()}
-    active = {
-        pe.entry_id: pe
-        for pe in db.execute(select(AnalystSegniEntry).where(AnalystSegniEntry.active_key.in_([e.id for e in wanted]))).scalars()
-    }
+    rows: dict[int, AnalystSegniEntry] = {}
+    for pe in db.execute(
+        select(AnalystSegniEntry).where(AnalystSegniEntry.entry_id.in_([e.id for e in wanted])).order_by(AnalystSegniEntry.id)
+    ).scalars():
+        rows[pe.entry_id] = pe  # l'ultima riga della giocata (attiva o tolta)
     out: dict[int, dict[str, Any] | None] = {}
     for e in wanted:
         kind = S.KIND_BY_MARKET[e.market_key]
         prog = progs.get((e.user_id, kind))
-        if prog is None:
-            out[e.id] = None
-            continue
-        pe = active.get(e.id)
-        base = {"kind": kind, "title": S.KINDS[kind]["title"], "progression_id": prog.id, "paper": prog.mode == S.MODE_PAPER}
+        auto = getattr(e, "segni_json", None) or None
+        pe = rows.get(e.id)
+        base = {
+            "kind": kind,
+            "title": S.KINDS[kind]["title"],
+            "progression_id": prog.id if prog is not None else None,
+            "paper": prog is not None and prog.mode == S.MODE_PAPER,
+        }
         started = _started(e, now) or is_live(e)
-        if pe is not None:
+        if pe is not None and pe.removed_at is None:
             out[e.id] = {**base, "state": "in", "stake": _money(pe.stake), "can_remove": not started and pe.outcome is None, "reason": None}
-            continue
-        reason = None
-        if started:
-            reason = "Iniziata: non si aggiunge più"
-        elif _in_old_progression(db, e.id):
-            reason = "Già nella progressione del mese"
-        elif not S.quota_ok(kind, e.quota):
-            reason = f"Sotto la quota minima ({S.KINDS[kind]['min_text']})"
-        out[e.id] = {**base, "state": "can_add" if reason is None else "blocked", "stake": None, "can_remove": False, "reason": reason}
+        elif pe is not None:
+            out[e.id] = {**base, "state": "tolta", "stake": None, "can_remove": False, "reason": pe.remove_reason}
+        elif auto and auto.get("dest") == "carta":
+            out[e.id] = {**base, "state": "carta", "stake": None, "can_remove": False, "reason": auto.get("reason")}
+        else:
+            out[e.id] = None
     return out

@@ -602,6 +602,7 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
                   ) : null}
                   <LiveAnnulledText text={r.live_annulled} />
                   <LiveAnnulledText text={r.late_note} />
+                  <LiveAnnulledText text={r.out_of_rule} />
                 </td>
                 <td className="px-3 py-2 tabular-nums">
                   {quotaText(r.quota)}
@@ -659,6 +660,7 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
                 {r.live_badge ? <LiveBadgeText text={r.live_badge} /> : null}
                 <LiveAnnulledText text={r.live_annulled} />
                 <LiveAnnulledText text={r.late_note} />
+                <LiveAnnulledText text={r.out_of_rule} />
                 {r.is_exception ? <ExceptionTag reason={r.exception_reason} /> : null}
                 {r.live_note ? <p className="text-[12px] text-muted">{r.live_note}</p> : null}
               </div>

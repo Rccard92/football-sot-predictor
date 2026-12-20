@@ -147,6 +147,8 @@ export type ProgRow = {
   live_annulled?: string | null
   /** «registrata a posteriori: motivo» (06/12/2026) */
   late_note?: string | null
+  /** 20/12/2026: X o X PT messa nella progressione del mese dopo la regola del 17/12 (resta, segnata) */
+  out_of_rule?: string | null
   /** stake secondo la quota (07/12/2026): null sulle giocate salvate prima */
   reference_bank?: string | null
   stake_coef_quota?: string | null

@@ -98,7 +98,8 @@ def news_rows(entries: list[AnalystEntry], money: dict[int, tuple[float, float]]
             continue
         month = e.match_date.strftime("%Y-%m")
         search = news.get("search") or {}
-        q_click = search.get("quota")
+        # 20/12/2026: conta la quota riletta al salvataggio; per le giocate di prima resta la quota al clic
+        q_click = news.get("quota_save") or search.get("quota")
         for uid in (e.user_id, ALL_USERS):
             keys.add((month, uid))
             _add(buckets[(month, uid, answer)], e, money.get(e.id))

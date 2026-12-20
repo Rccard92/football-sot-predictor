@@ -19,6 +19,7 @@ import {
   type ToolSnapshot,
 } from '../../lib/analystJournalApi'
 import { addEntry, eur, listProgressions, stakePreview, type ProgSummary, type StakePreview } from '../../lib/progressionApi'
+import { previewSegni, type SegniPlacement } from '../../lib/segniApi'
 import { C, hhmm, q2, quoteSourceText, signLabel } from './diarioFormat'
 import { DataCheckBox } from './DiarioScheda'
 import { NewsQuestion } from './NewsQuestion'
@@ -223,6 +224,27 @@ export function JournalDialog({
   const sign = shown?.sign ?? null
   const exception = sign?.state === 'blocked' || sign?.state === 'out'
 
+  // 20/12/2026: la X e la X PT entrano da sole nella progressione Segni (mai in quella del mese); la puntata la
+  // fissa il tool. Anteprima dal server: dove va, con quale puntata, o perché resta sulla carta.
+  const segniPlay = market === 'DRAW' || market === 'DRAW_PT'
+  const [segniPv, setSegniPv] = useState<SegniPlacement | null>(null)
+  const [capText, setCapText] = useState('')
+  useEffect(() => {
+    setSegniPv(null)
+    if (!segniPlay || !(quotaValue > 1)) return
+    let alive = true
+    const t = window.setTimeout(() => {
+      previewSegni({ todayFixtureId, marketKey: market, quota: quotaValue, exception, exceptionReason, capReason: capText }).then(
+        (r) => alive && setSegniPv(r.segni),
+        () => alive && setSegniPv(null),
+      )
+    }, 300)
+    return () => {
+      alive = false
+      window.clearTimeout(t)
+    }
+  }, [segniPlay, todayFixtureId, market, quotaValue, exception, exceptionReason, capText])
+
   // un segno bloccato scelto si salva sulla carta (modifica 11): se poi diventa un'eccezione resta collegato
   useEffect(() => {
     if (sign?.state !== 'blocked' || !market || papered.current.has(market)) return
@@ -256,8 +278,9 @@ export function JournalDialog({
     if (!market) return setError('Scegli il pronostico')
     if (!(quotaValue > 1)) return setError('Scrivi la quota presa')
     if (!bookmaker.trim()) return setError('Scrivi il bookmaker della quota presa')
-    if (inProg && prog && !preview) return setError('Sto calcolando lo stake della progressione: riprova tra un attimo')
-    const stake = inProg && prog && preview ? Number(preview.stake) : stakeText ? Number(stakeText.replace(',', '.')) : null
+    const monthProg = inProg && prog && !segniPlay
+    if (monthProg && !preview) return setError('Sto calcolando lo stake della progressione: riprova tra un attimo')
+    const stake = segniPlay ? null : monthProg && preview ? Number(preview.stake) : stakeText ? Number(stakeText.replace(',', '.')) : null
     if (stake !== null && !(stake > 0)) return setError('Puntata non valida')
     if (!news.answer) return setError("Rispondi alla domanda «Notizia dell'ultima ora?»")
     if (news.answer !== 'no' && news.text.trim().length < NEWS_TEXT_MIN) return setError('Scrivi in una riga qual è la notizia')
@@ -273,15 +296,15 @@ export function JournalDialog({
     setBusy(true)
     setError(null)
     try {
-      const { entry } = await createEntry({
+      const { entry, segni } = await createEntry({
         today_fixture_id: todayFixtureId,
         market_key: market,
         quota: quotaValue,
         bookmaker: bookmaker.trim(),
         source,
         stake,
-        stake_suggested: cycleId && suggestion?.stake ? suggestion.stake : null,
-        cycle_id: cycleId,
+        stake_suggested: !segniPlay && cycleId && suggestion?.stake ? suggestion.stake : null,
+        cycle_id: segniPlay ? null : cycleId,
         tool: { ...tool, quota_tool: quota ?? undefined },
         news: { ...news, text: news.text.trim() },
         risk_note: risk.trim(),
@@ -289,10 +312,11 @@ export function JournalDialog({
         exception_reason: exception ? exceptionReason.trim() : undefined,
         minutes_spent: minutes,
         data_checked: Boolean(info?.data_verify?.flag && dataConfirmed),
+        cap_reason: segniPlay && capText.trim() ? capText.trim() : undefined,
       })
       rememberBookmaker(bookmaker.trim())
       let progMsg: string | null = null
-      if (inProg && prog) {
+      if (monthProg && prog) {
         try {
           await addEntry(prog.id, entry.id)
           progMsg = 'in progressione'
@@ -309,7 +333,12 @@ export function JournalDialog({
         }
       }
       if (failed) toast.error(`Giocata salvata, ma ${failed} foto non sono state caricate: riprova dalla giocata`)
-      toast.success((exception ? 'Eccezione registrata' : 'Aggiunta al diario') + (progMsg ? ' e messa in progressione' : ''))
+      const segniMsg = segni
+        ? segni.dest === 'segni'
+          ? ` e messa nella ${segni.title}${segni.stake ? ` (${eur(segni.stake)}${segni.mode === 'carta' ? ', sulla carta' : ''})` : ''}`
+          : ` sulla carta: ${segni.reason ?? ''}`
+        : ''
+      toast.success((exception ? 'Eccezione registrata' : 'Aggiunta al diario') + (progMsg ? ' e messa in progressione' : '') + segniMsg)
       onClose()
     } catch (e) {
       setError(e instanceof AdminHttpError ? e.message : 'Salvataggio non riuscito')
@@ -410,11 +439,15 @@ export function JournalDialog({
               ) : null}
             </div>
           </div>
-          <ProgressionPick prog={prog} stake={preview?.stake ?? null} on={inProg} onChange={(v) => {
-            setInProg(v)
-            if (v) setCycleId(null)
-          }} />
-          {cycles.length ? (
+          {segniPlay ? (
+            <SegniPick pv={segniPv} quotaOk={quotaValue > 1} capText={capText} onCap={setCapText} />
+          ) : (
+            <ProgressionPick prog={prog} stake={preview?.stake ?? null} on={inProg} onChange={(v) => {
+              setInProg(v)
+              if (v) setCycleId(null)
+            }} />
+          )}
+          {cycles.length && !segniPlay ? (
           <label className="block">
             <span className="text-[13px] font-medium text-slate-600">Metodo di cassa (vecchio)</span>
             <select className={inputClass} value={cycleId ?? ''} onChange={(e) => setCycleId(e.target.value ? Number(e.target.value) : null)}>
@@ -427,6 +460,7 @@ export function JournalDialog({
             </select>
           </label>
           ) : null}
+          {segniPlay ? null : (
           <label className="block">
             <span className="text-[13px] font-medium text-slate-600">Puntata (€)</span>
             {inProg && prog ? (
@@ -456,6 +490,7 @@ export function JournalDialog({
               </span>
             ) : null}
           </label>
+          )}
         </div>
 
         {shown ? <SignStateBox check={shown} reason={exceptionReason} onReason={setExceptionReason} /> : null}
@@ -645,6 +680,42 @@ function unitsText(u: number): string {
 function pctText(v: number): string {
   const t = Math.abs(v).toLocaleString('it-IT', { maximumFractionDigits: 0 })
   return `${v > 0 ? '+' : v < 0 ? '−' : ''}${t}%`
+}
+
+/** X e X PT (20/12/2026): niente «Metti in progressione»; entrano da sole nella progressione Segni dell'analista
+ *  (che nasce alla prima con cassa 1.000 €) o restano sulla carta con il motivo. La sesta X del giorno di chi ha un
+ *  tetto entra solo come eccezione, con il motivo scritto qui. */
+function SegniPick({ pv, quotaOk, capText, onCap }: { pv: SegniPlacement | null; quotaOk: boolean; capText: string; onCap: (v: string) => void }) {
+  let text: string
+  let tone: { text: string; bg: string } = C.even
+  if (!quotaOk) text = 'Scrivi la quota presa: la puntata la calcola la progressione Segni.'
+  else if (!pv) text = 'Calcolo…'
+  else if (pv.dest === 'segni') {
+    text = `Entra da sola nella ${pv.title}: puntata ${pv.stake ? eur(pv.stake) : 'n.d.'}${pv.mode === 'carta' ? ' sulla carta' : ' con soldi veri'}${pv.opened ? '. La progressione si apre adesso, con cassa 1.000 €' : ''}.`
+  } else {
+    tone = C.warn
+    text = `Resta sulla carta, fuori da tutte le progressioni: ${pv.reason ?? ''}.`
+  }
+  return (
+    <div className="block" data-testid="segni-pick">
+      <span className="text-[13px] font-medium text-slate-600">Progressione</span>
+      <p className="mt-1 rounded-lg px-3 py-2 text-[13px]" style={{ color: tone.text, background: tone.bg }} role="status">
+        {text}
+      </p>
+      {pv?.needs_cap_reason || capText ? (
+        <label className="mt-1.5 block">
+          <span className="text-[13px] font-medium text-slate-600">Motivo dell'eccezione (oltre il tetto di giocate del giorno)</span>
+          <input
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+            value={capText}
+            maxLength={200}
+            onChange={(e) => onCap(e.target.value)}
+            placeholder="es. gara da non perdere"
+          />
+        </label>
+      ) : null}
+    </div>
+  )
 }
 
 /** Scelta «Metti in progressione» (07/12/2026): la giocata salvata entra subito nella progressione di chi la salva;

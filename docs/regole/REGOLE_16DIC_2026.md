@@ -126,6 +126,54 @@ va chiarita prima di toccare il codice.
 - **Da decidere:** il feed di Google News riporta la dicitura «uso personale, non commerciale». Prima di usarlo con
   più analisti va deciso se va bene. Il riquadro C si può spegnere senza toccare gli altri due.
 
+## 20/12 · Segni automatiche e ricerca notizie da sola
+
+Fonti: verifica di Giovanni del 19/12, versione definitiva del punto 1 e risposte del 20/12; decisione
+dell'amministratore del 20/12 (si aprono da sole, cassa 1.000 €).
+
+### Progressioni Segni X e X PT
+
+- **Inserimento automatico.** Una giocata X o X PT salvata nel Diario entra da sola nella progressione Segni X o
+  Segni X PT di chi la salva. Non esistono più l'apertura a mano e la cella «Metti in X» (le rotte rispondono 410).
+- **Apertura.** Se la progressione non c'è, nasce alla prima giocata con cassa 1.000 € e i parametri della sezione A.
+  La X parte con soldi veri, la X PT sulla carta. Nel registro: «aperta da sola alla prima giocata».
+- **Mai nella progressione del mese.** Il server rifiuta una X o una X PT nella progressione del mese, sia singola sia in
+  una schedina. Nella finestra di salvataggio, per questi due segni, «Metti in progressione» non c'è.
+- **Sulla carta.** La giocata resta sulla carta, fuori da tutte le progressioni, con il motivo scritto
+  (`analyst_entries.segni_json`), nei casi seguenti:
+  - quota sotto il minimo (X sotto 3,00, X PT fino a 2,00): avviso «quota sotto il minimo della progressione Segni»;
+  - un altro controllo non passa: esposizione, pausa, seconda giocata sulla stessa gara, gara iniziata o live, tetto del
+    giorno, eccezione senza motivo.
+- **Tetto del giorno.** La X conta nelle 5 giocate di Cristian. La sesta entra solo come eccezione, con il motivo scritto
+  nella finestra di salvataggio. La X PT sulla carta non conta.
+- **Togliere.** L'analista può togliere una giocata prima del via, con il motivo. La rimozione resta registrata e nel
+  Diario la giocata mostra «Tolta: motivo».
+- **Amministratore.** Restano solo carta o soldi veri, esposizione e pausa (più il tetto del giorno).
+- **Puntata.** La puntata del Diario per una X è quella della progressione Segni (soldi veri). Sulla carta resta vuota.
+- **Fuori regola.** Le X PT entrate nella progressione del mese dopo la regola (17/12, 12:32) restano dove sono, perché
+  i soldi sono stati giocati davvero. Sono segnate «fuori regola» nella riga della progressione e nel Report (sezione
+  «X e X PT fuori regola»). Sono 3: Nürnberg–Osnabrück, Cottbus–Kiel, Kriens–Xamax. Le 3 di prima (07/12, 08/12,
+  11/12) no. Ikorodu–Nasarawa era già sulla carta.
+
+### Cerca notizie
+
+- **Partenza.** La ricerca parte da sola all'apertura della finestra di salvataggio, anche per il salvataggio live.
+- **Una al giorno.** Se ne fa una sola per gara e per giorno (ora italiana), condivisa: chi apre dopo riceve una copia,
+  senza chiamate. Ogni analista ha il suo `search_id`.
+- **Cerca di nuovo.** Il pulsante c'è solo se la ricerca non è riuscita (un riquadro con «errore della fonte»), e solo
+  in quel caso la ricerca si rifà.
+- **Risposta.** La domanda si risponde solo quando i tre riquadri hanno uno stato.
+- **Quota.** Conta la quota Bet365 riletta al salvataggio per il segno scelto (`news_json.quota_save`): una chiamata,
+  con una cache di 5 minuti per gara, dentro il tetto giornaliero. Se non arriva si usa la quota del mattino, scritta
+  come tale. In live non c'è.
+- **Report.** Il conto mensile usa la quota al salvataggio contro la chiusura; per le giocate di prima vale la quota al
+  clic.
+- **Export.** Ha due colonne nuove: «QUOTA AL SALVATAGGIO» e «PROGRESSIONE SEGNI».
+- **Da decidere.**
+  - Rifare la ricerca una volta quando escono le formazioni (meno di 60' al via e ricerca precedente senza
+    formazioni): domanda fatta a Giovanni, risposta da avere.
+  - Il salvataggio a posteriori dell'amministratore non ha la domanda «Notizia» (resta fuori dal Report).
+
 ## Registro delle decisioni
 
 | Data | Decisione | Fonte |
@@ -133,3 +181,4 @@ va chiarita prima di toccare il codice.
 | 16/12 | Prompt unico, parti A e B | Giovanni |
 | 17/12 | Catena; gare in gioco al ciclo nuovo; nessuna quota massima; quota Bet365 al clic; tetto di Cristian | Giovanni, risposte 1-5 |
 | 17/12 | Nessun campo doppio quota/book: esiste già, obbligatorio dal 09/11 | verifica sul codice, confermata da Giovanni |
+| 20/12 | Segni automatiche (cassa 1.000 €), X e X PT mai nel mese, carta con motivo, fuori regola solo dopo il 17/12; ricerca da sola, una per gara al giorno, quota al salvataggio | Giovanni, amministratore |

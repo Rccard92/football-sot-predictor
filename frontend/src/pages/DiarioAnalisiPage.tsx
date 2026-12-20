@@ -15,7 +15,7 @@ import {
   type ComboPick,
   type ProgressionTarget,
 } from '../components/progression/GiocateProgression'
-import { EntrySegniCell, LowQuotaTag, SegniConfirmSheet, SegniRemoveSheet, type SegniTarget } from '../components/progression/SegniPanel'
+import { EntrySegniCell, LowQuotaTag, SegniRemoveSheet, type SegniTarget } from '../components/progression/SegniPanel'
 import { ProgressioniHome } from './ProgressioniPage'
 import { listProgressions, type ProgSummary } from '../lib/progressionApi'
 import { todayCard, todayCardPadding, todaySectionSubtitle, todaySectionTitle } from '../components/cecchino/cecchinoTodayStyles'
@@ -60,6 +60,7 @@ import {
   type BookCompareRow,
   type EntryNews,
   type NewsReportRow,
+  type SegniOutOfRuleRow,
   NEWS_ANSWERS,
   type JournalReport,
   type MarketBandRow,
@@ -393,7 +394,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
   const [mine, setMine] = useState<ProgSummary | null>(null)
   const [sheet, setSheet] = useState<{ kind: 'add' | 'remove'; target: ProgressionTarget } | null>(null)
   // 17/12/2026: progressioni Segni X e X PT
-  const [segniSheet, setSegniSheet] = useState<{ kind: 'add' | 'remove'; target: SegniTarget } | null>(null)
+  const [segniSheet, setSegniSheet] = useState<{ kind: 'remove'; target: SegniTarget } | null>(null)
   // 12/12/2026: le due gare scelte per la schedina
   const [picks, setPicks] = useState<ComboPick[]>([])
   const [comboOpen, setComboOpen] = useState(false)
@@ -542,7 +543,6 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                     <EntrySegniCell
                       value={e.segni}
                       mine={meta.user_id === e.user_id}
-                      onAdd={() => e.segni && setSegniSheet({ kind: 'add', target: { kind: e.segni.kind, entryId: e.id, game: `${e.home_team} – ${e.away_team}` } })}
                       onRemove={() => e.segni && setSegniSheet({ kind: 'remove', target: { kind: e.segni.kind, entryId: e.id, game: `${e.home_team} – ${e.away_team}` } })}
                     />
                     {/* 06/12/2026 (correzioni, punto 10): giocata LIVE, con conferma o annullamento dell'amministratore */}
@@ -575,9 +575,6 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
       ) : null}
       {sheet?.kind === 'remove' ? (
         <RemoveSheet target={sheet.target} onClose={() => setSheet(null)} onDone={() => { setSheet(null); void fetchEntries(); void fetchMine() }} />
-      ) : null}
-      {segniSheet?.kind === 'add' ? (
-        <SegniConfirmSheet target={segniSheet.target} onClose={() => setSegniSheet(null)} onDone={() => { setSegniSheet(null); void fetchEntries(); void fetchMine() }} />
       ) : null}
       {segniSheet?.kind === 'remove' ? (
         <SegniRemoveSheet target={segniSheet.target} onClose={() => setSegniSheet(null)} onDone={() => { setSegniSheet(null); void fetchEntries(); void fetchMine() }} />
@@ -1849,6 +1846,7 @@ function ReportTab({ filters }: { filters: Filters }) {
       />
       <BookCompareTable rows={report.book_compare ?? []} />
       <NewsReportTable rows={report.news ?? []} euro={euro} />
+      <SegniOutOfRuleTable rows={report.segni_out_of_rule ?? []} />
     </div>
   )
 }
@@ -2058,14 +2056,64 @@ function EntryNewsBox({ news }: { news: EntryNews }) {
       ) : (
         <p className="text-[12px] text-slate-500">Salvata senza «Cerca notizie».</p>
       )}
+      {news.quota_save != null ? (
+        <p className="text-[12px] text-slate-500">
+          Quota al salvataggio {news.quota_save.toFixed(2).replace('.', ',')}
+          {news.quota_save_source === 'mattino' ? ' (del mattino)' : ' (Bet365)'}
+        </p>
+      ) : null}
       {s ? (
         <p className="text-[12px] text-slate-500">
-          Clic alle {hhmmRome(s.at)}
+          Ricerca delle {hhmmRome(s.at)}
           {s.quota != null ? ` · quota ${s.quota.toFixed(2).replace('.', ',')}${s.quota_source === 'mattino' ? ' (del mattino)' : ' (Bet365)'}` : ''} · formazioni uscite:{' '}
           {s.lineups_out ? 'sì' : 'no'} · {news.version}
         </p>
       ) : null}
     </div>
+  )
+}
+
+// 20/12/2026: X e X PT nella progressione del mese dopo la regola del 17/12: restano (soldi giocati), segnate
+function SegniOutOfRuleTable({ rows }: { rows: SegniOutOfRuleRow[] }) {
+  if (!rows.length) return null
+  const money = (v: string | null) => (v == null ? '—' : `${Number(v).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`)
+  return (
+    <section className={`${todayCard} overflow-hidden`}>
+      <div className="px-4 pt-4">
+        <h2 className={todaySectionTitle}>X e X PT fuori regola</h2>
+        <p className={todaySectionSubtitle}>
+          Giocate X o X PT messe nella progressione del mese dopo la regola del 17/12: restano dove sono perché i soldi sono stati giocati davvero.
+        </p>
+      </div>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead className="bg-slate-50 text-[12px] uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-4 py-2 text-left font-medium">Data · analista</th>
+              <th className="px-3 py-2 text-left font-medium">Gara</th>
+              <th className="px-3 py-2 text-right font-medium">Quota</th>
+              <th className="px-3 py-2 text-right font-medium">Puntata</th>
+              <th className="px-4 py-2 text-right font-medium">Profitto</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r) => (
+              <tr key={r.entry_id}>
+                <td className="px-4 py-2 text-slate-700">
+                  {r.match_date ? r.match_date.split('-').reverse().slice(0, 2).join('/') : '—'} · {r.user_name ?? '—'}
+                </td>
+                <td className="px-3 py-2 text-slate-900">
+                  {r.game} · {r.market_label}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{Number(r.quota).toFixed(2).replace('.', ',')}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{money(r.stake)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{money(r.profit)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   )
 }
 
@@ -2082,8 +2130,9 @@ function NewsReportTable({ rows, euro }: { rows: NewsReportRow[]; euro: boolean 
       <div className="px-4 pt-4">
         <h2 className={todaySectionTitle}>Notizia dell'ultima ora</h2>
         <p className={todaySectionSubtitle}>
-          Per ogni risposta: giocate, vinte contro attese dalla chiusura senza margine, resa, CLV e quota al clic di «Cerca notizie» contro la chiusura (se è
-          sopra zero, la notizia non era ancora nel prezzo). Non conta quante vincono: conta il prezzo.
+          Per ogni risposta: giocate, vinte contro attese dalla chiusura senza margine, resa, CLV e quota riletta al salvataggio contro la chiusura (se
+          è sopra zero, la notizia non era ancora nel prezzo; per le giocate prima del 20/12 vale la quota al clic di «Cerca notizie»). Non conta quante
+          vincono: conta il prezzo.
         </p>
       </div>
       <div className="mt-3 overflow-x-auto">
@@ -2098,7 +2147,7 @@ function NewsReportTable({ rows, euro }: { rows: NewsReportRow[]; euro: boolean 
               {euro ? <th className="px-3 py-2 text-right font-medium">Resa €</th> : null}
               <th className="px-3 py-2 text-right font-medium">Resa %</th>
               <th className="px-3 py-2 text-right font-medium">CLV medio</th>
-              <th className="px-4 py-2 text-right font-medium">Quota al clic / chiusura</th>
+              <th className="px-4 py-2 text-right font-medium">Quota al salvataggio / chiusura</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">

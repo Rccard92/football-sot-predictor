@@ -1,12 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AdminHttpError } from '../../lib/api'
 import { NEWS_ANSWERS, searchNews, type NewsInput, type NewsSearch, type PanelStatus } from '../../lib/analystJournalApi'
-import { C, hhmm, q2 } from './diarioFormat'
+import { C, hhmm } from './diarioFormat'
 
 /**
  * «Notizia dell'ultima ora?» (Parte B del prompt unico del 16/12/2026): una domanda obbligatoria al posto di
  * assenze, allenatore e motivazione, con il pulsante «Cerca notizie» e i tre riquadri A assenze, B formazioni,
  * C notizie dal web. Il tool propone una risposta; l'analista conferma o cambia con un clic.
+ * Dal 20/12/2026 (Giovanni) la ricerca parte da sola all'apertura (una per gara e per giorno, condivisa), la risposta
+ * si dà solo quando i tre riquadri hanno uno stato e «Cerca di nuovo» c'è solo se la ricerca non è riuscita. La quota
+ * che conta la rilegge il server al salvataggio, per il segno scelto.
  */
 type Props = {
   todayFixtureId: number
@@ -27,6 +30,9 @@ export function NewsQuestion({ todayFixtureId, marketKey, value, onChange }: Pro
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [touched, setTouched] = useState(false)
+  const touchedRef = useRef(false)
+  const valueRef = useRef(value)
+  valueRef.current = value
 
   const run = async () => {
     setBusy(true)
@@ -35,8 +41,8 @@ export function NewsQuestion({ todayFixtureId, marketKey, value, onChange }: Pro
       const r = await searchNews(todayFixtureId, marketKey)
       setSearch(r)
       // la proposta si preseleziona solo se l'analista non ha ancora scelto: e' un suggerimento
-      if (!touched) onChange({ answer: r.proposal.answer, text: r.proposal.text, search_id: r.search_id })
-      else onChange({ ...value, search_id: r.search_id })
+      if (!touchedRef.current) onChange({ answer: r.proposal.answer, text: r.proposal.text, search_id: r.search_id })
+      else onChange({ ...valueRef.current, search_id: r.search_id })
     } catch (e) {
       setError(e instanceof AdminHttpError ? e.message : 'Ricerca non riuscita: la giocata si salva lo stesso')
     } finally {
@@ -44,7 +50,18 @@ export function NewsQuestion({ todayFixtureId, marketKey, value, onChange }: Pro
     }
   }
 
+  // 20/12/2026: parte da sola all'apertura della finestra (una volta per gara)
+  useEffect(() => {
+    void run()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todayFixtureId])
+
+  // risposta solo quando i tre riquadri hanno uno stato (o la ricerca e' fallita: «errore della fonte»)
+  const ready = !busy && (search !== null || error !== null)
+  const failed = error !== null || Boolean(search?.failed)
+
   const pick = (answer: NewsInput['answer']) => {
+    touchedRef.current = true
     setTouched(true)
     const keepText = answer !== 'no' ? (answer === search?.proposal.answer && !value.text ? search.proposal.text : value.text) : ''
     onChange({ ...value, answer, text: keepText })
@@ -53,23 +70,26 @@ export function NewsQuestion({ todayFixtureId, marketKey, value, onChange }: Pro
   return (
     <section className="space-y-2 rounded-xl border border-slate-200 p-3" data-testid="notizia-ultima-ora">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <button
-          type="button"
-          onClick={run}
-          disabled={busy}
-          className="rounded-lg bg-brand px-3 py-1.5 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-60"
-        >
-          {busy ? 'Cerco…' : search ? 'Cerca di nuovo' : 'Cerca notizie'}
-        </button>
+        {busy ? <span className="text-[13px] font-semibold text-slate-600">Cerco le notizie…</span> : null}
+        {!busy && failed ? (
+          <button
+            type="button"
+            onClick={run}
+            className="rounded-lg bg-brand px-3 py-1.5 text-[13px] font-semibold text-white hover:opacity-90"
+          >
+            Cerca di nuovo
+          </button>
+        ) : null}
         {search ? (
           <span className="text-[12px] text-slate-500">
-            clic alle {hhmm(search.at)}
-            {search.quota != null ? ` · quota in quel momento ${q2(search.quota)}${search.quota_source === 'mattino' ? ' (del mattino)' : ' (Bet365)'}` : ''}
+            ricerca delle {hhmm(search.at)}
+            {search.shared_from ? ' (la stessa per tutti oggi)' : ''}
             {` · formazioni uscite: ${search.lineups_out ? 'sì' : 'no'}`}
+            {' · la quota si rilegge al salvataggio'}
           </span>
-        ) : (
+        ) : !busy ? (
           <span className="text-[12px] text-slate-500">assenze, formazioni e titoli del web delle due squadre</span>
-        )}
+        ) : null}
       </div>
       {error ? <p className="text-[13px] text-amber-700">{error}</p> : null}
       {search ? <Panels search={search} /> : null}
@@ -77,6 +97,7 @@ export function NewsQuestion({ todayFixtureId, marketKey, value, onChange }: Pro
       <div>
         <p className="text-[13px] font-semibold text-slate-800">
           Notizia dell'ultima ora? <span className="font-normal text-slate-400">(obbligatoria)</span>
+          {!ready ? <span className="ml-1 font-normal text-slate-400">· si risponde quando la ricerca ha finito</span> : null}
         </p>
         <div className="mt-1 grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap" role="group" aria-label="Notizia dell'ultima ora?">
           {NEWS_ANSWERS.map((a) => (
@@ -85,7 +106,8 @@ export function NewsQuestion({ todayFixtureId, marketKey, value, onChange }: Pro
               type="button"
               aria-pressed={value.answer === a.key}
               onClick={() => pick(a.key)}
-              className={`rounded-lg border px-3 py-1.5 text-[13px] font-medium ${
+              disabled={!ready}
+              className={`rounded-lg border px-3 py-1.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
                 value.answer === a.key ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >

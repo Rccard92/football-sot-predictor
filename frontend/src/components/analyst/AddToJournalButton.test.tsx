@@ -11,6 +11,26 @@ vi.mock('../../contexts/AuthContext', () => ({
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
+const previewSegni = vi.fn((p: { marketKey: string; quota: number }) =>
+  Promise.resolve({
+    segni: {
+      kind: p.marketKey === 'DRAW' ? 'X' : 'XPT',
+      title: p.marketKey === 'DRAW' ? 'Progressione Segni X' : 'Progressione Segni X PT',
+      dest: p.quota >= 3 ? 'segni' : 'carta',
+      reason: p.quota >= 3 ? null : 'quota sotto il minimo della progressione Segni (quota minima 3,00)',
+      progression_id: null,
+      stake: p.quota >= 3 ? '4.00' : null,
+      mode: p.quota >= 3 ? 'reale' : null,
+      opened: true,
+      needs_cap_reason: false,
+    },
+  }),
+)
+vi.mock('../../lib/segniApi', async (orig) => ({
+  ...(await orig<typeof import('../../lib/segniApi')>()),
+  previewSegni: (p: { marketKey: string; quota: number }) => previewSegni(p),
+}))
+
 const createEntry = vi.fn((input: unknown) => Promise.resolve({ entry: { ...(input as object), id: 99 } }))
 const savePaperPlay = vi.fn(() => Promise.resolve({ saved: true }))
 const uploadEntryPhoto = vi.fn(() => Promise.resolve({ photo: {} }))
@@ -32,7 +52,10 @@ vi.mock('../../lib/analystJournalApi', async (orig) => ({
         away_team: 'Ospite FC',
         odds_checked_at: '2026-11-08T05:22:00+00:00',
       },
-      markets: [{ key: 'UNDER_2_5', label: 'Under 2.5', group: 'Under', quota_book: 1.85, prob_cecchino: 0.55 }],
+      markets: [
+        { key: 'UNDER_2_5', label: 'Under 2.5', group: 'Under', quota_book: 1.85, prob_cecchino: 0.55 },
+        { key: 'DRAW', label: 'X', group: '1X2', quota_book: 3.2, prob_cecchino: 0.3 },
+      ],
       hints: {},
       my_entries: [],
     }),
@@ -45,8 +68,10 @@ vi.mock('../../lib/analystJournalApi', async (orig) => ({
   searchNews: (...a: unknown[]) => searchNews(...(a as [])),
 }))
 
+let searchFailed = false
 const searchNews = vi.fn(() =>
   Promise.resolve({
+    failed: searchFailed,
     search_id: 5,
     version: 'notizia v1',
     at: '2026-12-18T19:02:00+00:00',
@@ -72,8 +97,9 @@ const searchNews = vi.fn(() =>
   }),
 )
 
-/** «Notizia dell'ultima ora?» (16/12/2026): risponde «No» */
+/** «Notizia dell'ultima ora?» (16/12/2026): risponde «No» (dal 20/12 dopo la ricerca, che parte da sola) */
 async function fillAnswers() {
+  await screen.findByText(/Proposta del tool/)
   await userEvent.click(screen.getByRole('group', { name: "Notizia dell'ultima ora?" }).querySelector('button')!)
 }
 
@@ -82,6 +108,9 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
     cleanup()
     createEntry.mockClear()
     savePaperPlay.mockClear()
+    searchNews.mockClear()
+    previewSegni.mockClear()
+    searchFailed = false
     window.localStorage.clear()
     check = { match_type: null, quota_cecchino: null, warnings: [], checklist_warning: null, rule: null }
   })
@@ -104,8 +133,6 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
     await save()
     expect(await screen.findByText('Scrivi il bookmaker della quota presa')).toBeTruthy()
     await userEvent.type(screen.getByPlaceholderText('es. Bet365'), 'Sisal')
-    await save()
-    expect(await screen.findByText(/Rispondi alla domanda/)).toBeTruthy()
     await fillAnswers()
     await save()
     expect(await screen.findByText(/almeno 15 caratteri/)).toBeTruthy()
@@ -131,8 +158,10 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
     await screen.findByText(/Casa FC – Ospite FC/)
     // le tre domande di prima non ci sono piu'
     expect(screen.queryByRole('group', { name: 'Cambio allenatore o crisi' })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Cerca notizie' }))
+    // 20/12/2026: la ricerca parte da sola all'apertura; «Cerca di nuovo» solo se non è riuscita
     expect(await screen.findByText(/campionato non coperto/)).toBeTruthy()
+    expect(searchNews).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Cerca di nuovo' })).toBeNull()
     expect(screen.getByText(/portieri in alternanza/)).toBeTruthy()
     expect(screen.getAllByText(/errore della fonte/).length).toBeGreaterThan(0)
     expect(screen.getByText(/Proposta del tool: «Formazione a sorpresa»/).textContent).toContain('portiere Sommi')
@@ -195,5 +224,46 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
     await userEvent.click(register)
     expect(createEntry).toHaveBeenCalledTimes(1)
     expect(createEntry.mock.calls[0][0]).toMatchObject({ exception: true, exception_reason: 'formazione ufficiale uscita dopo le 6' })
+  })
+})
+
+describe('X e X PT (20/12/2026)', () => {
+  afterEach(() => {
+    cleanup()
+    createEntry.mockClear()
+    searchNews.mockClear()
+    previewSegni.mockClear()
+    searchFailed = false
+  })
+
+  it('la ricerca non riuscita mostra «Cerca di nuovo» e le risposte si danno lo stesso', async () => {
+    searchFailed = true
+    render(<AddToJournalButton todayFixtureId={7} source="tabella" marketKey="UNDER_2_5" quota={1.85} />)
+    await userEvent.click(screen.getByTestId('add-to-journal'))
+    const again = await screen.findByRole('button', { name: 'Cerca di nuovo' })
+    expect((screen.getByRole('button', { name: 'No' }) as HTMLButtonElement).disabled).toBe(false)
+    await userEvent.click(again)
+    expect(searchNews).toHaveBeenCalledTimes(2)
+  })
+
+  it('la X entra da sola nella progressione Segni: niente «Metti in progressione», niente puntata da scrivere', async () => {
+    render(<AddToJournalButton todayFixtureId={7} source="tabella" marketKey="DRAW" quota={3.2} />)
+    await userEvent.click(screen.getByTestId('add-to-journal'))
+    await screen.findByText(/Casa FC – Ospite FC/)
+    expect(screen.queryByTestId('metti-in-progressione')).toBeNull()
+    expect(screen.getByTestId('segni-pick').textContent).toContain('Scrivi la quota presa')
+    await userEvent.type(screen.getByPlaceholderText('es. 1,85'), '2,90')
+    expect(await screen.findByText(/Resta sulla carta, fuori da tutte le progressioni: quota sotto il minimo/)).toBeTruthy()
+    await userEvent.clear(screen.getByPlaceholderText('es. 1,85'))
+    await userEvent.type(screen.getByPlaceholderText('es. 1,85'), '3,20')
+    expect(await screen.findByText(/Entra da sola nella Progressione Segni X: puntata 4,00 € con soldi veri/)).toBeTruthy()
+    expect(screen.getByText(/si apre adesso, con cassa 1.000 €/)).toBeTruthy()
+    expect(screen.queryByText('Puntata (€)')).toBeNull()
+    await userEvent.type(screen.getByPlaceholderText('es. Bet365'), 'Bet365')
+    await fillAnswers()
+    await userEvent.type(screen.getByPlaceholderText(/Il Catanzaro ha giocato/), 'Se la casa segna presto la gara si apre')
+    await userEvent.click(screen.getByRole('button', { name: 'Salva nel diario' }))
+    expect(createEntry).toHaveBeenCalledTimes(1)
+    expect(createEntry.mock.calls[0][0]).toMatchObject({ market_key: 'DRAW', quota: 3.2, stake: null, cycle_id: null })
   })
 })

@@ -91,7 +91,10 @@ from app.services.analyst.news import ANSWER_LABELS as NEWS_LABELS
 from app.services.analyst.news import ANSWERS as NEWS_ANSWERS
 from app.services.analyst.news import VERSION as NEWS_VERSION
 from app.services.analyst.news_db import news_for_save
+from app.services.analyst.news_db import quota_now as news_quota_now
 from app.services.analyst.news_db import search as news_search_run
+from app.services.analyst.segni_auto import is_segni_market
+from app.services.analyst.segni_auto import place as segni_place
 from app.services.analyst.storico import attach_storico, data_check, storico_map, storico_to_save
 from app.services.analyst.live_entries import CHECK_OK as LIVE_CHECK_OK
 from app.services.analyst.live_entries import CHECK_TO_VERIFY as LIVE_CHECK_TO_VERIFY
@@ -1227,6 +1230,10 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         }
         # CLV n.d. live: non esiste una quota di chiusura, la chiusura non la legge
         live_fields = {"is_live": True, "live_json": live_info, "closing_status": "nd", "closing_note": "n.d. live"}
+    if live_state is None and isinstance(news_json, dict):
+        # 20/12/2026 (Giovanni): la quota che conta e' quella riletta al salvataggio per il segno scelto; in live n.d.
+        qs = news_quota_now(db, fx, market_key, now)
+        news_json = {**news_json, "quota_save": qs.get("quota"), "quota_save_source": qs.get("source"), "quota_save_at": qs.get("at")}
     entry = AnalystEntry(
         user_id=user.id,
         cycle_id=int(cycle_id) if cycle_id else None,
@@ -1259,13 +1266,28 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         data_check_json=data_check_json,
         **live_fields,
     )
+    # progressioni Segni automatiche (20/12/2026): la X e la X PT non prendono la puntata dalla finestra; la fissa
+    # la progressione Segni (soldi veri) o resta vuota (carta)
+    segni_play = is_segni_market(market_key)
+    if segni_play:
+        entry.stake = None
+        entry.stake_suggested = None
     db.add(entry)
     db.flush()
     if exception:
         link_exception(db, user_id=user.id, today_fixture_id=fixture_id, market_key=market_key, entry_id=entry.id)
     db.commit()
+    segni = None
+    if segni_play:
+        segni = segni_place(db, entry, _now(), _cap_reason(body), user.id)
     db.refresh(entry)
-    return {"entry": entry_payload(entry)}
+    return {"entry": entry_payload(entry), "segni": segni}
+
+
+def _cap_reason(body: dict[str, Any]) -> str | None:
+    """Motivo dell'eccezione per la giocata oltre il tetto del giorno (progressione Segni, 20/12/2026)."""
+    text = " ".join(str((body or {}).get("cap_reason") or "").split())
+    return text or None
 
 
 def _late_placed_at(text_value: str, kickoff: datetime) -> str | None:
@@ -1392,7 +1414,12 @@ async def create_late_entry(
     )
     db.add(AnalystEntryChange(entry_id=entry.id, user_id=who, field="late", old_value=None, new_value=f"registrata a posteriori: {why}", after_kickoff=True))
     added = False
-    if str(progression or "").strip() not in ("", "0", "false", "no"):
+    segni = None
+    if is_segni_market(market_key):
+        # 20/12/2026: una X o X PT non entra mai nella progressione del mese; a gara iniziata resta sulla carta
+        db.commit()
+        segni = segni_place(db, entry, now, None, who)
+    elif str(progression or "").strip() not in ("", "0", "false", "no"):
         from app.models.analyst_progression import PROG_CLOSED, AnalystProgression
         from app.services.analyst import progression_db as pdb
 
@@ -1415,7 +1442,7 @@ async def create_late_entry(
         added = True
     db.commit()
     db.refresh(entry)
-    return {"entry": entry_payload(entry), "progression": added}
+    return {"entry": entry_payload(entry), "progression": added, "segni": segni}
 
 
 def _live_state_for_save(db: Session, fx: CecchinoTodayFixture, kickoff: datetime | None, now: datetime) -> dict[str, Any]:
@@ -1856,6 +1883,10 @@ def reports(
     out["book_compare"] = book_compare(rows, who)
     # 16/12/2026 (Parte B): conto mensile per risposta alla domanda «Notizia dell'ultima ora?»
     out["news"] = news_rows(rows, _progression_money(db, rows), who)
+    # 20/12/2026: X e X PT nella progressione del mese dopo la regola del 17/12 (restano, segnate «fuori regola»)
+    from app.services.analyst.segni_auto import out_of_rule_rows
+
+    out["segni_out_of_rule"] = out_of_rule_rows(db, rows)
     # ritocchi del 17/12/2026 (ritocco 2): per mercato e fascia di quota. A = giocate degli analisti (stesso filtro del
     # termometro), B = tutta la tabella del Diario nel periodo (il mercato, mai mescolato alle giocate)
     from app.services.analyst.storico import table_a, table_b
@@ -2042,6 +2073,8 @@ def _capitolato_cells(e: AnalystEntry) -> list[Any]:
 NEWS_HEADERS = [
     "NOTIZIA DELL'ULTIMA ORA", "TESTO NOTIZIA", "PROPOSTA DEL TOOL", "PROPOSTA CAMBIATA", "ORA CERCA NOTIZIE",
     "QUOTA AL CLIC", "FORMAZIONI USCITE AL CLIC", "ABITUALI MANCANTI", "STATO RIQUADRI A/B/C", "VERSIONE NOTIZIA",
+    # 20/12/2026: quota riletta al salvataggio (quella che conta) e dove e' finita una X o X PT
+    "QUOTA AL SALVATAGGIO", "PROGRESSIONE SEGNI",
 ]
 
 
@@ -2075,7 +2108,18 @@ def _news_cells(e: AnalystEntry) -> list[Any]:
         missing or None,
         " / ".join(str(panels.get(k) or "-") for k in ("A", "B", "C")) if panels else None,
         n.get("version"),
+        n.get("quota_save"),
+        _segni_cell(e),
     ]
+
+
+def _segni_cell(e: AnalystEntry) -> str | None:
+    sj = getattr(e, "segni_json", None) or {}
+    if not sj:
+        return None
+    if sj.get("dest") == "segni":
+        return f"{sj.get('title')} · {sj.get('mode')}" + (f" · {sj['stake']} €" if sj.get("stake") else "")
+    return f"carta · {sj.get('reason') or ''}".strip(" ·")
 
 
 def _live_cells(e: AnalystEntry) -> list[Any]:

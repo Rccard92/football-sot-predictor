@@ -1,29 +1,25 @@
 /** Progressioni Segni X e Segni X PT (prompt del 16/12/2026, risposte di Giovanni del 17/12/2026; regole in
  *  docs/regole/REGOLE_16DIC_2026.md). Una scheda per analista con due riquadri separati (immagine 2): conti, righe,
- *  registro dei cicli e, per l'amministratore, esposizione, modalità e pausa. Le giocate si mettono dal Diario
- *  (cella «Segni» delle X e delle X PT): la puntata la calcola il server, mai l'analista. */
+ *  registro dei cicli e, per l'amministratore, esposizione, modalità e pausa. Dal 20/12/2026 le X e le X PT entrano da
+ *  sole al salvataggio del Diario e la progressione nasce alla prima, con cassa 1.000 € (X soldi veri, X PT carta): la
+ *  puntata la calcola il server, mai l'analista; l'analista toglie una giocata prima del via, con il motivo. */
 
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { dayShort, eur, quotaText, setDayLimit } from '../../lib/progressionApi'
 import {
-  addSegni,
-  checkSegni,
   getSegniBoard,
-  openSegni,
   removeSegni,
   setSegniExposure,
   setSegniMode,
   setSegniPause,
   type EntrySegni,
   type SegniBoard,
-  type SegniCheck,
   type SegniCycle,
   type SegniDetail,
   type SegniKind,
   type SegniRow,
 } from '../../lib/segniApi'
-import { CapReasonField, useCapReason } from './GiocateProgression'
 import { btnDanger, btnGhost, btnOutline, btnPrimary, Card, cardTitle, OutcomeBadge, Sheet } from './ui'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Errore')
@@ -78,7 +74,6 @@ export function SegniSection() {
       ))}
       {board.is_admin ? (
         <div className="grid gap-4 lg:grid-cols-2">
-          <OpenSegniCard board={board} onDone={load} />
           <DayLimitsCard board={board} onDone={load} />
         </div>
       ) : null}
@@ -90,7 +85,7 @@ function EmptyBox({ kind }: { kind: SegniKind }) {
   return (
     <Card className="p-4">
       <p className="text-[14px] font-semibold text-ink">Progressione {KIND_LABEL[kind]}</p>
-      <p className="mt-1 text-[14px] text-muted">Non attiva: la attiva l’amministratore con la cassa iniziale.</p>
+      <p className="mt-1 text-[14px] text-muted">Non ancora aperta: si apre da sola alla prima {kind === 'X' ? 'X' : 'X PT'} salvata nel Diario, con cassa 1.000 €.</p>
     </Card>
   )
 }
@@ -150,10 +145,11 @@ function SegniBox({ d, isAdmin, onChanged }: { d: SegniDetail; isAdmin: boolean;
       <CyclesTable cycles={d.cycles} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-5">
         <p className="min-w-0 flex-1 basis-60 text-[13px] text-muted">
-          Esito e profitto si aggiornano da soli ({d.closes}). Puntata calcolata dal tool, tetto 10% della cassa per gara.
+          Esito e profitto si aggiornano da soli ({d.closes}). Puntata calcolata dal tool, tetto 10% della cassa per gara. Le{' '}
+          {d.kind === 'X' ? 'X' : 'X PT'} salvate nel Diario entrano da sole.
         </p>
         <Link to="/diario-analisi?scheda=giocate" className={`${btnOutline} text-[13px]`}>
-          Inserisci gara dal Diario
+          Vai al Diario
         </Link>
       </div>
     </Card>
@@ -307,67 +303,6 @@ function AdminControls({ d, onChanged }: { d: SegniDetail; onChanged: () => void
   )
 }
 
-function OpenSegniCard({ board, onDone }: { board: SegniBoard; onDone: () => void }) {
-  const [userId, setUserId] = useState<string>('')
-  const [kind, setKind] = useState<SegniKind>('X')
-  const [bank, setBank] = useState('1000')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const taken = new Set(board.analysts.flatMap((a) => (['X', 'XPT'] as SegniKind[]).filter((k) => a[k]).map((k) => `${a.user_id}-${k}`)))
-  const can = userId !== '' && Number(bank.replace(',', '.')) > 0 && !taken.has(`${userId}-${kind}`)
-  const submit = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      await openSegni(Number(userId), kind, bank.replace(',', '.'))
-      onDone()
-    } catch (e) {
-      setError(errText(e))
-    }
-    setBusy(false)
-  }
-  return (
-    <Card className="p-4">
-      <p className="text-[14px] font-semibold text-ink">Attiva una progressione Segni</p>
-      <p className="mt-1 text-[13px] text-muted">La X parte con soldi veri, la X PT sulla carta: la modalità si cambia poi dal riquadro.</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
-        <label className="block">
-          <span className="text-[13px] text-muted">Analista</span>
-          <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-[16px] text-ink sm:text-[14px]">
-            <option value="">Scegli…</option>
-            {(board.candidates ?? []).map((c) => (
-              <option key={c.user_id} value={String(c.user_id)}>
-                {c.user_name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="text-[13px] text-muted">Progressione</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value as SegniKind)} className="mt-1 min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-[16px] text-ink sm:text-[14px]">
-            <option value="X">Segni X</option>
-            <option value="XPT">Segni X PT</option>
-          </select>
-        </label>
-        <label className="block">
-          <span className="text-[13px] text-muted">Cassa iniziale (€)</span>
-          <input
-            inputMode="decimal"
-            value={bank}
-            onChange={(e) => setBank(e.target.value)}
-            className="mt-1 min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-[16px] tabular-nums text-ink sm:text-[14px]"
-          />
-        </label>
-      </div>
-      {userId !== '' && taken.has(`${userId}-${kind}`) ? <p className="mt-2 text-[13px] text-muted">Già attiva per questo analista.</p> : null}
-      <button type="button" className={`${btnPrimary} mt-3`} disabled={!can || busy} onClick={() => void submit()}>
-        Attiva
-      </button>
-      {error ? <p className="mt-2 text-[13px] text-loss">{error}</p> : null}
-    </Card>
-  )
-}
-
 function DayLimitsCard({ board, onDone }: { board: SegniBoard; onDone: () => void }) {
   const [userId, setUserId] = useState('')
   const [limit, setLimit] = useState('')
@@ -442,7 +377,7 @@ function DayLimitsCard({ board, onDone }: { board: SegniBoard; onDone: () => voi
 
 export type SegniTarget = { kind: SegniKind; entryId: number; game: string }
 
-export function EntrySegniCell({ value, mine, onAdd, onRemove }: { value: EntrySegni | null | undefined; mine: boolean; onAdd: () => void; onRemove: () => void }) {
+export function EntrySegniCell({ value, mine, onRemove }: { value: EntrySegni | null | undefined; mine: boolean; onRemove: () => void }) {
   if (!value) return null
   if (value.state === 'in') {
     return (
@@ -459,93 +394,9 @@ export function EntrySegniCell({ value, mine, onAdd, onRemove }: { value: EntryS
       </div>
     )
   }
-  if (value.state === 'blocked') return <span className="text-[13px] text-muted">{KIND_LABEL[value.kind]}: {value.reason}</span>
-  if (!mine) return null
-  return (
-    <button type="button" onClick={onAdd} className={`${btnOutline} min-h-9 text-[13px]`}>
-      Metti in {KIND_LABEL[value.kind]}
-    </button>
-  )
-}
-
-export function SegniConfirmSheet({ target, onClose, onDone }: { target: SegniTarget; onClose: () => void; onDone: () => void }) {
-  const [chk, setChk] = useState<SegniCheck | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [capText, setCapText, capReason] = useCapReason()
-  useEffect(() => {
-    checkSegni(target.kind, target.entryId, capReason).then(setChk, (e: unknown) => setError(errText(e)))
-  }, [target, capReason])
-  const confirm = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      await addSegni(target.kind, target.entryId, capReason)
-      onDone()
-    } catch (e) {
-      setError(errText(e))
-      setBusy(false)
-    }
-  }
-  return (
-    <Sheet
-      title={`Metti in ${KIND_LABEL[target.kind]}`}
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className={`${btnPrimary} flex-1`} disabled={!chk?.ok || busy} onClick={() => void confirm()}>
-            Conferma
-          </button>
-          <button type="button" className={btnGhost} onClick={onClose}>
-            Annulla
-          </button>
-        </>
-      }
-    >
-      <p className="mt-1 text-[14px] font-semibold">{target.game}</p>
-      {chk ? (
-        <>
-          <p className="text-[13px] text-muted">
-            {chk.market_label} a {quotaText(chk.quota)} ({chk.bookmaker ?? 'book n.d.'}) · ore {hour(chk.kickoff)}
-            {chk.mode === 'carta' ? ' · sulla carta' : ''}
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <div className="rounded-2xl bg-surface-2 p-3">
-              <p className="text-[13px] text-muted">Puntata (ciclo {chk.cycle}, base {eur(chk.cycle_base)})</p>
-              <p className="text-[20px] font-semibold tabular-nums text-brand">{eur(chk.stake)}</p>
-              {chk.stake_capped ? <p className="mt-0.5 text-[12px] text-muted">Ridotta dal tetto del 10% (catena {eur(chk.chain_stake)})</p> : null}
-            </div>
-            <div className="rounded-2xl bg-surface-2 p-3">
-              <p className="text-[13px] text-muted">Vincita possibile</p>
-              <p className="text-[20px] font-semibold tabular-nums text-brand">{eur(chk.potential_win, true)}</p>
-            </div>
-          </div>
-          <ul className="mt-3 space-y-1.5">
-            {chk.checks.map((c) => (
-              <li key={c.key} className="flex items-start gap-2 text-[14px]">
-                <span aria-hidden className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${c.ok ? 'bg-win-bg text-win' : 'bg-loss-bg text-loss'}`}>
-                  {c.ok ? '✓' : '✕'}
-                </span>
-                <span>
-                  {c.label}
-                  <span className="sr-only">{c.ok ? ' (ok)' : ' (non passa)'}</span>
-                  {!c.ok && c.reason ? <span className="block text-[13px] text-loss">{c.reason}</span> : null}
-                </span>
-              </li>
-            ))}
-            {chk.blocked ? <li className="text-[13px] text-loss">{chk.blocked}</li> : null}
-          </ul>
-          <CapReasonField checks={chk.checks} value={capText} onChange={setCapText} />
-          <p className="mt-3 text-[13px] text-muted">
-            Cassa {eur(chk.bank)} · in gioco {eur(chk.in_play)} su {eur(chk.exposure_cap)}. La puntata la calcola il tool e non cambia più.
-          </p>
-        </>
-      ) : !error ? (
-        <p className="mt-2 text-[14px] text-muted">Controllo le regole…</p>
-      ) : null}
-      {error ? <p className="mt-2 text-[14px] text-loss">{error}</p> : null}
-    </Sheet>
-  )
+  // 20/12/2026: sulla carta (fuori da tutte le progressioni) o tolta dall'analista, sempre con il motivo
+  if (value.state === 'tolta') return <span className="text-[13px] text-muted">Tolta da {KIND_LABEL[value.kind]}: {value.reason}</span>
+  return <span className="text-[13px] text-muted">Sulla carta: {value.reason}</span>
 }
 
 export function SegniRemoveSheet({ target, onClose, onDone }: { target: SegniTarget; onClose: () => void; onDone: () => void }) {

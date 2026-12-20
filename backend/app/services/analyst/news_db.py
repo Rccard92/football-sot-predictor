@@ -7,6 +7,11 @@ Per ogni clic, al massimo 3 chiamate ad API-Football (cache di 5 minuti per part
 - odds?fixture= per la quota Bet365 del segno in quel momento (se non arriva: la quota del mattino, scritta come tale).
 Il riquadro C legge Google News RSS (gratis, non ufficiale): se non risponde scrive «errore della fonte».
 Nessuna fonte esterna blocca il salvataggio della giocata.
+
+Dal 20/12/2026 (Giovanni): la ricerca parte da sola all'apertura della finestra di salvataggio e se ne fa una sola per
+gara e per giorno (ora italiana), condivisa da tutti gli analisti: chi apre dopo riceve una copia, senza chiamate.
+Si rifa' solo se quella del giorno non e' riuscita (un riquadro con «errore della fonte»). La quota che conta e' quella
+riletta al salvataggio, per il segno scelto (quota_now): la quota della ricerca resta solo come informazione.
 """
 
 from __future__ import annotations
@@ -157,6 +162,9 @@ def search(
     client: Any = None,
     fetch_rss: Callable[[str], str] | None = None,
 ) -> dict[str, Any]:
+    shared = shared_search(db, fx, now)
+    if shared is not None:
+        return _copy_for(db, shared, user_id, market_key, now)
     pfid = int(fx.provider_fixture_id)
     cov = coverage(db, fx)
     budget_left = DAILY_CALL_CAP - calls_today(db, now)
@@ -319,11 +327,73 @@ def search(
         "absences": {side: {"missing_count": c["missing_count"], "keeper_missing": c["keeper_missing"]} for side, c in absences.items()},
         "keepers_alternate": {side: s["habitual"]["keepers_alternate"] for side, s in sides.items()},
         "proposal": proposal,
+        "failed": N.ST_ERROR in (a_status, b_status, panel_c["status"]),
+        "shared_from": None,
     }
-    row = AnalystNewsSearch(user_id=user_id, today_fixture_id=int(fx.id), market_key=market_key, at=now, summary_json=summary)
+    full = {"A": panel_a, "B": panel_b, "C": panel_c}
+    row = AnalystNewsSearch(user_id=user_id, today_fixture_id=int(fx.id), market_key=market_key, at=now, summary_json={**summary, "full": full})
     db.add(row)
     db.commit()
-    return {"search_id": row.id, **summary, "A": panel_a, "B": panel_b, "C": panel_c, "proposal_label": N.ANSWER_LABELS[proposal["answer"]]}
+    return {"search_id": row.id, **summary, **full, "proposal_label": N.ANSWER_LABELS[proposal["answer"]]}
+
+
+def _rome_day_start(now: datetime) -> datetime:
+    from app.services.analyst.live_entries import ROME
+
+    return now.astimezone(ROME).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+
+def shared_search(db: Session, fx: CecchinoTodayFixture, now: datetime) -> AnalystNewsSearch | None:
+    """La ricerca del giorno per questa gara (la prima riuscita, di qualsiasi analista); None se non c'e' o non e'
+    riuscita. Le ricerche di prima del 20/12 (senza i riquadri salvati) non si riusano."""
+    start = _rome_day_start(now)
+    rows = db.execute(select(AnalystNewsSearch).where(AnalystNewsSearch.today_fixture_id == int(fx.id)).order_by(AnalystNewsSearch.id)).scalars().all()
+    for row in rows:
+        at = _aware(row.at)
+        if at is None or at < start:
+            continue
+        summary = row.summary_json or {}
+        if summary.get("full") and not summary.get("failed"):
+            return row
+    return None
+
+
+def _copy_for(db: Session, src: AnalystNewsSearch, user_id: int, market_key: str | None, now: datetime) -> dict[str, Any]:
+    """Copia della ricerca del giorno per un altro analista (o lo stesso): nessuna chiamata, stessa ora della ricerca."""
+    summary = {k: v for k, v in (src.summary_json or {}).items() if k != "full"}
+    full = (src.summary_json or {}).get("full") or {}
+    summary["shared_from"] = src.id
+    row = AnalystNewsSearch(user_id=user_id, today_fixture_id=int(src.today_fixture_id), market_key=market_key, at=now, summary_json=summary)
+    db.add(row)
+    db.commit()
+    answer = (summary.get("proposal") or {}).get("answer") or "no"
+    return {"search_id": row.id, **summary, **full, "proposal_label": N.ANSWER_LABELS[answer]}
+
+
+def quota_now(db: Session, fx: CecchinoTodayFixture, market_key: str, now: datetime, *, client: Any = None) -> dict[str, Any]:
+    """Quota Bet365 del segno riletta al salvataggio (20/12/2026): una chiamata (cache di 5 minuti per gara), dentro il
+    tetto giornaliero. Se non arriva: la quota del mattino, scritta come tale. Mai un blocco."""
+    quota, source = None, None
+    try:
+        over_cap = DAILY_CALL_CAP - calls_today(db, now) <= 0
+        api = client if client is not None else (None if over_cap else default_client())
+        if api is not None and not over_cap and fx.provider_fixture_id:
+            from app.services.analyst.closing import book_quotes
+
+            pfid = int(fx.provider_fixture_id)
+            odds = _cached("odds", pfid, API_TTL_S, lambda: api.get_fixture_odds_by_fixture(pfid))
+            q = book_quotes(odds, *BET365).get(market_key)
+            if q:
+                quota, source = round(float(q), 2), "bet365"
+    except Exception:  # noqa: BLE001
+        logger.warning("quota al salvataggio non letta per %s", getattr(fx, "provider_fixture_id", None), exc_info=True)
+    if quota is None:
+        from app.services.analyst.journal import kpi_row
+
+        q = (kpi_row(fx, market_key) or {}).get("quota_book")
+        if q:
+            quota, source = round(float(q), 2), "mattino"
+    return {"quota": quota, "source": source, "bookmaker": "Bet365" if source else None, "at": now.isoformat()}
 
 
 def _fetch_rss(url: str) -> str:
@@ -334,7 +404,9 @@ def _fetch_rss(url: str) -> str:
     return r.text
 
 
-def news_for_save(db: Session, raw: Any, user_id: int, today_fixture_id: int, market_key: str, now: datetime) -> dict[str, Any]:
+def news_for_save(
+    db: Session, raw: Any, user_id: int, today_fixture_id: int, market_key: str, now: datetime, quota_save: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """news_json della giocata. raw = {answer, text, search_id}; la ricerca vale solo se e' dello stesso analista e
     della stessa partita. Errore (ValueError) se manca la risposta."""
     err = N.answer_error(raw)
@@ -350,7 +422,7 @@ def news_for_save(db: Session, raw: Any, user_id: int, today_fixture_id: int, ma
             search_row = None
         if search_row is not None and (int(search_row.user_id) != int(user_id) or int(search_row.today_fixture_id) != int(today_fixture_id)):
             search_row = None
-    summary = dict(search_row.summary_json) if search_row is not None else None
+    summary = {k: v for k, v in (search_row.summary_json or {}).items() if k != "full"} if search_row is not None else None
     if summary is not None and summary.get("market_key") != market_key:
         # quota al clic letta per un altro segno: non vale per questa giocata
         summary = {**summary, "quota": None, "quota_source": None, "quota_note": "ricerca fatta su un altro segno"}
@@ -364,5 +436,9 @@ def news_for_save(db: Session, raw: Any, user_id: int, today_fixture_id: int, ma
         "changed": bool(proposal) and proposal.get("answer") != clean["answer"],
         "search_id": search_row.id if search_row is not None else None,
         "search": summary,
+        # 20/12/2026: la quota che conta e' quella riletta al salvataggio per il segno scelto (None in live)
+        "quota_save": (quota_save or {}).get("quota"),
+        "quota_save_source": (quota_save or {}).get("source"),
+        "quota_save_at": (quota_save or {}).get("at"),
         "answered_at": now.isoformat(),
     }
