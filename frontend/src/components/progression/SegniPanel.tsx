@@ -86,7 +86,7 @@ export function SegniSection({ userId }: { userId?: number }) {
       {analysts.map((a) => (
         <div key={a.user_id} className="space-y-2">
           {board.is_admin && userId === undefined ? <p className="text-[14px] font-semibold text-ink">{a.user_name ?? `Analista ${a.user_id}`}</p> : null}
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid items-start gap-4 xl:grid-cols-2">
             {(['X', 'XPT'] as SegniKind[]).map((k) =>
               a[k] ? (
                 <SegniBox key={k} d={a[k] as SegniDetail} isAdmin={board.is_admin} onChanged={load} />

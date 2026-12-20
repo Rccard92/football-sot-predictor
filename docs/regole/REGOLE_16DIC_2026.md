@@ -174,6 +174,60 @@ dell'amministratore del 20/12 (si aprono da sole, cassa 1.000 €).
     formazioni): domanda fatta a Giovanni, risposta da avere.
   - Il salvataggio a posteriori dell'amministratore non ha la domanda «Notizia» (resta fuori dal Report).
 
+## 20/12 sera · Cassa unica e progressioni Segni
+
+Fonte: prompt di Giovanni «Cassa unica e progressioni Segni 20 dic» e le sue risposte alle 6 domande. Questa sezione
+prende il posto delle parti della sezione 20/12 che parlano di cassa 1.000 €, X PT sulla carta, stop generale a 700 ed
+esposizione propria delle Segni.
+
+### Cassa unica
+
+- **Una cassa sola per analista.** Segni X e Segni X PT giocano con la cassa della progressione normale dell'analista
+  (cassa del mese più gli esiti chiusi). Ogni esito Segni la aggiorna subito, come una giocata normale.
+- **Soldi veri.** Dal 20/12 anche la X PT è a soldi veri. L'amministratore può ancora passare una delle due sulla carta.
+  La giocata sulla carta non tocca la cassa.
+- **Nessuna cassa aperta.** Se l'analista non ha una progressione normale aperta, la X o la X PT resta sulla carta con
+  il motivo «nessuna cassa aperta».
+- **Esposizione.** Un tetto solo per normali più Segni: 10% della cassa unica, da 10% a 20% nelle regole delle
+  progressioni. L'esposizione propria delle Segni non esiste più (la rotta risponde 409).
+- **Tetto del giorno (12%) e stop del mese (−20%).** Contano anche le Segni. Con lo stop del mese o la pausa della
+  progressione normale, le Segni vanno sulla carta.
+- **Chiusura del mese.** Aspetta anche le Segni ancora aperte.
+
+### Ciclo e stop
+
+- **Cassa del ciclo.** 20% della cassa unica all'inizio del ciclo. **Base:** 2% della cassa del ciclo.
+- **Puntata.** Dopo una persa +½ base, dopo una vinta −¼ base, mai sotto la base. Si conta sulla puntata della catena,
+  non su quella giocata (regola del 17/12). Ciclo da 10 gare. Stop a +20% e −30% della cassa del ciclo.
+- **Nessuno stop generale.** Lo stop a 700 € non c'è più.
+- **Ciclo 1 di Giovanni.** 950,50 → cassa del ciclo 190,10, base 3,80, stop +38,02 / −57,03. La X PT già comprata resta a
+  4,00 €. Con la regola la prossima è 3,80 se vinta e 5,70 se persa (Giovanni nel prompt scrive 5,90: è 4,00 + 1,90,
+  domanda aperta).
+
+### Dove si vede
+
+- **Dashboard e Progressioni live.** Ogni giocata Segni compare con l'etichetta viola «Segni X» o «Segni X PT» (più
+  «carta» se sulla carta), anche nel registro delle modifiche. Giocate, vinte, CLV ed esposizione aperta contano normali
+  più Segni. Sotto ogni analista c'è una riga per ciascuna delle due progressioni.
+- **Pagina Progressioni.** Sotto la progressione normale di ogni analista ci sono sempre i due riquadri Segni X e Segni X
+  PT. Un riquadro vuoto mostra cassa del ciclo e base calcolate sulla cassa unica di oggi.
+- **Percentuale di vinte, report, CLV e conteggio 1,45.** Contano anche le Segni. Le 3 X PT fuori regola restano contate.
+
+### Formazioni nell'ultima ora (risposte del 20/12)
+
+- La ricerca si rifà da sola una volta sola: alla prima apertura della finestra di salvataggio negli ultimi 60' prima del
+  via, se la ricerca condivisa del giorno è di prima dei 60'. Niente controlli a intervalli.
+- Riquadro A e riquadro C si leggono alla prima apertura, anche ore prima, e si riusano. Il riquadro B (formazioni) si
+  legge solo negli ultimi 60'. Prima scrive «non ancora uscite», che è uno stato valido.
+- Se le formazioni non sono ancora uscite, il riquadro scrive «non ancora uscite alle HH:MM» e la ricerca non si rifà.
+- Chi ha già salvato tiene la sua ricerca.
+
+### Dati sistemati (migrazione `20261220180000_cassa_unica`)
+
+- La progressione Segni X PT di Giovanni passa a soldi veri.
+- La sua X PT Asante Kotoko – Port City (2,05, 4,00 €, giocata 191) passa a soldi veri ed entra nella cassa unica.
+- Ogni passaggio è scritto nel registro delle Segni.
+
 ## Registro delle decisioni
 
 | Data | Decisione | Fonte |
@@ -182,3 +236,4 @@ dell'amministratore del 20/12 (si aprono da sole, cassa 1.000 €).
 | 17/12 | Catena; gare in gioco al ciclo nuovo; nessuna quota massima; quota Bet365 al clic; tetto di Cristian | Giovanni, risposte 1-5 |
 | 17/12 | Nessun campo doppio quota/book: esiste già, obbligatorio dal 09/11 | verifica sul codice, confermata da Giovanni |
 | 20/12 | Segni automatiche (cassa 1.000 €), X e X PT mai nel mese, carta con motivo, fuori regola solo dopo il 17/12; ricerca da sola, una per gara al giorno, quota al salvataggio | Giovanni, amministratore |
+| 20/12 | Cassa unica: Segni nella cassa della progressione normale, X PT a soldi veri, un tetto di esposizione, ciclo al 20% / base 2%, niente stop a 700; formazioni rilette una volta nell'ultima ora | Giovanni, prompt e risposte alle 6 domande |

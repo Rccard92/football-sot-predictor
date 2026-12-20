@@ -45,7 +45,9 @@ def enabled(db: Session) -> bool:
     hit = _has_tables.get(bind)
     if hit is None:
         try:
-            names = set(inspect(bind).get_table_names())
+            # con la connessione della sessione: una connessione a parte, chiusa, annullerebbe le scritture in corso
+            # (database di prova con una connessione sola)
+            names = set(inspect(db.connection()).get_table_names())
             hit = {"analyst_segni_entries", "analyst_segni_progressions"} <= names
         except Exception:  # noqa: BLE001
             hit = False

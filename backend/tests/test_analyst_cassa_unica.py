@@ -189,3 +189,17 @@ def test_month_close_waits_for_open_segni(db):
     pdb.ensure_month_closes(db, jan)
     db.refresh(prog)
     assert prog.month == calc.month_of(calc.rome_day(NOW))  # la X PT del 31/12 e' ancora in gioco
+
+
+def test_home_board_shows_segni_with_purple_label(db):
+    """Dashboard di casa (Progressioni live): la X PT compare tra le gare da giocare con l'etichetta Segni X PT."""
+    from app.services.analyst import progression_board as pb
+
+    cassa(db)
+    A.place(db, entry(db), NOW, by=2)
+    b = pb.board(db, None, NOW)
+    seg = [r for r in b["upcoming"] if r.get("segni_label")]
+    assert len(seg) == 1
+    r = seg[0]
+    assert (r["segni_label"], r["segni_mode"], r["stake"], r["market_label"]) == ("Segni X PT", S.MODE_REAL, "3.80", "X PT")
+    assert r["row_id"] < 0
