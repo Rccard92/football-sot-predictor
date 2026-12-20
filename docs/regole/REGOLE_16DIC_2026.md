@@ -201,8 +201,8 @@ esposizione propria delle Segni.
   non su quella giocata (regola del 17/12). Ciclo da 10 gare. Stop a +20% e −30% della cassa del ciclo.
 - **Nessuno stop generale.** Lo stop a 700 € non c'è più.
 - **Ciclo 1 di Giovanni.** 950,50 → cassa del ciclo 190,10, base 3,80, stop +38,02 / −57,03. La X PT già comprata resta a
-  4,00 €. Con la regola la prossima è 3,80 se vinta e 5,70 se persa (Giovanni nel prompt scrive 5,90: è 4,00 + 1,90,
-  domanda aperta).
+  4,00 €. Con la regola la prossima è 3,80 se vinta e 5,70 se persa. Nel prompt c'era 5,90 (4,00 + 1,90): Giovanni ha
+  confermato che era un suo errore e che vale la regola del 17/12.
 
 ### Dove si vede
 
@@ -225,7 +225,9 @@ esposizione propria delle Segni.
 ### Dati sistemati (migrazione `20261220180000_cassa_unica`)
 
 - La progressione Segni X PT di Giovanni passa a soldi veri.
-- La sua X PT Asante Kotoko – Port City (2,05, 4,00 €, giocata 191) passa a soldi veri ed entra nella cassa unica.
+- Le sue X PT comprate davvero il 20/12 passano a soldi veri ed entrano nella cassa unica, con la puntata giocata:
+  Asante Kotoko – Port City (2,05, 4,00 €, giocata 191) e Union Berlin – Hoffenheim (2,62, 6,00 €, giocata 192, risposta
+  di Giovanni del 20/12).
 - Ogni passaggio è scritto nel registro delle Segni.
 
 ## Registro delle decisioni
