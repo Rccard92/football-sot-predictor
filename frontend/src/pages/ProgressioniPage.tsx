@@ -40,7 +40,7 @@ import {
 import { RISK_NO_EDGE, RISK_WITH_EDGE, T, comma, type RiskNumbers, type RiskRow } from '../components/progression/progressionTexts'
 import { LiveAnnulledText, LiveBadgeText } from '../components/analyst/LiveSave'
 import { Bar, btnDanger, btnGhost, btnOutline, btnPrimary, Card, cardTitle, OutcomeBadge, Sheet, Stat, StatusBadge } from '../components/progression/ui'
-import { LowQuotaTag, SegniSection } from '../components/progression/SegniPanel'
+import { LowQuotaTag, SegniSection, segniMiniText, SegniTag } from '../components/progression/SegniPanel'
 import type { Quota145Row } from '../lib/progressionApi'
 
 const n = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? 0 : Number(v))
@@ -122,8 +122,9 @@ export function ProgressioniHome({ onGoGiocate }: { embedded?: boolean; onGoGioc
           <p className="mt-1 text-[14px] text-muted">La progressione la apre l’amministratore con la cassa iniziale. Finché non c’è, le giocate restano solo nel Diario.</p>
         </Card>
       ) : null}
-      {/* 17/12/2026: progressioni Segni X e X PT, casse separate */}
-      <SegniSection />
+      {/* 20/12/2026 (cassa unica): i riquadri Segni dell'analista stanno sotto la sua progressione; qui tutti gli
+          analisti per l'amministratore, o le Segni di chi non ha una progressione aperta */}
+      {data.is_admin || !mine ? <SegniSection /> : null}
     </div>
   )
 }
@@ -288,6 +289,9 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
           </div>
         </Stat>
       </div>
+
+      {/* 20/12/2026 (cassa unica, Modifica 4): sotto la progressione i due riquadri Segni X e Segni X PT, sempre visibili */}
+      <SegniSection userId={p.user_id} />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
         <PctMenu d={d} choice={shown} onChoice={setChoice} onChanged={() => { setChoice(null); void load() }} />
@@ -1223,6 +1227,21 @@ function when(iso: string): string {
   return d.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).replace(',', '')
 }
 
+/** «Tutte le casse», 20/12/2026: sotto ogni analista lo stato delle sue due progressioni Segni. */
+function SegniMiniLines({ p }: { p: ProgSummary }) {
+  if (!p.segni) return null
+  return (
+    <span className="mt-1 block space-y-0.5 whitespace-normal text-[13px] font-normal text-muted">
+      {[p.segni.X, p.segni.XPT].map((m) => (
+        <span key={m.kind} className="flex flex-wrap items-center gap-x-1.5">
+          <SegniTag label={m.label} />
+          <span>{segniMiniText(m)}</span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
 function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => void }) {
   const [busy, setBusy] = useState<number | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -1278,10 +1297,10 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
       ) : null}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label={T.totalBank} value={eur(c.total_bank)} sub={T.totalBankSub(c.active_count, c.analysts_count)} />
+        <Stat label={T.totalBank} value={eur(c.total_bank)} sub={T.totalBankSub(c.active_count)} />
         <Stat label={T.adminQuota} value={eur(c.admin_share)} sub={sharesSub} />
         <Stat label={T.analystComp} value={eur(c.analyst_share)} sub={sharesSub} />
-        <Stat label={T.openExposure} value={eur(c.exposure)} sub={T.openExposureSub(String(c.exposure_pct).replace('.', ','))} />
+        <Stat label={T.openExposure} value={eur(c.exposure)} sub={T.openExposureSub(String(c.exposure_pct).replace('.', ','), String(ov.rules.exposure_cap_pct).replace('.', ','))} />
       </div>
 
       <Card className="overflow-hidden">
@@ -1300,7 +1319,10 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
             <tbody>
               {ov.progressions.map((p) => (
                 <tr key={p.id} className="border-b border-line last:border-0">
-                  <td className="px-2 py-2 pl-5 font-semibold text-ink">{p.user_name ?? `#${p.user_id}`}</td>
+                  <td className="px-2 py-2 pl-5 font-semibold text-ink">
+                    {p.user_name ?? `#${p.user_id}`}
+                    <SegniMiniLines p={p} />
+                  </td>
                   <td className="px-2 py-2">
                     <StatusBadge status={p.status} short />
                   </td>
@@ -1361,6 +1383,7 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
                 <p className="text-[14px] font-semibold text-ink">{p.user_name ?? `#${p.user_id}`}</p>
                 <StatusBadge status={p.status} />
               </div>
+              <SegniMiniLines p={p} />
               <dl className="grid grid-cols-3 gap-2 text-[13px]">
                 <div>
                   <dt className="text-muted">Cassa</dt>
@@ -1433,7 +1456,14 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
               {ov.log.map((l, i) => (
                 <li key={`${l.at}-${i}`} className="grid grid-cols-[88px_minmax(0,1fr)] gap-2 text-[14px]">
                   <span className="text-[13px] tabular-nums text-muted">{when(l.at)}</span>
-                  <span className="text-ink">{l.detail}</span>
+                  <span className="text-ink">
+                    {l.segni_label ? (
+                      <>
+                        <SegniTag label={l.segni_label} />{' '}
+                      </>
+                    ) : null}
+                    {l.detail}
+                  </span>
                 </li>
               ))}
             </ul>

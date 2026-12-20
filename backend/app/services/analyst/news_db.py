@@ -12,13 +12,19 @@ Dal 20/12/2026 (Giovanni): la ricerca parte da sola all'apertura della finestra 
 gara e per giorno (ora italiana), condivisa da tutti gli analisti: chi apre dopo riceve una copia, senza chiamate.
 Si rifa' solo se quella del giorno non e' riuscita (un riquadro con «errore della fonte»). La quota che conta e' quella
 riletta al salvataggio, per il segno scelto (quota_now): la quota della ricerca resta solo come informazione.
+
+Risposte di Giovanni del 20/12/2026 (formazioni): nessun controllo a intervalli. Il riquadro B ha senso solo nell'ultima
+ora prima del via: prima la formazione della gara non si chiede («non ancora uscite»). La ricerca si rifa' da sola una
+sola volta, alla prima apertura della finestra di salvataggio dentro i 60 minuti, se quella del giorno e' di prima:
+nuova lettura delle formazioni (e la proposta), assenze (A) e notizie (C) prese dalla ricerca del giorno. Se le
+formazioni non ci sono ancora: «non ancora uscite alle HH:MM» e non si rifa' piu'. Chi ha gia' salvato tiene la sua.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from sqlalchemy import func, or_, select
@@ -41,6 +47,7 @@ RSS_TIMEOUT_S = 5.0
 API_TTL_S = 300.0
 RSS_TTL_S = 600.0
 BET365 = (8, "Bet365", "bet365")
+LINEUP_WINDOW_MIN = 60  # la formazione della gara si chiede solo nell'ultima ora prima del via (20/12/2026)
 
 _cache: dict[tuple[str, Any], tuple[float, Any]] = {}
 
@@ -163,8 +170,15 @@ def search(
     fetch_rss: Callable[[str], str] | None = None,
 ) -> dict[str, Any]:
     shared = shared_search(db, fx, now)
+    reuse: dict[str, Any] | None = None
     if shared is not None:
-        return _copy_for(db, shared, user_id, market_key, now)
+        if not needs_refresh(db, fx, shared, now):
+            return _copy_for(db, shared, user_id, market_key, now)
+        # una sola rilettura dentro l'ultima ora: A e C dalla ricerca del giorno (le assenze si rileggono solo se le
+        # ricerche di prima non le hanno salvate)
+        src = (shared.summary_json or {}).get("full") or {}
+        reuse = {k: v for k, v in src.items() if k == "C" or (k in ("A", "_absences") and "_absences" in src)}
+    in_window = lineup_window(fx, now)
     pfid = int(fx.provider_fixture_id)
     cov = coverage(db, fx)
     budget_left = DAILY_CALL_CAP - calls_today(db, now)
@@ -177,7 +191,7 @@ def search(
 
     # --- formazioni: la gara e lo storico che manca, in una chiamata --------------------------------------------
     lineups_note = None
-    want_lineup = cov["lineups"] is not False
+    want_lineup = cov["lineups"] is not False and in_window
     missing_hist: list[int] = []
     for s in sides.values():
         xis, asked = _stored_xis(db, s["past"], int(s["api_team"] or 0))
@@ -222,7 +236,10 @@ def search(
         b_status = N.ST_ERROR
     elif not lineups_out:
         b_status = N.ST_EMPTY
-        lineups_note = "formazioni non ancora uscite: riprova più tardi"
+        if in_window:
+            lineups_note = f"non ancora uscite alle {_rome_hhmm(now)}"
+        else:
+            lineups_note = "non ancora uscite: si rileggono una volta nell'ultima ora prima del via"
     else:
         b_status = N.ST_OK
     panel_b = {
@@ -247,7 +264,12 @@ def search(
     absences: dict[str, dict[str, Any]] = {}
     a_teams: dict[str, list[dict[str, Any]]] = {side: [] for side in sides}
     a_note = None
-    if cov["injuries"] is False:
+    if reuse is not None and "A" in reuse:
+        panel_a_reused = reuse["A"]
+        a_status = panel_a_reused.get("status") or N.ST_EMPTY
+        a_teams = panel_a_reused.get("teams") or a_teams
+        absences = reuse.get("_absences") or {}
+    elif cov["injuries"] is False:
         a_status = N.ST_NOT_COVERED
     elif over_cap or api is None:
         a_status, a_note = N.ST_ERROR, "tetto giornaliero di chiamate raggiunto"
@@ -279,12 +301,15 @@ def search(
         except Exception:  # noqa: BLE001
             logger.warning("cerca notizie: assenze non lette per %s", pfid, exc_info=True)
             a_status = N.ST_ERROR
-    panel_a = {"status": a_status, "status_label": N.ST_LABELS[a_status], "note": a_note, "read_at": now.isoformat(), "teams": a_teams}
+    if reuse is not None and "A" in reuse:
+        panel_a = reuse["A"]
+    else:
+        panel_a = {"status": a_status, "status_label": N.ST_LABELS[a_status], "note": a_note, "read_at": now.isoformat(), "teams": a_teams}
 
     # --- riquadro C: notizie dal web --------------------------------------------------------------------------------
     rss = fetch_rss or _fetch_rss
     per_team: dict[str, dict[str, Any] | None] = {}
-    for side, name in (("Casa", fx.home_team_name), ("Ospiti", fx.away_team_name)):
+    for side, name in (() if reuse is not None and "C" in reuse else (("Casa", fx.home_team_name), ("Ospiti", fx.away_team_name))):
         url = N.feed_url(name or "", fx.country_name)
         try:
             text = _cached("rss", url, RSS_TTL_S, lambda u=url: rss(u))
@@ -292,7 +317,7 @@ def search(
         except Exception:  # noqa: BLE001
             logger.info("cerca notizie: Google News non ha risposto per %s", name)
             per_team[side] = None
-    panel_c = N.news_panel(per_team)
+    panel_c = reuse["C"] if reuse is not None and "C" in reuse else N.news_panel(per_team)
 
     # --- quota Bet365 del segno in questo momento -------------------------------------------------------------------
     quota, quota_source = None, None
@@ -329,9 +354,12 @@ def search(
         "proposal": proposal,
         "failed": N.ST_ERROR in (a_status, b_status, panel_c["status"]),
         "shared_from": None,
+        "refreshed_from": shared.id if reuse is not None and shared is not None else None,
+        "lineup_window": in_window,
     }
     full = {"A": panel_a, "B": panel_b, "C": panel_c}
-    row = AnalystNewsSearch(user_id=user_id, today_fixture_id=int(fx.id), market_key=market_key, at=now, summary_json={**summary, "full": full})
+    stored = {**full, "_absences": absences}  # per la rilettura dell'ultima ora senza rifare la chiamata delle assenze
+    row = AnalystNewsSearch(user_id=user_id, today_fixture_id=int(fx.id), market_key=market_key, at=now, summary_json={**summary, "full": stored})
     db.add(row)
     db.commit()
     return {"search_id": row.id, **summary, **full, "proposal_label": N.ANSWER_LABELS[proposal["answer"]]}
@@ -343,11 +371,41 @@ def _rome_day_start(now: datetime) -> datetime:
     return now.astimezone(ROME).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
-def shared_search(db: Session, fx: CecchinoTodayFixture, now: datetime) -> AnalystNewsSearch | None:
-    """La ricerca del giorno per questa gara (la prima riuscita, di qualsiasi analista); None se non c'e' o non e'
-    riuscita. Le ricerche di prima del 20/12 (senza i riquadri salvati) non si riusano."""
+def _rome_hhmm(now: datetime) -> str:
+    from app.services.analyst.live_entries import ROME
+
+    return now.astimezone(ROME).strftime("%H:%M")
+
+
+def lineup_window(fx: CecchinoTodayFixture, now: datetime) -> bool:
+    """Dentro l'ultima ora prima del via (o dopo): la formazione della gara si chiede."""
+    ko = _aware(fx.kickoff)
+    return ko is not None and now >= ko - timedelta(minutes=LINEUP_WINDOW_MIN)
+
+
+def _day_rows(db: Session, fx: CecchinoTodayFixture, now: datetime) -> list[AnalystNewsSearch]:
     start = _rome_day_start(now)
     rows = db.execute(select(AnalystNewsSearch).where(AnalystNewsSearch.today_fixture_id == int(fx.id)).order_by(AnalystNewsSearch.id)).scalars().all()
+    return [r for r in rows if (_aware(r.at) or start) >= start and _aware(r.at) is not None]
+
+
+def needs_refresh(db: Session, fx: CecchinoTodayFixture, shared: AnalystNewsSearch, now: datetime) -> bool:
+    """La rilettura dell'ultima ora (20/12/2026): siamo dentro i 60 minuti, la ricerca del giorno e' di prima e nessuno
+    ha ancora fatto una ricerca vera (non una copia) dentro i 60 minuti, riuscita o no. Una sola volta per gara."""
+    if not lineup_window(fx, now):
+        return False
+    start = _aware(fx.kickoff) - timedelta(minutes=LINEUP_WINDOW_MIN)
+    if (_aware(shared.at) or now) >= start:
+        return False
+    return not any(not (r.summary_json or {}).get("shared_from") and _aware(r.at) >= start for r in _day_rows(db, fx, now))
+
+
+def shared_search(db: Session, fx: CecchinoTodayFixture, now: datetime) -> AnalystNewsSearch | None:
+    """La ricerca del giorno per questa gara (dal 20/12/2026 l'ultima riuscita, di qualsiasi analista: dopo la rilettura
+    dell'ultima ora vale quella); None se non c'e' o non e' riuscita. Le ricerche di prima del 20/12 (senza i riquadri
+    salvati) non si riusano."""
+    start = _rome_day_start(now)
+    rows = db.execute(select(AnalystNewsSearch).where(AnalystNewsSearch.today_fixture_id == int(fx.id)).order_by(AnalystNewsSearch.id.desc())).scalars().all()
     for row in rows:
         at = _aware(row.at)
         if at is None or at < start:
@@ -361,7 +419,7 @@ def shared_search(db: Session, fx: CecchinoTodayFixture, now: datetime) -> Analy
 def _copy_for(db: Session, src: AnalystNewsSearch, user_id: int, market_key: str | None, now: datetime) -> dict[str, Any]:
     """Copia della ricerca del giorno per un altro analista (o lo stesso): nessuna chiamata, stessa ora della ricerca."""
     summary = {k: v for k, v in (src.summary_json or {}).items() if k != "full"}
-    full = (src.summary_json or {}).get("full") or {}
+    full = {k: v for k, v in ((src.summary_json or {}).get("full") or {}).items() if not k.startswith("_")}
     summary["shared_from"] = src.id
     row = AnalystNewsSearch(user_id=user_id, today_fixture_id=int(src.today_fixture_id), market_key=market_key, at=now, summary_json=summary)
     db.add(row)

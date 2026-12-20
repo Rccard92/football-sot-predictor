@@ -11,6 +11,11 @@ Le regole sono in docs/regole/REGOLE_16DIC_2026.md. In breve:
 
 Lo stato si ricostruisce sempre rifacendo le giocate chiuse in ordine di chiusura con le puntate gia' fissate: le
 puntate delle giocate salvate non si ricalcolano mai.
+
+Dal 20/12/2026 (cassa unica, prompt di Giovanni e risposte alle 6 domande): replay riceve bank_at, la cassa unica
+dell'analista in un momento. Ogni ciclo parte dal 20% della cassa unica di quel momento (il ciclo 1 dall'apertura
+della progressione), le regole della catena restano le stesse, lo stop generale non c'e' piu' (vale lo stop del mese
+della cassa unica) e il tetto del 10% e' sulla cassa unica. Senza bank_at resta il calcolo con la cassa propria.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 CENT = Decimal("0.01")
 HUNDRED = Decimal(100)
@@ -48,7 +53,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "min_quota": Decimal("2.00"),
         "min_strict": True,  # quota > 2,00 (da 2,01)
         "min_text": "quota oltre 2,00",
-        "start_mode": MODE_PAPER,
+        "start_mode": MODE_REAL,  # dal 20/12/2026 anche la X PT parte a soldi veri (prima: sulla carta)
         "closes": "a fine primo tempo",
     },
 }
@@ -207,13 +212,16 @@ def close_order_key(p: Play) -> tuple:
     return (closed, _aware(p.kickoff), _aware(p.added_at), p.id)
 
 
-def replay(initial_bank: Any, plays: Iterable[Play], started_at: datetime | None = None) -> State:
+def replay(
+    initial_bank: Any, plays: Iterable[Play], started_at: datetime | None = None, bank_at: Callable[[datetime | None], Decimal] | None = None
+) -> State:
     """Rifà le giocate chiuse in ordine di chiusura e restituisce cassa, ciclo in corso, cicli chiusi e il conto di
-    ogni giocata. Le giocate in gioco non cambiano niente."""
+    ogni giocata. Le giocate in gioco non cambiano niente. Con bank_at (cassa unica, 20/12/2026) ogni ciclo parte dalla
+    cassa unica del momento in cui inizia e lo stop generale non scatta; bank resta la somma delle sole Segni."""
     bank = q2(initial_bank)
-    cur = new_cycle(1, bank, started_at)
+    cur = new_cycle(1, bank_at(started_at) if bank_at else bank, started_at)
     st = State(initial_bank=q2(initial_bank), bank=bank, current=cur)
-    stop_level = general_stop_level(initial_bank)
+    stop_level = general_stop_level(initial_bank) if bank_at is None else None
     closed = sorted((p for p in plays if p.outcome in ("won", "lost", "void")), key=close_order_key)
     for i, p in enumerate(closed, start=1):
         profit = play_profit(p.stake, p.quota, p.outcome) or Decimal("0.00")
@@ -235,7 +243,7 @@ def replay(initial_bank: Any, plays: Iterable[Play], started_at: datetime | None
             cur.next_stake = q2(cur.next_stake + cur.half)
         res.bank_after = bank
         res.next_after = cur.next_stake
-        if bank <= stop_level:
+        if stop_level is not None and bank <= stop_level:
             st.last_general_stop_at = _aware(p.closed_at)
         reason = None
         if cur.pnl >= cur.stop_win:
@@ -250,16 +258,17 @@ def replay(initial_bank: Any, plays: Iterable[Play], started_at: datetime | None
             cur.bank_end = bank
             st.cycles.append(cur)
             res.cycle_closed = reason
-            cur = new_cycle(cur.number + 1, bank, p.closed_at)
+            cur = new_cycle(cur.number + 1, bank_at(p.closed_at) if bank_at else bank, p.closed_at)
         st.plays[p.id] = res
     st.bank = bank
     st.current = cur
     return st
 
 
-def next_stake(st: State) -> Decimal:
-    """Puntata della prossima gara: la prossima della catena, mai oltre il 10% della cassa (cassa 100, prossima 12 -> 10)."""
-    return min(st.current.next_stake, pct_of(st.bank, STAKE_CAP_PCT))
+def next_stake(st: State, bank: Any = None) -> Decimal:
+    """Puntata della prossima gara: la prossima della catena, mai oltre il 10% della cassa (cassa 100, prossima 12 -> 10).
+    bank: la cassa unica (20/12/2026); senza, la cassa propria."""
+    return min(st.current.next_stake, pct_of(st.bank if bank is None else bank, STAKE_CAP_PCT))
 
 
 def exposure_cap(bank: Any, exposure_pct: Any) -> Decimal:

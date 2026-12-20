@@ -21,6 +21,7 @@ from app.models.analyst_journal import AnalystEntry
 from app.models.analyst_progression import PROG_CLOSED, AnalystProgression, AnalystProgressionEntry
 from app.models.app_user import AppUser
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
+from app.services.analyst import cassa_unica as cu
 from app.services.analyst import progression as calc
 from app.services.analyst import progression_combo as combo
 from app.services.analyst import progression_db as pdb
@@ -130,6 +131,7 @@ def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
 
     analysts: list[dict[str, Any]] = []
     items: list[tuple[AnalystProgressionEntry, AnalystEntry, dict[str, Any]]] = []
+    segni_items: list[tuple[Any, AnalystEntry, dict[str, Any]]] = []
     for prog in progs:
         st = pdb.state(db, prog, now, rules)
         afters = calc.running_banks(prog.month_start_bank, st.calc_rows)
@@ -176,8 +178,19 @@ def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
             item["user_name"] = nm.get(prog.user_id)
             item["progression_id"] = prog.id
             items.append((pe, e, item))
+        # cassa unica (20/12/2026): anche le giocate Segni X e X PT, con l'etichetta viola; «Cassa dopo» per quelle a
+        # soldi veri del mese (in coda ai conti della progressione), niente per quelle sulla carta
+        after_segni = {spe.id: a for (spe, _, _), a in zip(st.segni, afters[len(st.rows):])}
+        for spe, e, kind in cu.segni_rows(db, prog.user_id, None, with_paper=True):
+            if spe.outcome is not None and spe.day < today - timedelta(days=CLOSED_DAYS):
+                continue
+            item = pdb.segni_row_payload(spe, e, kind, after_segni.get(spe.id))
+            item["user_id"] = prog.user_id
+            item["user_name"] = nm.get(prog.user_id)
+            item["progression_id"] = prog.id
+            segni_items.append((spe, e, item))
 
-    logo_map = logos(db, [x for pe, e, _ in items for x in combo.entries_of(db, pe, e)])
+    logo_map = logos(db, [x for pe, e, _ in items for x in combo.entries_of(db, pe, e)] + [e for _, e, _ in segni_items])
     live: list[tuple[datetime, dict[str, Any]]] = []
     upcoming: list[tuple[datetime, dict[str, Any]]] = []
     closed: list[tuple[datetime, dict[str, Any]]] = []
@@ -199,6 +212,18 @@ def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
                 leg["watch"] = watch_payload(by_id[leg["entry_id"]])
         if pe.profit is not None:
             done = _aware(pe.settled_at) or ko
+            if done >= since:
+                closed.append((done, item))
+        elif ko > now:
+            upcoming.append((ko, item))
+        else:
+            live.append((ko, item))
+    for spe, e, item in segni_items:
+        ko = _aware(spe.kickoff) or epoch
+        item.update(logo_map.get(e.id, {}))
+        item.update({"country_name": e.country_name, "market_key": e.market_key, "watch": watch_payload(e), "result_ft": e.result_ft, "result_ht": e.result_ht})
+        if spe.outcome is not None:
+            done = _aware(spe.closed_at) or ko
             if done >= since:
                 closed.append((done, item))
         elif ko > now:

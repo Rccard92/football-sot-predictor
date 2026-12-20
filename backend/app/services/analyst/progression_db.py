@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -31,6 +31,7 @@ from app.models.analyst_progression import (
     AnalystProgressionMonth,
 )
 from app.models.app_user import ROLE_ADMIN, AppUser
+from app.services.analyst import cassa_unica as cu
 from app.services.analyst import day_limits
 from app.services.analyst import progression as calc
 from app.services.analyst import progression_combo as combo
@@ -132,8 +133,17 @@ def _calc_rows(rows: list[tuple[AnalystProgressionEntry, AnalystEntry]]) -> list
     ]
 
 
+def calc_rows_all(
+    db: Session, prog: AnalystProgression, rows: list[tuple[AnalystProgressionEntry, AnalystEntry]], month: date | None = None
+) -> list[calc.Row]:
+    """Cassa unica (20/12/2026): le righe dei conti sono quelle della progressione piu' le giocate Segni a soldi veri
+    dell'analista nello stesso mese, in coda (le prime len(rows) restano allineate alle righe della progressione)."""
+    return _calc_rows(rows) + cu.calc_rows(cu.segni_rows(db, prog.user_id, month or prog.month))
+
+
 def settle_rows(db: Session, prog: AnalystProgression, now: datetime | None = None) -> int:
-    """Le righe aperte prendono l'esito della giocata appena e' chiusa; poi si controlla lo stop del mese."""
+    """Le righe aperte prendono l'esito della giocata appena e' chiusa; poi si controlla lo stop del mese. Dal 20/12/2026
+    anche le giocate Segni dell'analista (cassa unica): una persa Segni conta per lo stop come una persa normale."""
     now = now or _now()
     touched = 0
     for pe, e in _rows(db, prog):
@@ -145,6 +155,10 @@ def settle_rows(db: Session, prog: AnalystProgression, now: datetime | None = No
             pe.profit = profit
             pe.settled_at = now
             touched += 1
+    if cu.enabled(db):
+        from app.services.analyst import segni_db as sdb
+
+        touched += sdb.sync(db, None, now, user_id=prog.user_id, check_stop=False)
     if touched:
         db.flush()
         _check_stop(db, prog, now)
@@ -155,7 +169,7 @@ def _check_stop(db: Session, prog: AnalystProgression, now: datetime) -> None:
     if prog.status != PROG_ACTIVE:
         return
     rules = load_rules(db)
-    rows = _calc_rows(_rows(db, prog, prog.month))
+    rows = calc_rows_all(db, prog, _rows(db, prog, prog.month))
     bank = calc.bank_now(prog.month_start_bank, rows)
     if calc.is_stop(bank, prog.month_start_bank, rules["stop_pct"]):
         prog.status = PROG_STOP
@@ -183,8 +197,8 @@ def ensure_month_closes(db: Session, now: datetime | None = None, progression_id
         settle_rows(db, prog, now)
         while prog.month < current:
             rows = _rows(db, prog, prog.month)
-            if any(pe.profit is None for pe, _ in rows):
-                break  # si chiude quando sono arrivati tutti gli esiti
+            if any(pe.profit is None for pe, _ in rows) or cu.has_open(cu.segni_rows(db, prog.user_id, prog.month)):
+                break  # si chiude quando sono arrivati tutti gli esiti (anche delle Segni a soldi veri)
             if db.execute(
                 select(AnalystProgressionMonth.id).where(AnalystProgressionMonth.progression_id == prog.id, AnalystProgressionMonth.month == prog.month)
             ).first() is None:
@@ -197,7 +211,8 @@ def ensure_month_closes(db: Session, now: datetime | None = None, progression_id
 
 
 def _close_one(db: Session, prog: AnalystProgression, rows, rules: dict[str, Any], now: datetime) -> AnalystProgressionMonth:
-    crow = _calc_rows(rows)
+    segni = cu.segni_rows(db, prog.user_id, prog.month)
+    crow = _calc_rows(rows) + cu.calc_rows(segni)
     end = calc.bank_now(prog.month_start_bank, crow)
     mc = calc.close_month(prog.month_start_bank, end, prog.hwm, rules["admin_pct"], rules["analyst_pct"])
     dd = calc.max_drawdown_pct(prog.month_start_bank, [b for _, b in calc.day_end_banks(prog.month_start_bank, crow)])
@@ -216,8 +231,8 @@ def _close_one(db: Session, prog: AnalystProgression, rows, rules: dict[str, Any
         hwm_after=mc.hwm_after,
         to_recover=mc.to_recover,
         max_drawdown_pct=dd,
-        plays=len(rows),
-        won=sum(1 for pe, _ in rows if pe.outcome == "won"),
+        plays=len(rows) + len(segni),
+        won=sum(1 for pe, _ in rows if pe.outcome == "won") + cu.won(segni),
         status=MONTH_TO_APPROVE,
         closed_at=now,
     )
@@ -280,6 +295,8 @@ class State:
     coef_calo: Decimal = Decimal(1)
     # cassa in tempo reale (12/12/2026, punto 2): se vincono tutte le giocate aperte
     if_all_won: Decimal = Decimal(0)
+    # cassa unica (20/12/2026): le giocate Segni a soldi veri del mese, gia' dentro calc_rows (in coda)
+    segni: list = field(default_factory=list)
 
 
 def _peak_start(db: Session, prog: AnalystProgression) -> Decimal:
@@ -293,7 +310,7 @@ def _peak_start(db: Session, prog: AnalystProgression) -> Decimal:
         .order_by(AnalystProgressionMonth.month)
     ).scalars()
     for m in closes:
-        peak = calc.calo_peak(peak, m.start_bank, _calc_rows(_rows(db, prog, m.month)))
+        peak = calc.calo_peak(peak, m.start_bank, calc_rows_all(db, prog, _rows(db, prog, m.month), m.month))
         if calc.D(m.distributable) > 0:
             peak = calc.D(m.next_bank)
     return peak
@@ -301,7 +318,8 @@ def _peak_start(db: Session, prog: AnalystProgression) -> Decimal:
 
 def state(db: Session, prog: AnalystProgression, now: datetime, rules: dict[str, Any]) -> State:
     rows = _rows(db, prog, prog.month)
-    crow = _calc_rows(rows)
+    segni = cu.segni_rows(db, prog.user_id, prog.month)
+    crow = _calc_rows(rows) + cu.calc_rows(segni)
     today = calc.rome_day(now)
     morning = calc.bank_morning(prog.month_start_bank, crow, today)
     bank = calc.bank_now(prog.month_start_bank, crow)
@@ -313,6 +331,7 @@ def state(db: Session, prog: AnalystProgression, now: datetime, rules: dict[str,
     peak = calc.calo_peak(_peak_start(db, prog), prog.month_start_bank, crow)
     calo = calc.calo_pct(peak, closed)
     to_collect = sum((calc.D(pe.stake) * combo.paying_quota(db, pe) for pe, _ in rows if pe.profit is None), Decimal(0))
+    to_collect += sum((calc.D(pe.stake) * calc.D(pe.quota) for pe, _, _ in segni if pe.outcome is None), Decimal(0))
     return State(
         rows=rows,
         calc_rows=crow,
@@ -326,6 +345,7 @@ def state(db: Session, prog: AnalystProgression, now: datetime, rules: dict[str,
         calo=calo,
         coef_calo=calc.coef_calo(calo),
         if_all_won=calc.q2(ref + to_collect),
+        segni=segni,
     )
 
 
@@ -369,6 +389,57 @@ def _row_payload(db: Session, pe: AnalystProgressionEntry, e: AnalystEntry, bank
         }
     )
     return out
+
+
+def segni_row_payload(spe: Any, e: AnalystEntry, kind: str, bank_after: Decimal | None) -> dict[str, Any]:
+    """Una giocata Segni X o X PT con la stessa forma delle righe della progressione (cassa unica, 20/12/2026), per la
+    home «Progressioni live»: etichetta viola segni_label, row_id negativo (non si confonde con le righe normali)."""
+    if spe.outcome is None:
+        state_ = "in_corso"
+    else:
+        state_ = {"won": "vinta", "lost": "persa", "void": "nulla"}.get(spe.outcome or "", "nulla")
+    return {
+        "row_id": -int(spe.id),
+        "entry_id": e.id,
+        "day": spe.day.isoformat(),
+        "kickoff": _aware(spe.kickoff).isoformat() if spe.kickoff else None,
+        "home_team": e.home_team,
+        "away_team": e.away_team,
+        "league_name": e.league_name,
+        "market_label": e.market_label,
+        "quota": f"{calc.D(spe.quota):.2f}",
+        "pct": None,
+        "bank_morning": _money(spe.bank_at_insert),
+        "bank_at_save": _money(spe.bank_at_insert),
+        "low_quota": calc.q2(spe.quota) < LOW_QUOTA,
+        "settled_at": _aware(spe.closed_at).isoformat() if spe.closed_at else None,
+        "stake": _money(spe.stake),
+        "state": state_,
+        "profit": _money(spe.profit),
+        "bank_after": _money(bank_after),
+        "is_exception": bool(spe.is_exception),
+        "exception_reason": spe.exception_reason,
+        "live_note": live_note(e),
+        "live": live_payload(e),
+        "live_badge": badge_text(e),
+        "live_annulled": annulled_text(e),
+        "late_note": late_text(e),
+        "out_of_rule": None,
+        "reference_bank": _money(spe.bank_at_insert),
+        "stake_coef_quota": None,
+        "stake_coef_calo": None,
+        "calo_pct": None,
+        "stake_formula": None,
+        "stake_note": None,
+        "kind": "singola",
+        "title": f"{e.home_team} – {e.away_team}",
+        "legs": [],
+        "paying_quota": None,
+        "added_at": _aware(spe.added_at).isoformat() if spe.added_at else None,
+        "segni_kind": kind,
+        "segni_label": cu.SEGNI_LABELS.get(kind, "Segni"),
+        "segni_mode": spe.mode,
+    }
 
 
 def _out_of_rule_note(e: AnalystEntry, pe: AnalystProgressionEntry) -> str | None:
@@ -454,21 +525,26 @@ def summary(db: Session, prog: AnalystProgression, now: datetime, rules: dict[st
         "stop_level": _money(st.stop),
         "stop_distance": _money(st.bank_now - st.stop),
         "stop_bar": calc.stop_bar(st.bank_now, prog.month_start_bank, rules["stop_pct"]),
+        # cassa unica (20/12/2026): giocate, vinte ed esposizione contano anche le Segni a soldi veri
         "plays_closed": closed_n,
         "plays_open": len(st.calc_rows) - closed_n,
-        "plays_won": sum(1 for pe, _ in st.rows if pe.outcome == "won"),
+        "plays_won": sum(1 for pe, _ in st.rows if pe.outcome == "won") + cu.won(st.segni),
+        "segni_plays": len(st.segni),
+        "segni_won": cu.won(st.segni),
         "max_drawdown_pct": f"{calc.max_drawdown_pct(prog.month_start_bank, [b for _, b in calc.day_end_banks(prog.month_start_bank, st.calc_rows)]):.1f}",
         # stake secondo la quota (prompt del 07/12/2026, risposte dell'08/12): campi aggiunti, nessuno tolto.
         # next_stake qui sopra e' lo stake a quota 1,40 con il coefficiente calo di adesso.
         **_stake_card(prog, st, rules),
         # Capitolo 2 del 16/12/2026: nel riquadro dell'analista, le giocate del mese sotto 1,45 e da 1,45 in su
-        "quota_145": quota_145_rows(st.rows),
+        # (dal 20/12/2026 con le Segni a soldi veri: stessa cassa)
+        "quota_145": quota_145_rows(list(st.rows) + [(pe, e) for pe, e, _ in st.segni]),
     }
 
 
-def quota_145_rows(rows: list[tuple[AnalystProgressionEntry, AnalystEntry]]) -> list[dict[str, Any]]:
+def quota_145_rows(rows: list[tuple[Any, AnalystEntry]]) -> list[dict[str, Any]]:
     """Righe della progressione del mese divise sotto 1,45 / da 1,45 in su (quota della riga; schedina = quota totale):
-    giocate, chiuse, vinte, resa in unita' (1 unita' per giocata) e in euro (utile della riga)."""
+    giocate, chiuse, vinte, resa in unita' (1 unita' per giocata) e in euro (utile della riga). Le righe Segni hanno gli
+    stessi campi (quota, esito, utile)."""
     out = []
     for band, label in (("sotto", "Giocate sotto 1,45"), ("sopra", "Giocate da 1,45 in su")):
         mine = [pe for pe, _ in rows if (calc.q2(pe.quota) < LOW_QUOTA) == (band == "sotto")]
@@ -529,7 +605,8 @@ def recent_rows(db: Session, user_id: int | None, now: datetime, limit: int = 8)
     closed: list[tuple[datetime, dict[str, Any]]] = []
     for prog in progs:
         rows = _rows(db, prog, prog.month)
-        afters = calc.running_banks(prog.month_start_bank, _calc_rows(rows))
+        # cassa unica (20/12/2026): la «Cassa dopo» conta anche le Segni a soldi veri chiuse prima
+        afters = calc.running_banks(prog.month_start_bank, calc_rows_all(db, prog, rows))
         for (pe, e), a in zip(rows, afters):
             item = _row_payload(db, pe, e, a)
             item["user_name"] = nm.get(prog.user_id)
@@ -626,8 +703,8 @@ def months(db: Session, prog: AnalystProgression, now: datetime) -> dict[str, An
                 "id": None,
                 "month": prog.month.isoformat(),
                 "pct": f"{calc.D(prog.pct):g}",
-                "plays": len(st.rows),
-                "won": sum(1 for pe, _ in st.rows if pe.outcome == "won"),
+                "plays": len(st.rows) + len(st.segni),
+                "won": sum(1 for pe, _ in st.rows if pe.outcome == "won") + cu.won(st.segni),
                 **{k: v for k, v in live.as_dict().items()},
                 "max_drawdown_pct": f"{calc.max_drawdown_pct(prog.month_start_bank, [b for _, b in calc.day_end_banks(prog.month_start_bank, st.calc_rows)]):.1f}",
                 "status": "aperto",
@@ -648,7 +725,7 @@ def month_rows(db: Session, prog: AnalystProgression, month: date) -> list[dict[
     ).scalar_one_or_none()
     if start is None:
         start = prog.month_start_bank
-    afters = calc.running_banks(start, _calc_rows(rows))
+    afters = calc.running_banks(start, calc_rows_all(db, prog, rows, month))
     return [_row_payload(db, pe, e, a) for (pe, e), a in zip(rows, afters)]
 
 
@@ -695,6 +772,10 @@ def _bank_checks(
     fossero tutte perse (12/12/2026, punto 5)."""
     exposure_after = st.exposure + stake
     day_total = calc.q2(sum((calc.q2(pe.stake) for pe, x in others if pe.day == day and _counts_for_day(pe, x)), Decimal(0)))
+    # cassa unica (20/12/2026): il tetto del giorno del 12% conta anche le Segni a soldi veri (non nulle)
+    day_total += calc.q2(
+        sum((calc.q2(pe.stake) for pe, x, _ in st.segni if pe.day == day and pe.outcome != "void" and x.outcome != "void"), Decimal(0))
+    )
     day_after = day_total + stake
     dcap = calc.day_cap(st.bank_now, rules["day_cap_pct"])
     day_pct = f"{calc.D(rules['day_cap_pct']):g}"
@@ -1458,10 +1539,15 @@ def admin_overview(db: Session, now: datetime) -> dict[str, Any]:
     items = []
     total_bank = Decimal(0)
     total_exposure = Decimal(0)
+    segni_on = cu.enabled(db)
+    if segni_on:
+        from app.services.analyst import segni_db as sdb
     for p in open_progs:
         s = summary(db, p, now, rules, nm)
         clvs = clv_values(db, p.user_id)
         s["clv"] = {"plays": len(clvs), "mean_pct": round(sum(clvs) / len(clvs) * 100, 1) if clvs else None}
+        # cassa unica (20/12/2026): sotto ogni analista lo stato delle due progressioni Segni
+        s["segni"] = sdb.mini(db, p.user_id, now) if segni_on else None
         items.append(s)
         if p.status in (PROG_ACTIVE, PROG_STOP, PROG_PAUSED):
             total_bank += calc.D(s["bank_now"])
@@ -1474,6 +1560,13 @@ def admin_overview(db: Session, now: datetime) -> dict[str, Any]:
     )
     logs = list(db.execute(select(AnalystProgressionLog).order_by(AnalystProgressionLog.at.desc(), AnalystProgressionLog.id.desc()).limit(40)).scalars())
     nm.update(names(db, {lg.user_id for lg in logs} - set(nm)))
+    log_items = [
+        {"at": _aware(lg.at).isoformat(), "user_name": nm.get(lg.user_id) if lg.user_id else "Sistema", "action": lg.action, "detail": lg.detail, "segni_label": None}
+        for lg in logs
+    ]
+    if segni_on:
+        # cassa unica (20/12/2026): nel registro anche le Segni, con l'etichetta viola «Segni X» o «Segni X PT»
+        log_items = sorted(log_items + sdb.log_items(db, 40), key=lambda x: x["at"], reverse=True)[:40]
     return {
         "cards": {
             "pending_closes": [{"id": m.id, "progression_id": m.progression_id, "month": m.month.isoformat()} for m in pending],
@@ -1492,10 +1585,7 @@ def admin_overview(db: Session, now: datetime) -> dict[str, Any]:
         "progressions": items,
         "without": [_without(db, u.id, nm.get(u.id)) for u in people if u.id not in with_open],
         "rules": rules,
-        "log": [
-            {"at": _aware(lg.at).isoformat(), "user_name": nm.get(lg.user_id) if lg.user_id else "Sistema", "action": lg.action, "detail": lg.detail}
-            for lg in logs
-        ],
+        "log": log_items,
     }
 
 

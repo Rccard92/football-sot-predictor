@@ -249,6 +249,11 @@ def entry(db, *, market="DRAW", quota=3.10, kickoff=NOW + timedelta(hours=8), ou
 
 
 def opened(db, kind=S.KIND_X, bank="1000"):
+    """Cassa unica (20/12/2026): le Segni usano la cassa della progressione normale, che qui si apre con «bank»."""
+    from app.services.analyst import cassa_unica as cu
+
+    if cu.normal_progression(db, 2) is None:
+        pdb.open_progression(db, 2, bank, 2, 1, NOW - timedelta(days=1))
     return sdb.open_progression(db, 2, kind, bank, 1, NOW - timedelta(days=1))
 
 
@@ -263,7 +268,7 @@ def settle(db, e, outcome, at):
 def test_open_modes_and_one_per_kind(db):
     px = opened(db)
     ppt = opened(db, S.KIND_XPT)
-    assert px.mode == S.MODE_REAL and ppt.mode == S.MODE_PAPER  # la X PT parte sulla carta
+    assert px.mode == S.MODE_REAL and ppt.mode == S.MODE_REAL  # dal 20/12/2026 anche la X PT a soldi veri
     with pytest.raises(ProgressionError):
         opened(db)
     d = sdb.detail(db, px, NOW)
@@ -280,7 +285,7 @@ def test_blocks(db):
     with pytest.raises(ProgressionError):
         sdb.add_entry(db, px, started, 2, NOW)
     ok = sdb.add_entry(db, ppt, entry(db, market="DRAW_PT", quota=2.01), 2, NOW)
-    assert ok["stake"] == "4.00" and ok["mode"] == S.MODE_PAPER
+    assert ok["stake"] == "4.00" and ok["mode"] == S.MODE_REAL
     # segno sbagliato
     chk = sdb.check_entry(db, px, entry(db, market="DRAW_PT", quota=3.10), NOW)
     assert not next(c for c in chk["checks"] if c["key"] == "market")["ok"]
@@ -308,10 +313,11 @@ def test_exposure_on_db_and_admin_options(db):
         sdb.add_entry(db, px, entry(db, kickoff=NOW + timedelta(hours=6, minutes=i)), 2, NOW)
     chk = sdb.check_entry(db, px, entry(db), NOW)
     assert next(c for c in chk["checks"] if c["key"] == "exposure")["reason"] == "esposizione al limite"
-    sdb.set_exposure(db, px, 20, 1, NOW)
-    assert sdb.check_entry(db, px, entry(db), NOW)["ok"]
+    # cassa unica (20/12/2026): l'esposizione e' quella delle regole delle progressioni, non piu' della Segni
     with pytest.raises(ProgressionError):
-        sdb.set_exposure(db, px, 21, 1, NOW)
+        sdb.set_exposure(db, px, 20, 1, NOW)
+    pdb.save_rules(db, {**pdb.load_rules(db), "exposure_cap_pct": "20"}, 1, NOW)
+    assert sdb.check_entry(db, px, entry(db), NOW)["ok"]
 
 
 def test_settle_moves_chain_and_cassa(db):
@@ -355,10 +361,12 @@ def test_remove_before_kickoff_only(db):
 
 
 def test_one_progression_only(db):
+    from app.services.analyst import cassa_unica as cu
+
     px = opened(db)
     e = entry(db)
     sdb.add_entry(db, px, e, 2, NOW)
-    prog = pdb.open_progression(db, 2, "1000", 2, 1, NOW - timedelta(days=1))
+    prog = cu.normal_progression(db, 2)
     pre = pdb.preconditions(db, prog, e)
     assert pre is not None and "Segni" in pre
 
@@ -385,7 +393,8 @@ def test_day_cap_five_then_exception(db):
 def test_day_cap_paper_does_not_count(db):
     day_limits.save(db, 2, 1, 1)
     db.commit()
-    ppt = opened(db, S.KIND_XPT)  # sulla carta
+    ppt = opened(db, S.KIND_XPT)
+    sdb.set_mode(db, ppt, S.MODE_PAPER, 1, NOW)  # sulla carta (dal 20/12/2026 lo decide l'amministratore)
     ko = NOW + timedelta(hours=9)
     for i in range(3):
         sdb.add_entry(db, ppt, entry(db, market="DRAW_PT", quota=2.10, kickoff=ko + timedelta(minutes=i)), 2, NOW)

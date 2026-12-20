@@ -1,6 +1,7 @@
 /** Progressioni del Diario (Prompt P di Giovanni, 05/12/2026). Importi come testo con 2 decimali ("1024.24"). */
 
 import { AdminHttpError } from './api'
+import type { SegniMini } from './segniApi'
 
 function apiBase(): string {
   const raw = import.meta.env.VITE_API_BASE_URL
@@ -102,6 +103,11 @@ export type ProgSummary = {
   stop_worst_blocked?: boolean
   /** Capitolo 2 del 16/12/2026: giocate del mese sotto 1,45 e da 1,45 in su */
   quota_145?: Quota145Row[]
+  /** 20/12/2026 (cassa unica): giocate Segni a soldi veri del mese (gia' dentro giocate e vinte) */
+  segni_plays?: number
+  segni_won?: number
+  /** solo in «Tutte le casse»: stato delle due progressioni Segni dell'analista */
+  segni?: { X: SegniMini; XPT: SegniMini } | null
 }
 
 /** Una gara della schedina (12/12/2026). */
@@ -237,7 +243,8 @@ export type AdminOverview = {
   progressions: ProgSummary[]
   without: { user_id: number; user_name: string | null; plays?: number; won?: number; clv?: { plays: number; mean_pct: number | null } }[]
   rules: ProgRules
-  log: { at: string; user_name: string | null; action: string; detail: string }[]
+  /** 20/12/2026: anche le righe delle progressioni Segni, con l'etichetta viola «Segni X» o «Segni X PT» */
+  log: { at: string; user_name: string | null; action: string; detail: string; segni_label?: string | null }[]
 }
 
 export type ProgList = {

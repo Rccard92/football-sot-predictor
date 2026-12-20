@@ -74,6 +74,9 @@ export type BoardRow = {
   /** schedina da 2 gare (12/12/2026): loghi, minuto e punteggio stanno su ogni gara */
   kind?: 'singola' | 'schedina'
   legs?: BoardLeg[]
+  /** cassa unica (20/12/2026): giocata Segni X o X PT, etichetta viola; row_id negativo */
+  segni_label?: string | null
+  segni_mode?: 'reale' | 'carta' | null
 }
 
 export type BoardLeg = ProgLeg & { home_logo?: string | null; away_logo?: string | null; watch: Watch | null }

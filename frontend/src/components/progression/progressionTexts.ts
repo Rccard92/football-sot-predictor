@@ -220,11 +220,12 @@ export const T = {
   editRules: 'Modifica le regole',
   pendingCloses: (n: number) => `${n} ${n === 1 ? 'chiusura' : 'chiusure'} da approvare`,
   totalBank: 'Cassa totale in gioco',
-  totalBankSub: (n: number, m: number) => `${n} ${n === 1 ? 'progressione attiva' : 'progressioni attive'} su ${m} ${m === 1 ? 'analista' : 'analisti'}`,
+  // 20/12/2026 (cassa unica): una cassa per analista, con dentro le Segni X e X PT
+  totalBankSub: (n: number) => `${n} ${n === 1 ? 'analista' : 'analisti'} · casse uniche`,
   adminQuota: 'Quota amministratori maturata',
   analystComp: 'Compensi agli analisti',
   openExposure: 'Esposizione aperta adesso',
-  openExposureSub: (pct: string) => `${pct}% della cassa · tetto 10%`,
+  openExposureSub: (pct: string, cap: string) => `normali + Segni · ${pct}% della cassa · tetto ${cap}%`,
   // 08/12/2026 (risposta 3 di Giovanni): «Calo max» resta com'è, si aggiunge «Calo attuale»
   analystCols: ['Analista', 'Stato', '%', 'Cassa', 'Mese', 'Calo max', 'Calo attuale', 'Giocate (vinte)', 'CLV', 'Azioni'],
   pause: 'Metti in pausa',

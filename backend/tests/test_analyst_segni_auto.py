@@ -1,6 +1,7 @@
 """Progressioni Segni automatiche (Giovanni e amministratore, 20/12/2026).
 
-Collaudo: la X e la X PT entrano da sole e la progressione nasce con 1.000 € (X soldi veri, X PT carta); mai nella
+Collaudo: la X e la X PT entrano da sole e la progressione nasce sulla cassa unica dell'analista (dal 20/12/2026 entrambe
+a soldi veri; senza progressione normale aperta restano sulla carta, «nessuna cassa aperta»); mai nella
 progressione del mese; sotto la quota minima e a controllo non passato restano sulla carta con il motivo; la sesta X
 di Cristian entra solo con il motivo; anteprima uguale al salvataggio senza scrivere; X PT nella progressione del
 mese dopo il 17/12 segnate «fuori regola», quelle di prima no; rotte di apertura e aggiunta a mano chiuse.
@@ -68,7 +69,18 @@ def progs(db):
     return {p.kind: p for p in db.execute(select(AnalystSegniProgression)).scalars()}
 
 
+def cassa(db, bank="1000"):
+    """La progressione normale dell'analista: dal 20/12/2026 e' la cassa delle Segni."""
+    return pdb.open_progression(db, 2, bank, 2, 1, NOW - timedelta(days=1))
+
+
+def test_no_bank_stays_on_paper(db):
+    out = A.place(db, entry(db), NOW)
+    assert out["dest"] == "carta" and out["reason"] == "nessuna cassa aperta" and progs(db) == {}
+
+
 def test_first_x_opens_real_progression_with_1000(db):
+    cassa(db)
     e = entry(db)
     out = A.place(db, e, NOW)
     p = progs(db)[S.KIND_X]
@@ -84,14 +96,16 @@ def test_first_x_opens_real_progression_with_1000(db):
     assert db.execute(select(func.count(AnalystSegniProgression.id))).scalar() == 1
 
 
-def test_first_xpt_opens_paper_progression(db):
+def test_first_xpt_opens_real_progression(db):
+    cassa(db)
     e = entry(db, market="DRAW_PT", quota=2.10)
     out = A.place(db, e, NOW)
-    assert out["dest"] == "segni" and out["mode"] == S.MODE_PAPER and progs(db)[S.KIND_XPT].mode == S.MODE_PAPER
-    assert db.get(AnalystEntry, e.id).stake is None  # sulla carta niente euro
+    assert out["dest"] == "segni" and out["mode"] == S.MODE_REAL and progs(db)[S.KIND_XPT].mode == S.MODE_REAL
+    assert db.get(AnalystEntry, e.id).stake == 4.0  # dal 20/12/2026 la X PT e' a soldi veri
 
 
 def test_under_minimum_stays_on_paper_without_opening(db):
+    cassa(db)
     x = A.place(db, entry(db, quota=2.95), NOW)
     xpt = A.place(db, entry(db, market="DRAW_PT", quota=2.00), NOW)
     assert x["dest"] == xpt["dest"] == "carta"
@@ -101,6 +115,7 @@ def test_under_minimum_stays_on_paper_without_opening(db):
 
 
 def test_failed_check_goes_to_paper_with_reason(db):
+    cassa(db)
     A.place(db, entry(db), NOW)
     px = progs(db)[S.KIND_X]
     sdb.set_pause(db, px, "pause", 1, NOW)
@@ -124,6 +139,7 @@ def test_never_in_month_progression(db):
 
 
 def test_sixth_x_of_cristian_only_with_reason(db):
+    cassa(db)
     day_limits.save(db, 2, 5, 1)
     db.commit()
     ko = NOW + timedelta(hours=9)
@@ -133,11 +149,13 @@ def test_sixth_x_of_cristian_only_with_reason(db):
     assert sixth["dest"] == "carta" and sixth["needs_cap_reason"]
     ok = A.place(db, entry(db, kickoff=ko + timedelta(minutes=40)), NOW, cap_reason="gara da non perdere")
     assert ok["dest"] == "segni" and ok["is_exception"] and "gara da non perdere" in ok["exception_reason"]
-    # la X PT sulla carta non conta nel tetto
-    assert A.place(db, entry(db, market="DRAW_PT", quota=2.2, kickoff=ko + timedelta(minutes=50)), NOW)["dest"] == "segni"
+    # dal 20/12/2026 anche la X PT e' a soldi veri: conta nel tetto
+    xpt = A.place(db, entry(db, market="DRAW_PT", quota=2.2, kickoff=ko + timedelta(minutes=50)), NOW)
+    assert xpt["dest"] == "carta" and xpt["needs_cap_reason"]
 
 
 def test_preview_same_decision_without_writing(db):
+    cassa(db)
     fields = {"today_fixture_id": 7, "provider_fixture_id": 77, "match_date": calc.rome_day(NOW + timedelta(hours=5)),
               "kickoff": NOW + timedelta(hours=5), "league_name": "Serie B", "country_name": "Italy", "home_team": "A", "away_team": "B"}
     pv = A.preview(db, user_id=2, fields=fields, market_key="DRAW", quota=3.2, exception=False, exception_reason=None, cap_reason=None, now=NOW)
@@ -146,6 +164,7 @@ def test_preview_same_decision_without_writing(db):
     assert low["dest"] == "carta" and low["reason"].startswith(A.UNDER_MIN)
     assert A.preview(db, user_id=2, fields=fields, market_key="HOME", quota=1.9, exception=False, exception_reason=None, cap_reason=None, now=NOW) is None
     assert progs(db) == {} and db.execute(select(func.count(AnalystEntry.id))).scalar() == 0
+    # l'anteprima non apre ne' scrive: progressione normale sola
 
 
 def test_out_of_rule_only_after_17_dec(db):
@@ -163,6 +182,7 @@ def test_out_of_rule_only_after_17_dec(db):
 
 
 def test_entry_fields_in_paper_removed(db):
+    cassa(db)
     inside, low = entry(db), entry(db, quota=2.5)
     A.place(db, inside, NOW)
     A.place(db, low, NOW)
@@ -199,6 +219,7 @@ def test_routes_open_and_manual_add_closed_preview_open(db, monkeypatch):
     app.dependency_overrides[enforce_api_access] = lambda: None
     app.dependency_overrides[journal_principal] = lambda: Principal(kind=KIND_USER, is_admin=False, user=analyst)
     app.dependency_overrides[get_db] = lambda: db
+    cassa(db)
     try:
         client = TestClient(app)
         base = "/api/analyst-journal"

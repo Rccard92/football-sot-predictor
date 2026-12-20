@@ -89,6 +89,8 @@ export type SegniRow = {
   added_at: string | null
 }
 
+/** Dal 20/12/2026 (cassa unica): cassa, esposizione e stop sono quelli della progressione normale dell'analista;
+ *  initial_bank, general_stop e le opzioni di esposizione restano solo per le progressioni senza cassa unica. */
 export type SegniDetail = {
   id: number
   kind: SegniKind
@@ -105,18 +107,33 @@ export type SegniDetail = {
   general_stop_hit: boolean
   resumed_at: string | null
   opened_at: string
-  initial_bank: string
+  bank_stopped?: boolean
+  cassa_unica?: boolean
+  progression_id?: number | null
+  initial_bank: string | null
   bank: string
   in_play: string
   available: string
   exposure_pct: string
   exposure_cap: string
+  exposure_open?: string
   exposure_options: string[]
-  cycle: SegniCycle & { games_of: number; next_stake: string; half: string; quarter: string; to_stop_win: string; to_stop_loss: string }
+  cycle: SegniCycle & {
+    games_of: number
+    open?: number
+    open_stake?: string
+    next_stake: string
+    next_if_won?: string
+    next_if_lost?: string
+    half: string
+    quarter: string
+    to_stop_win: string
+    to_stop_loss: string
+  }
   next_stake: string
   stake_cap: string
-  general_stop: string
-  general_stop_distance: string
+  general_stop: string | null
+  general_stop_distance: string | null
   won: number
   lost: number
   void: number
@@ -132,8 +149,46 @@ export type SegniDetail = {
   log?: { at: string; action: string; detail: string; user_name: string | null }[]
 }
 
+/** Riquadro vuoto (immagine 4 del 20/12): cassa del ciclo e base sulla cassa unica di oggi. */
+export type SegniPreview = {
+  kind: SegniKind
+  title: string
+  min_text: string
+  mode: SegniMode
+  cassa_unica: boolean
+  bank: string | null
+  cycle_bank: string | null
+  base: string | null
+  stop_win: string | null
+  stop_loss: string | null
+  games_of: number
+}
+
+/** Riga piccola sotto ogni analista in «Tutte le casse» (20/12/2026). */
+export type SegniMini = {
+  kind: SegniKind
+  label: string
+  empty: boolean
+  mode: SegniMode
+  cycle: number
+  games: number
+  games_of: number
+  open: number
+  open_stake: string
+  base: string | null
+  next_stake: string | null
+}
+
+export type SegniAnalyst = {
+  user_id: number
+  user_name: string | null
+  X: SegniDetail | null
+  XPT: SegniDetail | null
+  previews?: Partial<Record<SegniKind, SegniPreview>>
+}
+
 export type SegniBoard = {
-  analysts: { user_id: number; user_name: string | null; X: SegniDetail | null; XPT: SegniDetail | null }[]
+  analysts: SegniAnalyst[]
   is_admin: boolean
   candidates?: { user_id: number; user_name: string }[]
   day_limits?: Record<string, number>

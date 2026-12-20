@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { getBoard, type Board, type BoardAnalyst, type BoardLeg, type BoardRow } from '../../lib/progressionLiveApi'
 import { eur, quotaText } from '../../lib/progressionApi'
 import { PushPanel } from './PushPanel'
+import { SegniTag } from './SegniPanel'
 import { usePushState } from './usePushState'
 
 /** «Progressioni live» in cima alla home (09/12/2026): le giocate in progressione di Giovanni e Cristian in card,
@@ -110,6 +111,7 @@ function MarketLine({ r }: { r: BoardRow }) {
       <span className="text-[13px] font-semibold tabular-nums text-ink">@{quotaText(r.quota)}</span>
       <span className="text-[13px] tabular-nums text-muted">· {eur(r.stake)}</span>
       {r.is_exception ? <span className="rounded-lg bg-warn-bg px-1.5 py-0.5 text-[12px] font-semibold text-warn">eccezione</span> : null}
+      {r.segni_label ? <SegniTag label={r.segni_mode === 'carta' ? `${r.segni_label} · carta` : r.segni_label} /> : null}
     </div>
   )
 }
@@ -315,8 +317,11 @@ function ClosedRow({ r, color, now }: { r: BoardRow; color: string; now: Date })
             <TeamLogo src={r.away_logo} name={r.away_team} size={18} />
           </p>
         )}
-        <p className="mt-1 truncate text-[13px] text-muted">
-          {r.legs?.length ? 'Schedina' : r.market_label} @{quotaText(r.quota)} · {eur(r.stake)}
+        <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+          <span className="truncate">
+            {r.legs?.length ? 'Schedina' : r.market_label} @{quotaText(r.quota)} · {eur(r.stake)}
+          </span>
+          {r.segni_label ? <SegniTag label={r.segni_mode === 'carta' ? `${r.segni_label} · carta` : r.segni_label} /> : null}
         </p>
         {r.live_note ? <p className="truncate text-[12px] text-muted">{r.live_note}</p> : null}
       </div>

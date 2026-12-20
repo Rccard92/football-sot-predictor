@@ -267,7 +267,7 @@ def test_search_before_lineups_and_injured_keeper_proposes_known_absence(db, bet
     api = FakeApi(items=[lineup_item(None, None)], injuries=[{"team": {"id": HOME}, "player": {"id": 1, "name": "P1", "type": "Missing Fixture", "reason": "Injury"}}])
     out = ndb.search(db, 2, db.get(CecchinoTodayFixture, 1), "HOME", NOW, client=api, fetch_rss=rss_ok)
     assert not out["lineups_out"] and out["B"]["status_label"] == "nessun dato"
-    assert out["B"]["note"] == "formazioni non ancora uscite: riprova più tardi"
+    assert out["B"]["note"] == "non ancora uscite alle 20:00"  # 20/12/2026: ora italiana della lettura (dentro l'ultima ora)
     a = out["A"]["teams"]["Casa"][0]
     assert out["A"]["status"] == N.ST_OK and a["habitual"] and a["role"] == "portiere" and a["reason"] == "Injury"
     assert out["proposal"]["answer"] == "assenza_nota" and "portiere P1" in out["proposal"]["text"]
@@ -434,3 +434,68 @@ def test_monthly_click_uses_quota_at_save():
     )
     row = next(r for r in news_rows([e], {}, {2: "Cristian"}) if r["answer"] == "no" and r["user_id"] == 2)
     assert row["click_n"] == 1 and row["click_vs_closing_pct"] == 10.0
+
+
+# --- 20/12/2026 (risposte di Giovanni): formazioni solo nell'ultima ora, una rilettura sola ---------------------------
+
+
+class CountingRss:
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, url):
+        self.calls += 1
+        return rss_ok(url)
+
+
+def test_before_last_hour_no_lineup_call_then_one_refresh(db, bet365):
+    store_history(db, HOME)
+    store_history(db, AWAY)
+    fx = db.get(CecchinoTodayFixture, 1)
+    fx.kickoff = NOW + timedelta(hours=3)
+    db.commit()
+    injured = [{"team": {"id": HOME}, "player": {"id": 1, "name": "P1", "type": "Missing Fixture", "reason": "Injury"}}]
+    api = FakeApi(items=[lineup_item(xi(2, BASE), xi(1, BASE))], injuries=injured)
+    rss = CountingRss()
+    # alle 20:00 italiane, tre ore prima: assenze (A) e notizie (C) si', la formazione della gara non si chiede
+    first = ndb.search(db, 2, fx, "HOME", NOW, client=api, fetch_rss=rss)
+    assert ("fixtures", str(FID)) not in api.calls and ("injuries", FID) in api.calls
+    assert not first["lineups_out"] and first["B"]["status"] == N.ST_EMPTY and not first["failed"]
+    assert first["B"]["note"] == "non ancora uscite: si rileggono una volta nell'ultima ora prima del via"
+    assert first["A"]["status"] == N.ST_OK and first["proposal"]["answer"] == "assenza_nota" and "_absences" not in first
+    # due ore dopo, sempre fuori dall'ultima ora: copia, nessuna chiamata
+    ndb.clear_cache()
+    n = len(api.calls)
+    copy = ndb.search(db, 3, fx, "HOME", NOW + timedelta(hours=1, minutes=50), client=api, fetch_rss=rss)
+    assert copy["shared_from"] == first["search_id"] and len(api.calls) == n
+    # 40 minuti prima del via, prima apertura dentro l'ultima ora: si rilegge la sola formazione
+    rss_before = rss.calls
+    fresh = ndb.search(db, 3, fx, "HOME", NOW + timedelta(hours=2, minutes=20), client=api, fetch_rss=rss)
+    new_calls = api.calls[n:]
+    assert ("fixtures", str(FID)) in new_calls and not any(c[0] == "injuries" for c in new_calls) and rss.calls == rss_before
+    assert fresh["shared_from"] is None and fresh["refreshed_from"] == first["search_id"] and fresh["lineups_out"]
+    assert fresh["A"] == first["A"] and fresh["C"] == first["C"] and fresh["B"]["status"] == N.ST_OK
+    assert fresh["proposal"]["answer"] == "formazione_sorpresa"  # formazione uscita: manca il portiere abituale
+    # chi apre dopo riceve la rilettura, senza chiamate; chi aveva gia' cercato tiene la sua
+    ndb.clear_cache()
+    m = len(api.calls)
+    after = ndb.search(db, 2, fx, "HOME", NOW + timedelta(hours=2, minutes=40), client=api, fetch_rss=rss)
+    assert after["shared_from"] == fresh["search_id"] and len(api.calls) == m
+    assert db.get(AnalystNewsSearch, first["search_id"]).summary_json["lineups_out"] is False
+
+
+def test_refresh_without_lineups_says_when_and_is_not_redone(db, bet365):
+    store_history(db, HOME)
+    store_history(db, AWAY)
+    fx = db.get(CecchinoTodayFixture, 1)
+    fx.kickoff = NOW + timedelta(hours=3)
+    db.commit()
+    api = FakeApi(items=[lineup_item(None, None)])
+    ndb.search(db, 2, fx, "HOME", NOW, client=api, fetch_rss=rss_ok)
+    ndb.clear_cache()
+    late = ndb.search(db, 2, fx, "HOME", NOW + timedelta(hours=2, minutes=30), client=api, fetch_rss=rss_ok)
+    assert late["refreshed_from"] is not None and late["B"]["note"] == "non ancora uscite alle 22:30"
+    ndb.clear_cache()
+    n = len(api.calls)
+    again = ndb.search(db, 3, fx, "HOME", NOW + timedelta(hours=2, minutes=45), client=api, fetch_rss=rss_ok)
+    assert again["shared_from"] == late["search_id"] and len(api.calls) == n  # non si rifa' piu'

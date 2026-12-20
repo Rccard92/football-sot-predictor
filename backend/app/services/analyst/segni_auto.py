@@ -1,8 +1,10 @@
 """Progressioni Segni automatiche (Giovanni 20/12/2026, decisione dell'amministratore del 20/12/2026).
 
 - Una giocata con segno X o X PT salvata nel Diario entra da sola nella progressione Segni X o Segni X PT di chi la
-  salva. Se la progressione non c'e' ancora, nasce in quel momento con cassa 1.000 € e i parametri del 16/12 (cassa
-  del ciclo 20%, base 2% della cassa del ciclo, ciclo da 10, esposizione 10%); la X PT nasce sulla carta.
+  salva. Se la progressione non c'e' ancora, nasce in quel momento con i parametri del 16/12 (cassa del ciclo 20%,
+  base 2% della cassa del ciclo, ciclo da 10). Dal 20/12/2026 (cassa unica) la cassa e' quella della progressione
+  normale dell'analista e anche la X PT nasce a soldi veri; senza progressione normale aperta la giocata resta sulla
+  carta con il motivo «nessuna cassa aperta».
 - Una X o una X PT non entra mai nella progressione del mese (progression_db.preconditions la rifiuta).
 - Sotto la quota minima (X sotto 3,00, X PT fino a 2,00) resta sulla carta, fuori da tutte le progressioni, con
   l'avviso «quota sotto il minimo della progressione Segni».
@@ -25,13 +27,14 @@ from sqlalchemy.orm import Session
 
 from app.models.analyst_journal import AnalystEntry
 from app.models.analyst_segni import AnalystSegniProgression
+from app.services.analyst import cassa_unica as cu
 from app.services.analyst import segni as S
 from app.services.analyst import segni_db as sdb
 from app.services.analyst.live_entries import is_live
 from app.services.analyst.progression_db import ProgressionError, _started
 
 SEGNI_MARKETS = frozenset(S.KIND_BY_MARKET)
-AUTO_BANK = Decimal("1000.00")
+AUTO_BANK = Decimal("1000.00")  # cassa propria fino al 20/12/2026; dopo vale solo dove manca la cassa unica
 # merge 2c083076 sul main: le progressioni Segni esistono da qui; le X PT messe dopo nel mese sono fuori regola
 RULE_FROM = datetime(2026, 12, 17, 11, 32, 12, tzinfo=timezone.utc)
 DEST_SEGNI = "segni"
@@ -69,10 +72,10 @@ def _paper(kind: str, reason: str, now: datetime, prog: AnalystSegniProgression 
     }
 
 
-def _virtual(user_id: int, kind: str, now: datetime) -> AnalystSegniProgression:
+def _virtual(user_id: int, kind: str, now: datetime, bank: Decimal = AUTO_BANK) -> AnalystSegniProgression:
     """La progressione che nascerebbe al salvataggio (solo per l'anteprima: non si scrive)."""
     return AnalystSegniProgression(
-        user_id=user_id, kind=kind, initial_bank=AUTO_BANK, mode=S.KINDS[kind]["start_mode"], exposure_pct=S.EXPOSURE_DEFAULT,
+        user_id=user_id, kind=kind, initial_bank=bank, mode=S.KINDS[kind]["start_mode"], exposure_pct=S.EXPOSURE_DEFAULT,
         manual_pause=False, resumed_at=None, opened_at=now, opened_by=None,
     )
 
@@ -89,14 +92,18 @@ def decide(db: Session, e: AnalystEntry, now: datetime, cap_reason: str | None =
         return _paper(kind, LIVE_REASON, now)
     if _started(e, now):
         return _paper(kind, STARTED_REASON, now)
+    nprog = cu.normal_progression(db, int(e.user_id))
+    if nprog is None:  # cassa unica (20/12/2026): senza progressione normale aperta resta sulla carta
+        return _paper(kind, cu.NO_BANK, now, sdb.progression(db, int(e.user_id), kind))
     prog = sdb.progression(db, int(e.user_id), kind)
     opened = False
     if prog is None:
+        bank = cu.bank_at(db, nprog, now)
         if write:
-            prog = sdb.open_progression(db, int(e.user_id), kind, AUTO_BANK, None, now, commit=False)
+            prog = sdb.open_progression(db, int(e.user_id), kind, bank, None, now, commit=False)
             opened = True
         else:
-            prog = _virtual(int(e.user_id), kind, now)
+            prog = _virtual(int(e.user_id), kind, now, bank)
     if prog.id is not None:
         sdb.sync(db, prog, now)
     pre = sdb.preconditions(db, prog, e) if e.id is not None else None
