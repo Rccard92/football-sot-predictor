@@ -212,3 +212,32 @@ def test_home_board_shows_segni_with_purple_label(db):
     r = seg[0]
     assert (r["segni_label"], r["segni_mode"], r["stake"], r["market_label"]) == ("Segni X PT", S.MODE_REAL, "3.80", "X PT")
     assert r["row_id"] < 0
+
+
+def test_exposure_rule_only_between_10_and_20(db):
+    """Giovanni 20/12: l'amministratore sceglie l'esposizione da 10% a 20%, il server rifiuta il resto."""
+    for bad in ("9.99", "20.01", "5", "100"):
+        with pytest.raises(ProgressionError) as exc:
+            pdb.save_rules(db, {**pdb.load_rules(db), "exposure_cap_pct": bad}, 1, NOW)
+        assert exc.value.status == 400 and "da 10% a 20%" in exc.value.detail
+    for ok in ("10", "15", "20"):
+        assert pdb.save_rules(db, {**pdb.load_rules(db), "exposure_cap_pct": ok}, 1, NOW)["exposure_cap_pct"] == ok
+
+
+def test_segni_row_bank_after_is_unified_bank(db):
+    """La riga Segni chiusa mostra la cassa unica dopo l'esito (caso Asante Kotoko: 950,50 - 4,00 = 946,50 nel vero),
+    non la vecchia cassa propria da 1.000; la riga sulla carta non tocca la cassa (vuota)."""
+    cassa(db)
+    xpt = entry(db)
+    A.place(db, xpt, NOW)
+    settle(db, xpt, "lost", NOW + timedelta(hours=3))
+    sp = sdb.progression(db, 2, S.KIND_XPT)
+    row = sdb.detail(db, sp, NOW + timedelta(hours=3))["rows"][0]
+    assert (row["state"], row["stake"], row["bank_after"]) == ("persa", "3.80", "946.70")
+    sdb.set_mode(db, sp, S.MODE_PAPER, 1, NOW + timedelta(hours=3))
+    paper = entry(db, kickoff=NOW + timedelta(hours=5))
+    A.place(db, paper, NOW + timedelta(hours=4))
+    settle(db, paper, "won", NOW + timedelta(hours=7))
+    rows = {r["entry_id"]: r for r in sdb.detail(db, sp, NOW + timedelta(hours=7))["rows"]}
+    assert rows[paper.id]["mode"] == S.MODE_PAPER and rows[paper.id]["bank_after"] is None
+    assert rows[xpt.id]["bank_after"] == "946.70"

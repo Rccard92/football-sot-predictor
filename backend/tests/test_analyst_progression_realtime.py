@@ -85,9 +85,22 @@ def test_saved_stakes_are_never_recalculated_and_calo_stays_on_closed_bank(db):
     assert pdb.detail(db, prog, NOW)["progression"]["bank_available"] == "941.19"
 
 
+def _raw_rules(db, **kw):
+    """Regole scritte direttamente (senza i limiti dell'amministratore), per isolare un controllo nei test."""
+    from app.models.analyst_journal import AnalystSetting
+
+    row = db.get(AnalystSetting, calc.RULES_KEY)
+    value = {**pdb.load_rules(db), **kw}
+    if row is None:
+        db.add(AnalystSetting(key=calc.RULES_KEY, value_json=value, updated_by=None))
+    else:
+        row.value_json = value
+    db.commit()
+
+
 def test_stop_is_checked_on_worst_case_and_unlocks(db):
     prog = opened(db)
-    pdb.save_rules(db, {**pdb.load_rules(db), "exposure_cap_pct": "100", "day_cap_pct": "100"}, 1, MORNING)
+    _raw_rules(db, exposure_cap_pct="100", day_cap_pct="100")  # fuori dal 10-20% dell'amministratore: solo nel test
     big = diary(db, home="A")
     pdb.add_entry(db, prog, big, 2, MORNING)
     pe = rows(db)[0]

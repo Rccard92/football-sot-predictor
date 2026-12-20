@@ -275,7 +275,14 @@ def test_one_play_per_match(db):
 
 
 def _no_exposure_cap(db):
-    pdb.save_rules(db, {**pdb.load_rules(db), "exposure_cap_pct": "100"}, 1, NOW)
+    """Tetto di esposizione tolto solo nel test (l'amministratore puo' andare da 10% a 20%): scritto direttamente."""
+    row = db.get(AnalystSetting, calc.RULES_KEY)
+    value = {**pdb.load_rules(db), "exposure_cap_pct": "100"}
+    if row is None:
+        db.add(AnalystSetting(key=calc.RULES_KEY, value_json=value, updated_by=None))
+    else:
+        row.value_json = value
+    db.commit()
 
 
 def _same_stakes(db, prog, stake="19.22"):

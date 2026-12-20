@@ -1633,7 +1633,7 @@ const RULE_FIELDS: { key: keyof ProgRules; label: string; suffix: string }[] = [
   { key: 'initial_bank', label: 'Cassa iniziale proposta', suffix: '€' },
   { key: 'default_pct', label: 'Percentuale di partenza', suffix: '%' },
   { key: 'max_pct', label: 'Percentuale massima del menù', suffix: '%' },
-  { key: 'exposure_cap_pct', label: 'Esposizione massima', suffix: '%' },
+  { key: 'exposure_cap_pct', label: 'Esposizione massima (da 10 a 20, normali + Segni)', suffix: '%' },
   { key: 'day_cap_pct', label: 'Tetto del giorno', suffix: '%' },
   { key: 'stop_pct', label: 'Stop del mese', suffix: '%' },
   { key: 'admin_pct', label: 'Quota amministratori', suffix: '%' },
@@ -1650,6 +1650,7 @@ function RulesEditor({ rules, onSaved }: { rules: ProgRules; onSaved: () => void
   useEffect(() => setForm(Object.fromEntries(RULE_FIELDS.map((f) => [f.key, String(rules[f.key])]))), [rules])
   const num = (k: string) => Number(String(form[k] ?? '').replace(',', '.'))
   const sum = num('admin_pct') + num('reinvest_pct') + num('analyst_pct')
+  const expOk = num('exposure_cap_pct') >= 10 && num('exposure_cap_pct') <= 20 // Giovanni 20/12: il server rifiuta il resto
   const dirty = RULE_FIELDS.some((f) => String(rules[f.key]) !== form[f.key])
   const save = async () => {
     setBusy(true)
@@ -1687,8 +1688,9 @@ function RulesEditor({ rules, onSaved }: { rules: ProgRules; onSaved: () => void
       <p className={`mt-3 text-[13px] ${sum === 100 ? 'text-muted' : 'text-loss'}`}>
         Ripartizione: {form.admin_pct}% + {form.reinvest_pct}% + {form.analyst_pct}% = {sum}%{sum === 100 ? '' : ' (deve fare 100%)'}
       </p>
+      {!expOk ? <p className="mt-1 text-[13px] text-loss">L'esposizione massima va da 10% a 20%.</p> : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" className={btnPrimary} disabled={!dirty || busy || sum !== 100} onClick={() => void save()}>
+        <button type="button" className={btnPrimary} disabled={!dirty || busy || sum !== 100 || !expOk} onClick={() => void save()}>
           Salva le regole
         </button>
         {msg ? <span className={`text-[14px] ${msg.ok ? 'text-brand' : 'text-loss'}`}>{msg.text}</span> : null}

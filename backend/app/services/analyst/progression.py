@@ -81,6 +81,11 @@ def normalize_rules(raw: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+# esposizione massima ammessa nelle regole (Giovanni 20/12/2026, cassa unica): da 10% a 20%, il server rifiuta il resto
+EXPOSURE_MIN = Decimal("10")
+EXPOSURE_MAX = Decimal("20")
+
+
 def validate_rules(raw: dict[str, Any]) -> dict[str, Any]:
     """Regole nuove scritte dall'amministratore: numeri positivi e ripartizione che fa 100."""
     rules = normalize_rules(raw)
@@ -91,6 +96,8 @@ def validate_rules(raw: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"{k}: numero non valido") from exc
         if v <= 0:
             raise ValueError(f"{k}: deve essere maggiore di zero")
+    if not EXPOSURE_MIN <= D(rules["exposure_cap_pct"]) <= EXPOSURE_MAX:
+        raise ValueError("L'esposizione massima va da 10% a 20% della cassa (normali + Segni)")
     if D(rules["admin_pct"]) + D(rules["reinvest_pct"]) + D(rules["analyst_pct"]) != HUNDRED:
         raise ValueError("La ripartizione amministratori / reinvestito / analista deve fare 100")
     if not 1 <= int(D(rules["max_pct"])) <= 5:

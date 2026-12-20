@@ -539,6 +539,13 @@ def detail(db: Session, prog: AnalystSegniProgression, now: datetime | None = No
     cycle_open = [pe for pe, _ in rows if pe.outcome is None]
     ordered = sorted(rows, key=lambda t: (_aware(t[0].added_at) or now, t[0].id))
     payload_rows = [_row_payload(pe, e, st.plays.get(pe.id), i) for i, (pe, e) in enumerate(ordered, start=1)]
+    if nprog is not None:
+        # cassa unica (Giovanni 20/12/2026): la cassa dopo l'esito e' quella della progressione normale, non la vecchia
+        # cassa propria da 1.000 (Asante Kotoko: 946,50, non 996,00). Una giocata sulla carta non tocca la cassa: vuota.
+        bank_fn = _bank_fn(db, prog)
+        for (pe, _), row in zip(ordered, payload_rows):
+            real_closed = pe.mode == S.MODE_REAL and pe.outcome in SETTLED and pe.closed_at is not None
+            row["bank_after"] = _money(bank_fn(pe.closed_at)) if bank_fn and real_closed else None
     if nst is not None:
         exposure_pct, cap, available = S.fmt_pct(rules["exposure_cap_pct"]), nst.cap, nst.reference_bank
         general_stop = general_distance = None

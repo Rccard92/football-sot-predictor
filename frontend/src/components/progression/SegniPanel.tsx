@@ -204,7 +204,8 @@ function SegniBox({ d, isAdmin, onChanged }: { d: SegniDetail; isAdmin: boolean;
         <Fact label="CLV medio" value={d.clv_avg === null ? 'n.d.' : `${signedPct(d.clv_avg)} su ${d.clv_n}`} />
       </div>
       {isAdmin ? <AdminControls d={d} onChanged={onChanged} /> : null}
-      <SegniRows rows={d.rows} showBank={!unified} />
+      {/* dal 20/12 sera bank_after e' la cassa unica dopo l'esito (vuota sulla carta) */}
+      <SegniRows rows={d.rows} showBank />
       <CyclesTable cycles={d.cycles} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-5">
         <p className="min-w-0 flex-1 basis-60 text-[13px] text-muted">
