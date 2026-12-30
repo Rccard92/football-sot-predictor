@@ -711,8 +711,13 @@ def _index() -> dict[tuple[str, str], LeagueFormat]:
     return {(_norm(f.country), _norm(f.league)): f for f in FORMATS}
 
 
+# campionati che cambiano nome: il nome nuovo porta alla stessa riga (Finlandia, dal 1/1/2027)
+_RENAMED = {("finland", "jalkapalloliiga"): ("finland", "veikkausliiga")}
+
+
 def format_of(country: str | None, league: str | None) -> LeagueFormat | None:
-    return _index().get((_norm(country), _norm(league)))
+    key = (_norm(country), _norm(league))
+    return _index().get(_RENAMED.get(key, key))
 
 
 # massime serie dei campionati ammessi senza riga completa: bastano per le parole (mai «promozione»)
