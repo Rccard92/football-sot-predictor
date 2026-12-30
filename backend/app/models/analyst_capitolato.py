@@ -36,6 +36,7 @@ class AnalystEntryChange(Base, TimestampMixin):
     old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     after_kickoff: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)  # rettifiche (30/12/2026): perche' e' cambiato
 
 
 class AnalystEntryPhoto(Base, TimestampMixin):

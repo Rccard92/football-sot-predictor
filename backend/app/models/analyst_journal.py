@@ -125,6 +125,10 @@ class AnalystEntry(Base, TimestampMixin):
     # progressioni Segni automatiche (20/12/2026): dove e' finita la X o la X PT al salvataggio (progressione Segni o
     # carta, con il motivo). None per le altre giocate e per quelle salvate prima (services/analyst/segni_auto.py).
     segni_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Word unico del 30/12/2026: versione del tool al salvataggio (punto 7) e consigli mostrati, con la probabilita'
+    # corretta (punto 12). Si scrivono una volta e non si ricalcolano piu'. None per le giocate salvate prima.
+    tool_version: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    advice_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class AnalystMatchNote(Base, TimestampMixin):

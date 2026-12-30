@@ -253,13 +253,456 @@ FORMATS: tuple[LeagueFormat, ...] = (
        playoff="prime 8 di ogni conference, eliminazione diretta, finale a fine maggio",
        note="stagione sprint 2027: 14 partite solo contro la propria conference; due conference: zone non calcolate",
        ricontrollo="luglio 2027, con la riga 2027/28"),
+    # --- 30/12/2026: i 55 campionati senza riga (risposta 6 di Giovanni), con fonte e data di lettura -----------------
+    # Formati campionati, gruppo 1: 18 righe, fonti lette il 30/12/2026.
+    # "gruppi" (nomi dei turni del fornitore) non compilato: i nomi non sono stati controllati.
+    # --- Finlandia -------------------------------------------------------------------------------------------------
+    # https://de.wikipedia.org/wiki/Jalkapalloliiga_2027 (modus e date 2027)
+    # https://en.wikipedia.org/wiki/2026_Veikkausliiga (formato 2026, identico)
+    # https://www.insideworldfootball.com/2026/12/21/finnish-league-to-trade-under-jalkapalloliiga-name-as-sponsor-sought-to-replace-veikkaus/ (cambio di nome)
+    _f("Finland", "Veikkausliiga", 1, squadre=12, giornate=22, dopo="poi 10 nel gruppo titolo (prime 6) o 5 nel gruppo salvezza (ultime 6)", tagli=(6,), punti_fase="interi",
+       zone=((1, 1, "titolo"), (2, 3, "coppe"), (11, 11, "playout"), (12, 12, "retrocessione")),
+       playoff="la 11ª allo spareggio andata e ritorno con la 2ª di Ykkösliiga",
+       note="stagione 2027, dal 2/4/2027 (stesso formato del 2026); dal 1/1/2027 il campionato si chiama Jalkapalloliiga: controllare il nome del fornitore; "
+            "fonte: Wikipedia Jalkapalloliiga 2027 e 2026 Veikkausliiga, lette il 30/12/2026",
+       ricontrollo="aprile 2027, nome del campionato dal fornitore"),
+    # --- Islanda ---------------------------------------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2026_Besta_deild_karla
+    # https://de.wikipedia.org/wiki/Besta_deild_2026
+    # https://www.ksi.is/api/download/media/yx1hkirx/sky-rsla-starfsho-ps-ksi-2026.pdf (gruppo di lavoro KSÍ, 24/2/2026: nessun cambio di fondo proposto)
+    _f("Iceland", "Úrvalsdeild", 1, squadre=12, giornate=22, dopo="poi 5 nei gruppi (prime 6, ultime 6)", tagli=(6,), punti_fase="interi",
+       zone=((1, 1, "titolo"), (2, 3, "coppe"), (11, 12, "retrocessione")),
+       note="stagione 2026, finita il 24/10; nessuno spareggio; formato 2027 da verificare: non ancora pubblicato; "
+            "fonte: Wikipedia 2026 Besta deild karla, letta il 30/12/2026",
+       ricontrollo="aprile 2027, per la stagione 2027"),
+    # --- Irlanda ---------------------------------------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2026_League_of_Ireland_Premier_Division
+    # https://en.wikipedia.org/wiki/2027_League_of_Ireland_Premier_Division
+    # https://www.leagueofireland.ie/news/2027-league-ireland-key-dates/ (18/11/2026)
+    _f("Ireland", "Premier Division", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (9, 9, "playout"), (10, 10, "retrocessione")),
+       playoff="la 9ª allo spareggio con una squadra di First Division",
+       note="stagione 2026 (4 volte contro ognuna), finita il 30/10; 2027 dal 4/2 al 29/10/2027: 10 squadre, 9ª e 10ª come nel 2026; "
+            "da verificare: le 36 giornate del 2027 non sono scritte nelle fonti; "
+            "fonte: Wikipedia 2026 e 2027 League of Ireland Premier Division e leagueofireland.ie, lette il 30/12/2026",
+       ricontrollo="febbraio 2027, per la stagione 2027"),
+    # --- Moldavia --------------------------------------------------------------------------------------------------
+    # https://fmf.md/cdn/docs/Regulamentul%20Campionatului%20RM%20la%20fotbal%20(ComEx%2019.06.2026).pdf (regolamento ufficiale, Liga 7777, punti 1.1-1.6)
+    # https://en.wikipedia.org/wiki/2026–27_Moldovan_Liga
+    _f("Moldova", "Super Liga", 1, squadre=8, giornate=21, dopo="poi 10 nel gruppo delle prime 6 (punti dimezzati)", tagli=(6,), dimezzati=True,
+       zone=((1, 1, "titolo"), (2, 3, "coppe"), (7, 8, "retrocessione")),
+       note="si dimezzano, arrotondati per difetto, SOLO i punti fatti negli scontri tra le prime 6 (gli altri non contano): non è la metà della classifica; "
+            "7ª e 8ª passano alla seconda fase di Liga 1 e lì si giocano il ritorno; seconda fase dal 6/3/2027; "
+            "fonte: regolamento FMF 2026/27 (19/6/2026) e Wikipedia 2026-27 Moldovan Liga, letti il 30/12/2026"),
+    # --- Russia ----------------------------------------------------------------------------------------------------
+    # https://premierliga.ru/resources/53/52/Reglament_Al_fa_Bank_Rossiyskoy_Prem_er_Ligi_sezona_2026_2027.pdf (regolamento ufficiale, art. 4.5)
+    # https://en.wikipedia.org/wiki/2026–27_Russian_Premier_League
+    _f("Russia", "Premier League", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (13, 14, "playout"), (15, 16, "retrocessione")),
+       playoff="la 13ª con la 4ª e la 14ª con la 3ª di First League, andata e ritorno",
+       note="zona coppe non scritta: club russi esclusi dalle coppe UEFA 2026/27; da verificare: ammissione al 2027/28; "
+            "fonte: regolamento RPL 2026/27 e Wikipedia 2026-27 Russian Premier League, letti il 30/12/2026"),
+    # --- Armenia ---------------------------------------------------------------------------------------------------
+    # https://rsssf.org/tablesa/arme2027.html (aggiornata il 29/12/2026: tre giri, 33 giornate)
+    # https://www.ffa.am/en/news/armenian-premier-league (8/6/2026: 12 squadre)
+    # https://en.wikipedia.org/wiki/2026–27_Armenian_Premier_League ; https://de.wikipedia.org/wiki/Bardsragujn_chumb_2026/27
+    _f("Armenia", "Premier League", 1, squadre=12, giornate=33, zone=((1, 1, "titolo"), (2, 3, "coppe"), (12, 12, "retrocessione")),
+       note="tre giri; da 10 a 12 squadre (FFA 8/6/2026); il BKMA (squadra dell'esercito) non può retrocedere; "
+            "da verificare: chi retrocede se il BKMA è ultimo e lo spareggio con la seconda serie; "
+            "fonte: RSSSF Armenia 2026/27 (29/12/2026) e Wikipedia 2026-27 Armenian Premier League, lette il 30/12/2026"),
+    # --- Kazakistan, 1ª serie --------------------------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2026_Kazakhstan_Premier_League ; https://ru.wikipedia.org/wiki/Чемпионат_Казахстана_по_футболу_2026
+    # https://rsssf.org/tablesk/kaz2026.html (21/11/2026)
+    # https://www.zakon.kz/sport/6537019-zaklyuchitelnyy-tur-kpl2026-po-futbolu-prines-ryad-interesnykh-tsifr.html (1/11/2026: due retrocesse)
+    _f("Kazakhstan", "Premier League", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 3, "coppe"), (15, 16, "retrocessione")),
+       note="stagione 2026, finita il 31/10; nessuno spareggio; nel 2026 anche la 4ª in coppa (la campione ha vinto la coppa nazionale); "
+            "da verificare: formato 2027 non pubblicato; "
+            "fonte: Wikipedia 2026 Kazakhstan Premier League, RSSSF (21/11/2026) e zakon.kz (1/11/2026), lette il 30/12/2026",
+       ricontrollo="marzo 2027, per la stagione 2027"),
+    # --- Uzbekistan, 1ª serie -------------------------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2026_Uzbekistan_Super_League ; https://rsssf.org/tableso/oez2026.html
+    # https://zamin.uz/en/sport/229644-super-league-2027-all-clubs-participating-in-the-new-season-revealed.html (12/12/2026: 16 squadre nel 2027)
+    # https://anhor.uz/uzl/sport/uzbekiston-superligasi-kuz-bahor-2027 (7/12: stagione 2027/28 dal 13/8/2027)
+    _f("Uzbekistan", "Super League", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 2, "coppe"), (12, 15, "playout"), (16, 16, "retrocessione")),
+       playoff="12ª-15ª in gara secca (chi vince è salvo); l'ultima rimasta contro la vincente dei play-off di Pro League",
+       note="stagione 2026, finita il 3/12; coppe asiatiche: 1ª, 2ª e vincitrice della coppa nazionale; prossimo campionato 2027/28 (autunno-primavera) dal 13/8/2027, "
+            "16 squadre; da verificare: retrocessioni e spareggi 2027/28; "
+            "fonte: Wikipedia 2026 Uzbekistan Super League, RSSSF e zamin.uz (12/12/2026), lette il 30/12/2026",
+       ricontrollo="agosto 2027, per la stagione 2027/28"),
+    # --- Kirghizistan ----------------------------------------------------------------------------------------------
+    # https://www.rsssf.org/tablesk/kyrg2026.html (14/11/2026: classifica finale, 30 gare)
+    # https://en.wikipedia.org/wiki/2026_Kyrgyz_Higher_League
+    # https://24.kg/article/predvaritelnyj-sostav-uchastnikov-vysshej-ligi-v-sezone-2027-ozvuchil-kfs (26/12/2026)
+    _f("Kyrgyzstan", "Premier League", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (16, 16, "retrocessione")),
+       note="stagione 2026, finita a novembre; solo la campione in coppa asiatica (Challenge League); "
+            "da verificare: la 15ª (RSSSF e Wikipedia la danno retrocessa, 24.kg cita solo l'ultima) e il 2027 (16 squadre «con grande probabilità»); "
+            "fonte: RSSSF Kyrgyzstan 2026 (14/11/2026) e 24.kg (26/12/2026), lette il 30/12/2026",
+       ricontrollo="marzo 2027, per la stagione 2027"),
+    # --- Estonia ---------------------------------------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2026_Meistriliiga ; https://de.wikipedia.org/wiki/Meistriliiga_2026
+    _f("Estonia", "Meistriliiga", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (9, 9, "playout"), (10, 10, "retrocessione")),
+       playoff="la 9ª allo spareggio andata e ritorno con la 2ª di Esiliiga",
+       note="stagione 2026 (4 volte contro ognuna), finita a novembre; da verificare: formato 2027 non pubblicato; "
+            "fonte: Wikipedia 2026 Meistriliiga, letta il 30/12/2026",
+       ricontrollo="marzo 2027, per la stagione 2027"),
+    # --- Lettonia --------------------------------------------------------------------------------------------------
+    # https://lff.lv/files/documents/2310/Virsligas_reglaments_2026_.pdf (regolamento ufficiale, punti 4.1 e 8.5)
+    # https://en.wikipedia.org/wiki/2026_Latvian_Higher_League
+    _f("Latvia", "Virsliga", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (9, 9, "playout"), (10, 10, "retrocessione")),
+       playoff="la 9ª allo spareggio andata e ritorno con la 2ª della 1. liga (escluse le riserve)",
+       note="stagione 2026 (quattro giri), finita a novembre; da verificare: numero di squadre 2027 (nel 2025 si parlava di 12); "
+            "fonte: regolamento LFF Virslīga 2026 e Wikipedia 2026 Latvian Higher League, letti il 30/12/2026",
+       ricontrollo="marzo 2027, per la stagione 2027"),
+    # --- Lituania --------------------------------------------------------------------------------------------------
+    # https://toplyga.lt/uploads/files/2026-sezono-TOPLYGA-cempionato-varzybu-nuostatai.pdf (regolamento ufficiale del 13/2/2026, punti 9.2, 9.12, 9.13, 10.1)
+    # https://www.lrt.lt/naujienos/sportas/10/3011160/lff-patvirtino-2027-metu-toplygos-modeli-cempionate-10-komandu (4/8/2026: 10 squadre nel 2027)
+    # https://en.wikipedia.org/wiki/2026_Toplyga ; https://www.rsssf.org/tablesl/lito2026.html
+    _f("Lithuania", "A Lyga", 1, squadre=10, giornate=36, zone=((1, 1, "titolo"), (2, 3, "coppe"), (9, 9, "playout"), (10, 10, "retrocessione")),
+       playoff="la 9ª allo spareggio andata e ritorno con la 2ª di I Lyga",
+       note="nome ufficiale TOPLYGA; formato del regolamento 2026 (quattro giri); nel 2026 il Riteriai è stato escluso: 9 squadre e 32 gare; "
+            "2027: 10 squadre confermate dalla LFF (4/8/2026); da verificare: giornate e retrocessioni del regolamento 2027; "
+            "fonte: regolamento LFF TOPLYGA 2026 e lrt.lt, letti il 30/12/2026",
+       ricontrollo="febbraio 2027, per la stagione 2027"),
+    # --- Isole Faroe -----------------------------------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2026_Faroe_Islands_Premier_League ; https://rsssf.org/tablesf/far2026.html
+    _f("Faroe-Islands", "Meistaradeildin", 1, squadre=10, giornate=27, zone=((1, 1, "titolo"), (2, 3, "coppe"), (9, 10, "retrocessione")),
+       note="stagione 2026 (3 volte contro ognuna), finita il 31/10; nessuno spareggio; da verificare: formato 2027 non pubblicato; "
+            "fonte: Wikipedia 2026 Faroe Islands Premier League e RSSSF, lette il 30/12/2026",
+       ricontrollo="marzo 2027, per la stagione 2027"),
+    # --- Lussemburgo ----------------------------------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2026–27_Luxembourg_National_Division
+    # https://de.wikipedia.org/wiki/BGL_Ligue_2026/27 (16 squadre, 240 partite = 30 a squadra)
+    # https://chronicle.lu/category/football/62167-flf-confirms-key-dates-for-2026-27-domestic-football-season (3/7/2026)
+    _f("Luxembourg", "National Division", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 2, "coppe"), (13, 14, "playout"), (15, 16, "retrocessione")),
+       playoff="la 13ª con la 4ª e la 14ª con la 3ª di Division of Honour",
+       note="da verificare: il posto in coppa della 3ª (nel 2025/26 c'era, la tabella 2026/27 segna solo la 2ª); "
+            "fonte: Wikipedia 2026-27 Luxembourg National Division e BGL Ligue 2026/27, lette il 30/12/2026"),
+    # --- Israele, 2ª serie ----------------------------------------------------------------------------------------
+    # https://de.wikipedia.org/wiki/Liga_Leumit_2026/27 (296 partite = 30 + 7; fasi 1ª-8ª e 9ª-16ª)
+    # https://en.wikipedia.org/wiki/2026–27_Liga_Leumit ; https://en.wikipedia.org/wiki/Liga_Leumit (scrive «punti dimezzati»)
+    # https://rsssf.org/tablesi/isra2026.html (2025/26: punti portati interi)
+    # https://www.ynet.co.il/sport/article/s1yhllnxll (piano di riforma, senza data: Leumit da 16 a 14, quattro retrocesse)
+    _f("Israel", "Liga Leumit", 2, squadre=16, giornate=30, dopo="poi 7 nei gruppi (prime 8, ultime 8)", tagli=(8,),
+       zone=((1, 2, "promozione"),),
+       note="da verificare: retrocessioni 2026/27 (Wikipedia DE: ultime 2 dirette e 14ª allo spareggio; un piano di riforma citato da ynet ne prevedeva 4); "
+            "da verificare: punti alla divisione (interi nel 2025/26 secondo RSSSF, «dimezzati» nella pagina generale Wikipedia); "
+            "fonte: Wikipedia Liga Leumit 2026/27 (DE e EN), letta il 30/12/2026",
+       ricontrollo="prima della divisione in gruppi (primavera 2027)"),
+    # --- Azerbaigian ----------------------------------------------------------------------------------------------
+    # https://www.azernews.az/sports/262374.html (14/8/2026: 12 squadre, tre giri, 33 gare, 11ª allo spareggio, ultima retrocessa)
+    # https://rsssf.org/tablesa/azer2027.html (29/12/2026) ; https://en.wikipedia.org/wiki/2026–27_Azerbaijan_Premier_League
+    _f("Azerbaijan", "Premyer Liqa", 1, squadre=12, giornate=33, zone=((1, 1, "titolo"), (2, 3, "coppe"), (11, 11, "playout"), (12, 12, "retrocessione")),
+       playoff="la 11ª allo spareggio con la 2ª di First League",
+       note="tre giri; fonte: Azernews (14/8/2026), RSSSF (29/12/2026) e Wikipedia 2026-27 Azerbaijan Premier League, lette il 30/12/2026"),
+    # --- Kazakistan, 2ª serie ------------------------------------------------------------------------------------
+    # https://rsssf.org/tablesk/kaz2026.html (21/11/2026: classifica finale, 14 squadre, 26 gare)
+    # https://rsssf.org/tablesk/kaz2025.html (squadre giovanili dei club di Premier League non promuovibili)
+    _f("Kazakhstan", "1. Division", 2, squadre=14, giornate=26, zone=((1, 2, "promozione"), (13, 14, "retrocessione")),
+       note="stagione 2026, finita; le squadre riserva non possono salire (regola 2025; nel 2026 promosse 1ª e 3ª perché la 2ª era la riserva del Kairat); "
+            "da verificare: regolamento ufficiale non trovato (promozioni e retrocessioni lette dalla classifica finale) e formato 2027; "
+            "fonte: RSSSF Kazakhstan 2026 (21/11/2026), letta il 30/12/2026",
+       ricontrollo="aprile 2027, per la stagione 2027"),
+    # --- Uzbekistan, 2ª serie -----------------------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2026_Uzbekistan_Pro_League ; https://rsssf.org/tableso/oez2026.html
+    # https://anhor.uz/uz/sport/superliga-proliga-2026-kr (24/2: 14 squadre, 26 gare)
+    _f("Uzbekistan", "Pro League A", 2, squadre=14, giornate=26, zone=((1, 1, "promozione"), (2, 5, "playoff")),
+       playoff="play-off 2ª-5ª, la vincente in gara secca contro una squadra di Super League",
+       note="stagione 2026, finita a novembre; girone unico (la divisione A/B non esiste più: «Pro League A» è la seconda serie); "
+            "da verificare: retrocessioni (RSSSF: 13ª retrocessa e 14ª esclusa; Wikipedia cita solo la 14ª) e formato 2027/28; "
+            "fonte: Wikipedia 2026 Uzbekistan Pro League, RSSSF e anhor.uz, lette il 30/12/2026",
+       ricontrollo="agosto 2027, per la stagione 2027/28"),
+    # --- Africa ---------------------------------------------------------------------------------------------
+    # https://www.yallakora.com/egyptian-league/3031/news/577867/ (comunicato della lega, dicembre 2026)
+    # https://www.masrawy.com/sports/sports_news/details/2026/12/14/3093812/ (14/12/2026: 15 gare in tutto nel gruppo titolo, 91 nel gruppo salvezza)
+    # https://www.youm7.com/story/2026/12/18/ (.../7660284: punti ne' azzerati ne' divisi) ; https://en.wikipedia.org/wiki/2026–27_Egyptian_Premier_League (coppe)
+    # 15 gare fra 6 squadre = 5 giornate, 91 gare fra 14 squadre = 13 giornate (girone di sola andata): conto esatto sui numeri ufficiali
+    _f("Egypt", "Premier League", 1, squadre=20, giornate=19, dopo="poi 5 nel gruppo titolo (prime 6) o 13 nel gruppo salvezza (7ª-20ª)", tagli=(6,), punti_fase="interi",
+       gruppi={"Championship Group": ((1, 1, "titolo"), (2, 3, "coppe")), "Relegation Group": ((-4, -1, "retrocessione"),)},
+       note="prima fase fino al 20/2/2027, seconda dall'8/3/2027, sola andata; 4 retrocesse, nel 2027/28 19 squadre; giornate della seconda fase ricavate dalle 15 e 91 gare "
+            "annunciate dalla lega; fonte: comunicato della lega su Masrawy del 14/12/2026, Youm7 del 18/12/2026 (punti interi), Wikipedia 2026-27 (coppe), letti il 30/12/2026"),
+    # https://fr.wikipedia.org/wiki/Championnat_du_Maroc_de_football_2026-2027
+    # https://en.le360.ma/sports/botola-expansion-dropped-as-morocco-keeps-16-team-league-for-2026-27-season_2TLVQEMCZND5XD4B5DPWCMM2XA/ (16 squadre, 30 gare)
+    _f("Morocco", "Botola Pro", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (2, 3, "coppe"), (13, 14, "playout"), (15, 16, "retrocessione")),
+       note="tabella unica; 13ª e 14ª agli spareggi andata e ritorno con 3ª e 4ª di Botola 2; un posto in coppa anche alla vincitrice della Coppa del Trono; "
+            "fonte: Wikipedia (fr) 2026-2027 e Le360 (agosto 2026), letti il 30/12/2026"),
+    # https://panafricafootball.com/article/ethiopian-premier-league-schedule-26-27 (18/9/2026: 18 squadre, 4 retrocesse)
+    # https://www.betexplorer.com/football/ethiopia/premier-league/fixtures/ (calendario fino alla giornata 34, 29/5/2027)
+    _f("Ethiopia", "Premier League", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (15, 18, "retrocessione")),
+       note="andata e ritorno in sedi scelte dalla lega, non in casa e fuori; 4 retrocesse, dal 2027/28 16 squadre; "
+            "fonte: Pan-Africa Football del 18/9/2026 (squadre, retrocesse) e calendario BetExplorer (34 giornate, fino al 29/5/2027), letti il 30/12/2026"),
+    # https://chancoradio.mw/table/fdh-bank-premiership-2026-2027/ (13/12/2026: 16 squadre, 14ª-16ª retrocesse)
+    # https://sulommw.com/second-round-of-the-2026-27-fdh-bank-premiership-to-kick-off-on-10-october/ ; https://en.wikipedia.org/wiki/Super_League_of_Malawi (30 gare)
+    _f("Malawi", "Super League", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (14, 16, "retrocessione")),
+       note="stagione 2026/27 dal 25/4/2026 a febbraio-marzo 2027 (240 gare); le prime 8 alla coppa Airtel Top 8; "
+            "fonte: tabella Chanco Radio del 13/12/2026, lega SULOM e Wikipedia (Super League of Malawi), lette il 30/12/2026",
+       ricontrollo="aprile 2027, con la stagione nuova (il calendario passa ad agosto-maggio)"),
+    # https://www.soccer24.co.zw/2026/12/17/2027-castle-lager-psl-fixtures-zimbabwe/ (306 gare nel 2027; letta solo nei risultati di ricerca)
+    # https://en.wikipedia.org/wiki/2026_Zimbabwe_Premier_Soccer_League ; https://en.wikipedia.org/wiki/Zimbabwe_Premier_Soccer_League (18 squadre, 34 gare)
+    _f("Zimbabwe", "Premier Soccer League", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"),),
+       note="stagione 2027 dal 26-28/2/2027, 306 gare (18 squadre, 34 giornate); da verificare: retrocesse del 2027 (nel 2026 sono state 4, 15ª-18ª); "
+            "fonte: Soccer24 del 17/12/2026 e Wikipedia 2026, lette il 30/12/2026",
+       ricontrollo="febbraio 2027, prima del via, per le retrocesse"),
+    # https://www.ghanafa.org/gfa-unveils-2026-27-premier-league-calendar-with-september-kick-off ; https://www.myjoyonline.com/ghana-premier-league-2026-27-what-to-expect-from-the-new-season/
+    # https://en.wikipedia.org/wiki/2026–27_Ghana_Premier_League (zone 1 e 16-18)
+    _f("Ghana", "Premier League", 1, squadre=18, giornate=34, zone=((1, 1, "titolo"), (16, 18, "retrocessione")),
+       note="la 1ª in Champions africana, nessun altro posto in coppa dalla classifica; "
+            "fonte: federazione GFA e MyJoyOnline del 20/8/2026 (squadre, giornate), Wikipedia 2026-27 (zone), lette il 30/12/2026"),
+    # --- Asia -----------------------------------------------------------------------------------------------
+    # https://kuwait-fa.org/wp-content/uploads/2026/08/competition26-27.pdf (regolamento ufficiale del 9/8/2026, articoli 12 e 20)
+    # https://en.wikipedia.org/wiki/2026–27_Kuwaiti_Premier_League
+    _f("Kuwait", "Premier League", 1, squadre=12, giornate=22, zone=((1, 1, "titolo"), (2, 4, "coppe"), (11, 12, "retrocessione")),
+       note="andata e ritorno, niente terzo girone; 1ª-3ª alle coppe internazionali, 4ª (e in seconda battuta la 5ª) alla coppa del Golfo; "
+            "fonte: regolamento della federazione del 9/8/2026, letto il 30/12/2026"),
+    # https://en.wikipedia.org/wiki/2026–27_Lebanese_Premier_League ; https://www.annahar.com/sports/341441/ (31/8/2026: gruppi da 6, altre 10 gare, punti dimezzati)
+    _f("Lebanon", "Premier League", 1, squadre=12, giornate=22, dopo="poi 10 nei gruppi da 6 (punti dimezzati)", tagli=(6,), dimezzati=True,
+       zone=((1, 1, "titolo"), (11, 12, "retrocessione")),
+       note="mezzo punto arrotondato per eccesso; 2 retrocesse (decisione della federazione del 26/8/2026); "
+            "fonte: Wikipedia 2026-27 e An-Nahar del 31/8/2026, letti il 30/12/2026"),
+    # https://www.qfa.qa/competition/league/qatar-stars-league (12 squadre, andata e ritorno, 11ª spareggio, 12ª retrocessa) ; https://en.wikipedia.org/wiki/2026–27_Qatar_Stars_League
+    _f("Qatar", "Stars League", 1, squadre=12, giornate=22, zone=((1, 1, "titolo"), (2, 3, "coppe"), (11, 11, "playout"), (12, 12, "retrocessione")),
+       note="11ª allo spareggio con la 2ª della seconda serie; 5ª e 6ª alla coppa del Golfo, un posto alla vincitrice della coppa nazionale; "
+            "fonte: federazione QFA (formato, 22 giornate = andata e ritorno fra 12) e Wikipedia 2026-27 (coppe), lette il 30/12/2026"),
+    # https://www.nesabishii.com/news/zuqiu/3255.html (calendario 2027 della federazione: 30 giornate, 26/2-23/10)
+    # https://www.thepaper.cn/newsDetail_forward_34448527 (10/11/2026: 16 squadre, 2 promosse e 2 retrocesse) ; https://en.wikipedia.org/wiki/2027_Chinese_Super_League
+    _f("China", "Super League", 1, squadre=16, giornate=30, zone=((1, 1, "titolo"), (15, 16, "retrocessione")),
+       note="stagione 2027 dal 26/2 al 23/10/2027; da verificare: posti nelle coppe asiatiche oltre la 1ª ed eventuali penalizzazioni; "
+            "fonte: calendario della federazione (novembre 2026), The Paper sulla riunione della lega del 10/11/2026, Wikipedia 2027, letti il 30/12/2026",
+       ricontrollo="febbraio 2027, prima del via, per i posti nelle coppe e le penalizzazioni"),
+    # https://c.m.163.com/news/a/LBDCI9AR0556BPN5.html (2027: 16 squadre, 30 giornate, 6/3-6/11, 1,5 retrocesse) ; https://www.nesabishii.com/news/zuqiu/3255.html
+    # https://en.wikipedia.org/wiki/2026_China_League_One
+    _f("China", "League One", 2, squadre=16, giornate=30, zone=((1, 2, "promozione"), (15, 15, "playout"), (16, 16, "retrocessione")),
+       note="stagione 2027 dal 6/3 al 6/11/2027; 15ª allo spareggio con la 4ª di League Two; nel 2026 lo spareggio era della 14ª e scendevano 15ª e 16ª; dal 2028 18 squadre; "
+            "fonte: NetEase sulla riunione della lega del 10/11/2026 e calendario della federazione, letti il 30/12/2026",
+       ricontrollo="febbraio 2027, prima del via"),
+    # https://www.mongolianfootball.com/single-post/2026-interim-league-matchday-1-concludes ; https://www.mongolianfootball.com/single-post/season-recap-mff-interim-league-2026
+    # Stagione finita a meta' novembre 2026. Il 2027 parte ad aprile con 10 squadre: formato non pubblicato
+    _f("Mongolia", "Premier League", 1, squadre=9, giornate=8, dopo="poi gruppi 1ª-5ª e 6ª-9ª, andata e ritorno", tagli=(5,), zone=((1, 1, "titolo"),),
+       note="stagione di passaggio 2026 (settembre-novembre), finita, nessuna retrocessione; il 2027 parte ad aprile con 10 squadre; "
+            "da verificare: formato 2027, punti alla divisione 2026 e gare totali (una fonte dice 14 per squadra, il gruppo 1ª-5ª ne darebbe 16); "
+            "fonte: Mongolian Football Central (settembre e novembre 2026), letta il 30/12/2026",
+       ricontrollo="fine marzo 2027, per la stagione 2027"),
+    # https://en.wikipedia.org/wiki/2026_K_League_2 ; https://www.newspim.com/news/view/20261027001017 (play-off, 27/10/2026)
+    # 2027: https://www.news1.kr/sports/soccer/6403498 (30/12/2026, Paju escluso) ; https://en.wikipedia.org/wiki/2027_K_League_2 (14 squadre e 39 giornate, senza fonte citata)
+    _f("South-Korea", "K League 2", 2, squadre=17, giornate=32, zone=((1, 2, "promozione"), (3, 6, "playoff")),
+       playoff="3ª-6ª e 4ª-5ª, poi finale, gara secca in casa della meglio piazzata",
+       note="stagione 2026, finita, nessuna retrocessa (lo spareggio con la terza serie non si è giocato); da verificare per il 2027 (via il 27/2): squadre "
+            "(14 dopo l'esclusione di Paju del 30/12/2026), giornate (39 secondo Wikipedia, senza conferma della lega), promozioni; il Sangmu non può salire; "
+            "fonte: Wikipedia 2026, Newspim del 27/10/2026, News1 del 30/12/2026, lette il 30/12/2026",
+       ricontrollo="febbraio 2027, prima del via, per la stagione 2027"),
+    # https://www.fathailand.org/news-detail/KxpY8 (3/12/2026: 18 squadre, 1ª-2ª promosse, 3ª-6ª play-off) ; https://soccerthai.com/league/thai-league-2/ (34 giornate, 3 retrocesse)
+    # https://en.wikipedia.org/wiki/2026–27_Thai_League_2 (zone 16-18)
+    _f("Thailand", "Thai League 2", 2, squadre=18, giornate=34, zone=((1, 2, "promozione"), (3, 6, "playoff"), (16, 18, "retrocessione")),
+       playoff="3ª-6ª e 4ª-5ª, poi finale, andata e ritorno",
+       note="fonte: federazione FAT del 3/12/2026 (promozioni, play-off), SoccerThai e Wikipedia 2026-27 (34 giornate, 3 retrocesse), lette il 30/12/2026"),
+    # --- Europa ---------------------------------------------------------------------------------------------
+    # https://www.mynewsdesk.com/se/sef/pressreleases/spelordningen-klar-foer-superettan-2027-3491251 (23/12/2026: 2027, 16 squadre, 30 giornate, 3/4-6/11)
+    # https://en.wikipedia.org/wiki/2026_Superettan (zone)
+    _f("Sweden", "Superettan", 2, squadre=16, giornate=30, zone=((1, 2, "promozione"), (3, 4, "playoff"), (13, 14, "playout"), (15, 16, "retrocessione")),
+       playoff="3ª contro 4ª, la vincente allo spareggio con una squadra di Allsvenskan",
+       note="squadre e giornate della stagione 2027 (dal 3-4/4 al 6/11/2027); zone della stagione 2026, da verificare: nessun cambio per il 2027; "
+            "13ª e 14ª allo spareggio andata e ritorno con le seconde di Ettan; fonte: lega SEF del 23/12/2026 e Wikipedia 2026, lette il 30/12/2026",
+       ricontrollo="marzo 2027, prima del via, per le zone"),
+    # https://www.fotball.no/turneringer/obosligaen/2026/slik-spilles-obos-ligaen-2027 (23/12/2026: 16 squadre, 30 giornate) ; https://no.wikipedia.org/wiki/OBOS-ligaen_2027 (zone 2027)
+    # https://en.wikipedia.org/wiki/2026_Norwegian_First_Division (formato dei play-off)
+    _f("Norway", "1. Division", 2, squadre=16, giornate=30, zone=((1, 2, "promozione"), (3, 6, "playoff"), (14, 14, "playout"), (15, 16, "retrocessione")),
+       playoff="5ª-6ª, poi contro la 4ª, poi contro la 3ª, gara secca; la vincente allo spareggio andata e ritorno con la 14ª di Eliteserien",
+       note="stagione 2027 dal 3-5/4 al 7/11/2027; formato dei play-off della stagione 2026; "
+            "fonte: federazione NFF del 23/12/2026 e Wikipedia (no) 2027, lette il 30/12/2026",
+       ricontrollo="marzo 2027, prima del via, per il formato dei play-off"),
+    # https://sportske.net/vest/domaci-fudbal/nikad-jaca-prva-liga-srbije-raspored-i-propozicije-za-sezonu-2026-27-577293 (19/6/2026) ; https://fkjagodina.org.rs/prva-liga-srbije/ (punti)
+    # https://en.wikipedia.org/wiki/2026–27_Serbian_First_League
+    _f("Serbia", "Prva Liga", 2, squadre=16, giornate=30, dopo="poi 5 (prime 6) o 9 (7ª-16ª)", tagli=(6,), punti_fase="interi",
+       zone=((1, 2, "promozione"), (11, 16, "retrocessione")),
+       note="sola andata nella seconda fase; 6 retrocesse; promozione con licenza, niente spareggi; "
+            "fonte: Sportske.net del 19/6/2026 (formato), sito FK Jagodina (punti interi), Wikipedia 2026-27, letti il 30/12/2026"),
+    # https://sport-vt.com/okontchatelno-vtora-liga-ot-18-otbora-5-1-izpadat.html (29/6/2026, dal regolamento della federazione) ; https://vtoraliga.bg/programa/ (34 giornate, 29/5/2027)
+    # https://www.gol.bg/a/295-b-grupa/453420-iztegliha-zhrebiya-za-vtora-liga (29/6/2026) ; https://en.wikipedia.org/wiki/2026–27_Second_Professional_Football_League_(Bulgaria) (zone)
+    # Un altro articolo dello stesso giorno (gol.bg 453396) dice 4 retrocesse e 14ª allo spareggio: smentito dalle tre fonti qui sopra
+    _f("Bulgaria", "Second League", 2, squadre=18, giornate=34, zone=((1, 1, "promozione"), (2, 3, "playoff"), (13, 13, "playout"), (14, 18, "retrocessione")),
+       playoff="2ª e 3ª allo spareggio con 13ª e 12ª della Prima lega",
+       note="CSKA Sofia II e Ludogorets II non possono salire; 13ª allo spareggio con una squadra di Terza lega; dal 2027/28 16 squadre; "
+            "fonte: Sport-VT del 29/6/2026 (regolamento della federazione), sito vtoraliga.bg, Wikipedia 2026-27, letti il 30/12/2026"),
+    # https://uk.wikipedia.org/wiki/Чемпіонат_України_з_футболу_2026—2027:_перша_ліга ; https://pfl.ua/news/1699 (lega: 16 squadre, andata e ritorno)
+    _f("Ukraine", "Persha Liga", 2, squadre=16, giornate=30, zone=((1, 2, "promozione"), (3, 4, "playoff"), (13, 14, "playout"), (15, 16, "retrocessione")),
+       playoff="3ª e 4ª allo spareggio andata e ritorno con 14ª e 13ª di Premier League",
+       note="13ª e 14ª allo spareggio con 3ª e 4ª di Seconda lega; "
+            "fonte: lega PFL (giugno 2026) e Wikipedia (uk) 2026-2027, lette il 30/12/2026"),
+    # https://lt.wikipedia.org/wiki/2026_m._LFF_I_lyga (formato 2026)
+    # https://www.lff.lt/lff-vykdomasis-komitetas-patvirtino-2027-m-lietuvos-futbolo-lygu-modeli-toplygoje-10-komandu-i-lygoje-ir-ii-lygos-a-divizione-po-16/ (4/8/2026: 16 squadre anche nel 2027)
+    _f("Lithuania", "1 Lyga", 2, squadre=16, giornate=30, zone=((1, 1, "promozione"), (2, 2, "playoff"), (14, 14, "playout"), (15, 16, "retrocessione")),
+       playoff="la 2ª allo spareggio andata e ritorno con la 9ª della massima serie",
+       note="stagione 2026, finita; nel 2027 ancora 16 squadre; da verificare per il 2027: giornate e zone; 14ª allo spareggio con una squadra di Seconda lega; ci sono squadre riserva; "
+            "fonte: Wikipedia (lt) 2026 e federazione LFF del 4/8/2026, lette il 30/12/2026",
+       ricontrollo="fine febbraio 2027, dopo le licenze del 17/2/2027"),
+    # --- Nord e Centro America, Caraibi -------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2026_Canadian_Premier_League_season
+    _f("Canada", "Canadian Premier League", 1, squadre=8, giornate=28, zone=((1, 4, "playoff"),),
+       playoff="semifinali andata e ritorno, finale secca in casa della meglio piazzata",
+       note="stagione 2026, finita il 21/11 (4 volte contro ognuna); la 1ª della stagione regolare va in Concacaf Champions Cup. "
+            "Fonte: Wikipedia 2026 CPL season, controllato 30/12/2026. da verificare: formato 2027 non ancora pubblicato",
+       ricontrollo="marzo 2027, per la stagione 2027"),
+    # https://en.wikipedia.org/wiki/2026_USL_Championship_season
+    # https://www.oursportscentral.com/services/releases/usl-championship-confirms-2026-season-structure/n-6307745
+    _f("USA", "USL Championship", 2, squadre=25, giornate=30, gironi=2, zone=((1, 8, "playoff"),),
+       playoff="prime 8 di ogni conference, quarti, semifinali e finale di conference e finale, tutto gara secca",
+       note="stagione 2026, finita il 21/11: due conference (Est 13 squadre, Ovest 12), zone per conference; nessuna retrocessione indicata "
+            "dalla fonte. Fonte: Wikipedia 2026 USL Championship season, controllato 30/12/2026. "
+            "da verificare: squadre e formato 2027 non ancora pubblicati",
+       ricontrollo="febbraio 2027, per la stagione 2027"),
+    # https://emisorasunidas.com/deportes/2026/11/28/antigua-y-municipal-son-los-semifinalistas-del-apertura-2026/
+    # https://www.clarosports.com/centroamerica/futbol-cenam/la-liga-nacional-de-guatemala-cambia-su-formato-para-el-torneo-apertura-2026/
+    # https://agn.gt/liga-nacional-de-guatemala-calendario-de-la-fase-final-del-apertura-2026
+    # https://en.wikipedia.org/wiki/Liga_Guate  https://agn.gt/como-funciona-el-descenso-en-la-liga-nacional-de-guatemala/ (regola 2025/26)
+    _f("Guatemala", "Liga Nacional", 1, squadre=12, giornate=22,
+       zone=((1, 2, "playoff", "le semifinali dirette (prime 2)"), (3, 6, "playoff", "il turno preliminare (3ª-6ª)")),
+       tabella_annuale="retrocessione sulla tabella accumulata Apertura + Clausura: non calcolata",
+       playoff="3ª-6ª e 4ª-5ª andata e ritorno, poi semifinali e finale andata e ritorno; a parità passa la meglio piazzata, finale esclusa",
+       note="22 giornate per torneo; dal 2026/27 passano in 6 e non più in 8. Fonte: Emisoras Unidas 28/11/2026, Claro Sports 20/6/2026, "
+            "AGN 1/12/2026, controllato 30/12/2026. da verificare: numero di retrocesse 2026/27 (AGN per il 2025/26: ultime 2; "
+            "Wikipedia: 12ª retrocessa e 10ª-11ª allo spareggio) e posti in Copa Centroamericana",
+       ricontrollo="aprile 2027, per la retrocessione"),
+    # https://www.elsalvador.com/?p=1284553
+    # https://en.wikipedia.org/wiki/2026%E2%80%9327_Primera_Divisi%C3%B3n_de_El_Salvador
+    # https://diario.elmundo.sv/deportes/fesfut-anuncia-que-primera-division-tendra-10-equipos-y-lanza-una-nueva-liga-de-ascenso
+    _f("El-Salvador", "Primera Division", 1, squadre=12, giornate=22,
+       zone=((1, 2, "playoff", "le semifinali dirette (prime 2)"), (3, 6, "playoff", "i quarti (3ª-6ª)")),
+       tabella_annuale="coppe (terzo posto) e retrocessione sulla tabella accumulata Apertura + Clausura: non calcolate",
+       playoff="quarti (3ª-6ª e 4ª-5ª) e semifinali andata e ritorno, finale secca; a parità passa la meglio piazzata",
+       note="22 giornate per torneo; campioni di Apertura e Clausura in Copa Centroamericana. Fonte: elsalvador.com 21/7/2026 e "
+            "Wikipedia 2026/27, controllato 30/12/2026. da verificare: se e quante squadre retrocedono nel 2026/27 (promozioni bloccate "
+            "nel 2026/27 e 2027/28, massima serie da ridurre a 10: El Mundo 7/5/2026)",
+       ricontrollo="aprile 2027, per la retrocessione"),
+    # https://www.laprensa.hn/deportes/torneo-apertura-nuevo-formato-grupos-liguilla-repechaje-liga-nacional-EA31575537
+    # https://www.laprensa.hn/deportes/formato-liga-nacional-descenso-torneo-apertura-2026-DE31178209
+    # https://en.wikipedia.org/wiki/2026%E2%80%9327_Honduran_Liga_Nacional
+    _f("Honduras", "Liga Nacional", 1, squadre=12, giornate=16,
+       zone=((1, 2, "playoff", "le semifinali dirette (prime 2)"), (3, 6, "playoff", "il repechaje (3ª-6ª)"), (12, 12, "playout")),
+       tabella_annuale="solo per le coppe (campioni dei due tornei e le 2 migliori della tabella aggregata): non calcolate",
+       playoff="repechaje (3ª-6ª e 4ª-5ª), semifinali e finale andata e ritorno; niente più triangolari",
+       note="due gruppi da 6 ma classifica unica: 10 partite nel gruppo e 6 con l'altro. L'ultima dell'Apertura e l'ultima del Clausura allo "
+            "spareggio, chi perde retrocede; ultima in entrambi: retrocessa diretta; l'ultima dell'Apertura si salva se arriva alle "
+            "semifinali del Clausura e il posto passa alla penultima. Fonte: La Prensa 22/6 e 31/7/2026, Wikipedia 2026/27 "
+            "(stesso formato nel Clausura), controllato 30/12/2026"),
+    # https://rsssf.org/tablesn/nica2027.html  https://en.wikipedia.org/wiki/2026%E2%80%9327_Liga_Primera
+    _f("Nicaragua", "Primera Division", 1, squadre=10, giornate=18,
+       zone=((1, 2, "playoff", "le semifinali dirette (prime 2)"), (3, 6, "playoff", "il repechaje (3ª-6ª)")),
+       tabella_annuale="retrocessione sulla tabella generale Apertura + Clausura: non calcolata",
+       playoff="repechaje gara secca (3ª-6ª e 4ª-5ª), semifinali e finale andata e ritorno",
+       note="18 giornate per torneo. Fonte: RSSSF 21/12/2026, controllato 30/12/2026. da verificare: retrocessione 2026/27 (nel 2025/26 ultima "
+            "retrocessa e penultima allo spareggio con la 2ª della Liga Ascenso) e posti in Copa Centroamericana",
+       ricontrollo="aprile 2027, per la retrocessione"),
+    # https://www.teletica.com/nacional/primera-division-volvera-a-tener-12-equipos-hasta-dentro-de-un-ano_409653
+    # https://www.nacion.com/puro-deporte/estas-son-todas-las-fechas-de-diciembre-para-el/DMDEHQROP5FMPMW36IYOIN675U/story/
+    # https://www.nacion.com/puro-deporte/los-clubes-grandes-que-han-luchado-por-no/LTGPDBQ2ZRAUPARLV6SL7XZJN4/story/ (tabella accumulata)
+    _f("Costa-Rica", "Primera División", 1, squadre=10, giornate=18, zone=((1, 4, "playoff", "le semifinali (prime 4)"),),
+       tabella_annuale="retrocessione sulla tabella accumulata Apertura + Clausura: non calcolata",
+       playoff="semifinali e finale di seconda fase andata e ritorno; se non la vince la 1ª della stagione regolare, gran finale andata e ritorno contro di lei",
+       note="18 giornate per torneo; il 1° posto vale la gran finale. Fonte: Teletica 28/5/2026, La Nación dicembre 2026, controllato 30/12/2026. "
+            "da verificare: numero di retrocesse 2026/27 (ritorno a 12 squadre nel 2027/28 allo studio) e posti in Copa Centroamericana",
+       ricontrollo="aprile 2027, per la retrocessione"),
+    # https://www.panamaamerica.com.pa/deportes/veraguas-ante-arabe-tauro-contra-cai-en-playoffs-1282109
+    # https://www.panamaamerica.com.pa/deportes/tauro-ante-plaza-amador-y-san-francisco-frente-arabe-unido-asi-se-jugaran-las-semifinales-de-la-lpf-1282299
+    # https://www.panamaamerica.com.pa/arabe-unido-y-plaza-amador-van-por-el-titulo-de-apertura-2026-1282737
+    # https://en.wikipedia.org/wiki/Liga_LPF
+    _f("Panama", "Liga Panameña de Fútbol", 1, squadre=12, giornate=16, gironi=2,
+       zone=((1, 1, "playoff", "la semifinale diretta (prima della conference)"), (2, 3, "playoff", "il repechaje (2ª-3ª della conference)")),
+       playoff="repechaje gara secca (2ª di una conference contro 3ª dell'altra), semifinali andata e ritorno, finale secca",
+       note="due conference da 6 (Este, Oeste), zone per conference; 16 giornate per torneo: 10 nella conference e 6 con l'altra. Stagione "
+            "2026/27: Apertura luglio-dicembre 2026, Clausura 2027 (il fornitore ha i nomi invertiti). Fonte: Panamá América 15, 19/11 e "
+            "dicembre 2026, Wikipedia Liga LPF, controllato 30/12/2026. da verificare: retrocessione (Wikipedia si contraddice: sospesa dal "
+            "2021, oppure ultima della tabella aggregata) e posti in Copa Centroamericana",
+       ricontrollo="gennaio 2027, per la retrocessione"),
+    # https://zolfm.com/noticia/liga-dominicana-de-futbol-2026-2027-inicia-el-22-de-agosto
+    # https://rsssf.org/tablesd/domrep2027.html
+    _f("Dominican-Republic", "Liga Mayor", 1, squadre=8, giornate=14, zone=((1, 4, "playoff", "le semifinali (prime 4)"),),
+       playoff="semifinali e finale andata e ritorno",
+       note="Apertura (22/8-13/12/2026) e Clausura (9/1-17/4/2027), 14 giornate per torneo. Fonte: ZolFM 1/7/2026 e RSSSF 16/12/2026, "
+            "controllato 30/12/2026. da verificare: retrocessione, posti in Caribbean Cup ed eventuale finale tra i campioni dei due tornei",
+       ricontrollo="aprile 2027, per coppe e retrocessione"),
+    # https://en.wikipedia.org/wiki/2026%E2%80%9327_Liga_de_Expansi%C3%B3n_MX_season
+    _f("Mexico", "Liga de Expansión MX", 2, squadre=16, giornate=15, zone=((1, 8, "playoff", "la liguilla (prime 8)"),),
+       tabella_annuale="nessuna promozione né retrocessione (sospese); tabella dei quozienti solo per le multe",
+       playoff="quarti, semifinali e finale andata e ritorno; a parità nei quarti e in semifinale passa la meglio piazzata; niente play-in",
+       note="15 giornate per torneo, Clausura con lo stesso formato; l'ultima della tabella dei quozienti non può giocare la liguilla del "
+            "Clausura 2027. Fonte: Wikipedia 2026/27, controllato 30/12/2026"),
+    # --- Sud America ----------------------------------------------------------------------------------------
+    # https://en.wikipedia.org/wiki/2027_Liga_AUF_Uruguaya
+    # https://www.espn.com.ar/futbol/uruguay/nota/_/id/17673942/fixture-torneo-inicial-penarol-nacional-copa-liga-auf-2027-fecha-hora-resultados-partidos
+    # https://en.wikipedia.org/wiki/2026_Liga_AUF_Uruguaya
+    _f("Uruguay", "Primera División - Apertura", 1, squadre=16, giornate=15, zone=((1, 1, "titolo", "il primo posto dell'Apertura"),),
+       tabella_annuale="titolo e coppe sulla tabella annuale (Copa de la Liga + Apertura + Clausura), retrocessione delle ultime 3 sulla media "
+                       "punti 2026 e 2027: non calcolati",
+       playoff="vincitrice Apertura contro vincitrice Clausura in semifinale secca, poi finale andata e ritorno con la 1ª della tabella annuale",
+       note="stagione 2027: Copa de la Liga AUF (ex Intermedio, 2 gruppi da 8, 7 giornate) dal 22/1 al 14/3, Apertura 20/3-4/7 (girone unico di "
+            "sola andata), Clausura agosto-novembre. Fonte: ESPN 24/12/2026 e Wikipedia 2027, controllato 30/12/2026. da verificare: fase "
+            "finale 2027 (scritta quella giocata nel 2026)",
+       ricontrollo="marzo 2027, prima dell'Apertura"),
+    # https://en.wikipedia.org/wiki/2026_Uruguayan_Segunda_Divisi%C3%B3n_season
+    # https://www.elobservador.com.uy/futbol/el-fixture-la-segunda-division-2026-mira-como-se-jugara-la-temporada-del-ascenso-los-cruces-del-torneo-competencia-y-la-fase-regular-n6035773
+    _f("Uruguay", "Segunda División", 2, squadre=14, giornate=26, zone=((1, 2, "promozione"), (3, 6, "playoff")),
+       tabella_annuale="posizioni sulla tabella annuale (Torneo Competencia + fase regolare); retrocessione delle ultime 2 sulla media punti di 2 "
+                       "stagioni: non calcolata",
+       playoff="semifinali e finale andata e ritorno per la terza promozione",
+       note="stagione 2026, finita il 5/12: prima il Torneo Competencia (2 gruppi da 7, 6 giornate, i punti si portano), poi 26 giornate. "
+            "Il campione del Competencia va ai play-off: se non è tra le prime 6 prende il posto della 6ª. Fonte: El Observador 27/2/2026 e "
+            "Wikipedia 2026, controllato 30/12/2026. da verificare: formato 2027 (proposta di passare a 16 squadre, non confermata)",
+       ricontrollo="febbraio 2027, per la stagione 2027"),
+    # https://en.wikipedia.org/wiki/2026_Liga_1_(Peru)
+    # https://libero.pe/futbol-peruano/liga-1/2026/12/25/liga-1-2027-formato-como-se-jugara-torneo-cuando-empieza-futbol-peruano-1953644
+    _f("Peru", "Primera División", 1, squadre=18, giornate=17, zone=((1, 1, "titolo", "il primo posto del torneo"),),
+       tabella_annuale="play-off, coppe e retrocessione (ultime 2) sulla tabella accumulata Apertura + Clausura: non calcolati",
+       playoff="vincitrici di Apertura e Clausura (se tra le prime 8 dell'accumulata) e le 2 migliori dell'accumulata: semifinali e finale "
+               "andata e ritorno; chi vince un torneo ed è 1ª nell'accumulata va in finale",
+       note="stagione 2026, finita il 13/12: 17 giornate per torneo. Fonte: Wikipedia 2026 Liga 1, controllato 30/12/2026. da verificare: formato "
+            "2027 non deciso (due gruppi zonali e 3 retrocessioni solo proposti: Líbero 25/12/2026; via previsto il 22-23/1)",
+       ricontrollo="gennaio 2027, prima del via della stagione 2027"),
+    # https://en.wikipedia.org/wiki/2026_Liga_FUTVE
+    _f("Venezuela", "Primera División", 1, squadre=14, giornate=13, dopo="poi 6 nei quadrangolari (prime 8)",
+       zone=((1, 8, "playoff", "i quadrangolari (prime 8)"),), punti_fase="da_zero", gruppi={"Quadrangular": ((1, 1, "finale"),)},
+       tabella_annuale="coppe e retrocessione (ultima) sulla tabella aggregata delle due fasi regolari: non calcolate",
+       playoff="2 quadrangolari da 4 andata e ritorno, vincitrici in finale secca; gran finale andata e ritorno tra i campioni di Apertura e Clausura",
+       note="stagione 2026, finita il 12/12: 13 giornate per torneo. Fonte: Wikipedia 2026 Liga FUTVE, controllato 30/12/2026. da verificare: "
+            "formato 2027 non ancora pubblicato",
+       ricontrollo="gennaio 2027, per la stagione 2027"),
+    # https://www.noticiascaracol.com/golcaracol/futbol-colombiano/arranca-el-torneo-de-ascenso-en-colombia-y-asi-se-jugara-guia-para-entenderlo-so35
+    # https://www.winsports.co/futbol-colombiano/noticias/ojo-con-la-reclasificacion-asi-se-definiran-los-ascensos-en-el-fpc-453455
+    # https://www.publimetro.co/deportes/2026/11/28/con-el-ascenso-del-quindio-quienes-disputaran-el-segundo-ascenso-en-el-futbol-colombiano/
+    # https://www.winsports.co/futbol-colombiano/noticias/calendario-completo-de-cuadrangulares-del-torneo-betplay-2026-2-473429
+    _f("Colombia", "Primera B", 2, squadre=16, giornate=15, dopo="poi 6 nei quadrangolari (prime 8)",
+       zone=((1, 8, "playoff", "i quadrangolari (prime 8)"),), gruppi={"Quadrangular": ((1, 1, "finale"),)},
+       tabella_annuale="promozioni (2) decise a fine anno con i campioni dei due tornei e la tabella di riclassificazione: non calcolate; "
+                       "nessuna retrocessione indicata dalle fonti",
+       playoff="2 quadrangolari da 4 andata e ritorno, vincitrici in finale andata e ritorno; a fine anno gran finale tra i due campioni e "
+               "spareggio andata e ritorno per la seconda promozione",
+       note="stagione 2026, finita l'8/12: 15 giornate per torneo. Il campione di un torneo che è 1° o 2° nella riclassificazione sale diretto "
+            "(Quindío), senza gran finale. Fonte: Gol Caracol 22/1/2026, Win Sports e Publimetro novembre 2026, controllato 30/12/2026. "
+            "da verificare: partenza da zero punti nei quadrangolari (prime 2 con il «punto invisibile») e formato 2027 della B",
+       ricontrollo="gennaio 2027, per la stagione 2027"),
+    # https://www.primicias.ec/deportes/ligapro/asi-quedaron-definidos-hexagonales-ascenso-descenso-serie-b-ligapro-130276/
+    # https://www.elcomercio.com/deportes/futbol/serie-b-ecuador-ascenso-tres-filiales/
+    _f("Ecuador", "Liga Pro Serie B", 2, squadre=12, giornate=22, dopo="poi 10 negli esagonali (prime 6, ultime 6)", tagli=(6,), punti_fase="interi",
+       gruppi={"Promotion Group": ((1, 2, "promozione"),), "Relegation Group": ((-2, -1, "retrocessione"),)},
+       note="stagione 2026, finita a fine ottobre; le squadre filiali (Independiente Juniors, San Antonio) non possono salire: il posto passa alla "
+            "successiva. Fonte: Primicias 14/8/2026, controllato 30/12/2026. da verificare: formato 2027 della Serie B (la riforma approvata il "
+            "29/9/2026 riguarda la Serie A)",
+       ricontrollo="febbraio 2027, per la stagione 2027"),
+    # https://www.lanacion.com.py/futboledicion-impresa/2026/12/15/el-fixture-ya-fue-elaborado/
+    # https://en.wikipedia.org/wiki/2026_APF_Divisi%C3%B3n_Intermedia
+    _f("Paraguay", "Division Intermedia", 2, squadre=16, giornate=30, zone=((1, 2, "promozione"),),
+       tabella_annuale="retrocessione delle ultime 3 sulla media punti di 3 stagioni: non calcolata",
+       note="stagione 2027, dal 26/3 al 30/10, stesso formato del 2026: girone unico andata e ritorno, niente play-off. "
+            "Fonte: La Nación (Paraguay) 15/12/2026 e Wikipedia 2026, controllato 30/12/2026"),
 )
 # fmt: on
 
 # Controllo del CF del 18/12/2026: le righe qui restano «da verificare». Il 18/12 sera ne restavano 9; il 19/12 il CF ne
 # ha chiuse 7 e poi le ultime 2 (Turchia 2. Lig e Bulgaria): dal 19/12 la tabella e' tutta verificata. Una riga nuova
 # ancora da controllare va scritta qui.
-DA_CONTROLLARE: frozenset[tuple[str, str]] = frozenset()
+# 30/12/2026: 55 righe nuove (tutti i 143 campionati ammessi). Restano da controllare le tre con le fonti in disaccordo o
+# con un formato 2027 che cambia di sicuro: finche' sono qui non danno il «fine campionato».
+DA_CONTROLLARE: frozenset[tuple[str, str]] = frozenset({
+    ("Israel", "Liga Leumit"),
+    ("Mongolia", "Premier League"),
+    ("South-Korea", "K League 2"),
+})
 FORMATS = tuple(f if (f.country, f.league) in DA_CONTROLLARE else replace(f, verificato=True) for f in FORMATS)
 
 

@@ -77,12 +77,13 @@ from app.models.analyst_capitolato import (
     AnalystWeather,
 )
 from app.models.analyst_progression import (
+    AnalystCapitalMove,
     AnalystProgression,
     AnalystProgressionEntry,
     AnalystProgressionLog,
     AnalystProgressionMonth,
 )
-from app.models.analyst_segni import AnalystSegniEntry, AnalystSegniLog, AnalystSegniProgression
+from app.models.analyst_segni import AnalystPaperBank, AnalystSegniEntry, AnalystSegniLog, AnalystSegniProgression
 from app.models.analyst_news import AnalystNewsSearch
 from app.models.analyst_sign_daily import AnalystSignDaily
 from app.models.push_notification import PushEvent, PushPrefs, PushSubscription
@@ -168,9 +169,11 @@ from app.models.cecchino_v5 import (  # Cecchino V5: giocate degli specialisti, 
 )
 
 __all__ = [
+    "AnalystCapitalMove",
     "AnalystProgression",
     "AnalystProgressionEntry",
     "AnalystProgressionLog",
+    "AnalystPaperBank",
     "AnalystSegniEntry",
     "AnalystSegniLog",
     "AnalystNewsSearch",

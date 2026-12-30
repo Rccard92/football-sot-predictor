@@ -14,6 +14,9 @@
 - Le X PT gia' finite nella progressione del mese dopo la regola (17/12/2026, 12:32) restano dove sono, segnate
   «fuori regola»; quelle di prima no.
 Dove e' finita la giocata si salva in analyst_entries.segni_json.
+
+Dal 30/12/2026 (Word unico, punto 8) le Segni sono in PROVA: dest «segni» con mode «carta» vuol dire giocata in prova,
+con la sua puntata sulla cassa di prova; la scheda del Diario resta senza euro.
 """
 
 from __future__ import annotations
@@ -77,6 +80,7 @@ def _virtual(user_id: int, kind: str, now: datetime, bank: Decimal = AUTO_BANK) 
     return AnalystSegniProgression(
         user_id=user_id, kind=kind, initial_bank=bank, mode=S.KINDS[kind]["start_mode"], exposure_pct=S.EXPOSURE_DEFAULT,
         manual_pause=False, resumed_at=None, opened_at=now, opened_by=None,
+        paper_spans=[[now.isoformat(), None]] if S.KINDS[kind]["start_mode"] == S.MODE_PAPER else None,
     )
 
 

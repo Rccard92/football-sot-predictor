@@ -96,6 +96,7 @@ from app.services.analyst.news_db import search as news_search_run
 from app.services.analyst.segni_auto import is_segni_market
 from app.services.analyst.segni_auto import place as segni_place
 from app.services.analyst.storico import attach_storico, data_check, storico_map, storico_to_save
+from app.services.analyst.version import CHANGELOG, VERSION
 from app.services.analyst.live_entries import CHECK_OK as LIVE_CHECK_OK
 from app.services.analyst.live_entries import CHECK_TO_VERIFY as LIVE_CHECK_TO_VERIFY
 from app.services.analyst.live_entries import LIVE_RULES_CHECKED, LIVE_WINDOW, LiveDataError, build_live_json, live_sign_state
@@ -290,6 +291,9 @@ def meta(principal: Principal = Depends(journal_principal)) -> dict[str, Any]:
         "news_answers": NEWS_ANSWERS,
         "news_version": NEWS_VERSION,
         "risk_note_min": RISK_NOTE_MIN,
+        # 30/12/2026 (punto 7): versione in uso e registro delle modifiche
+        "version": VERSION,
+        "changelog": CHANGELOG,
         "exception_min": EXCEPTION_MIN,
         "photos": {"max": MAX_PHOTOS, "max_mb": MAX_BYTES // (1024 * 1024), "caption_min": MIN_CAPTION},
     }
@@ -1002,13 +1006,82 @@ def get_field_counts(day: date | None = None, principal: Principal = Depends(jou
     return {"day": day.isoformat(), "computed_at": _now().isoformat(), "counts": field_counts(rows, evaluations)}
 
 
+def _kpi_check(db: Session, day: date) -> dict[str, Any]:
+    """Segnali KPI del giorno (30/12/2026, punto 1): errore se ci sono partite idonee e nessun segnale salvato."""
+    from app.services.analyst.data_health import ERROR, OK
+    from app.services.cecchino.cecchino_kpi_signals_catchup import daily_counts
+
+    d = daily_counts(db, day, day)[0]
+    bad = bool(d["eligible_fixtures"]) and not d["signals"]
+    return {
+        "key": "segnali_kpi",
+        "label": f"Segnali KPI del giorno: {d['signals']} su {d['eligible_fixtures']} partite",
+        "rule": "30/12 punto 1",
+        "status": ERROR if bad else OK,
+        "count": 1 if bad else 0,
+        "total": d["eligible_fixtures"],
+        "items": [f"{day:%d/%m/%Y}: {d['eligible_fixtures']} partite idonee, nessun segnale"] if bad else [],
+    }
+
+
+@router.get("/kpi-signals")
+def get_kpi_signals(date_from: date | None = None, date_to: date | None = None, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Diagnostica dei segnali KPI giorno per giorno (al massimo 92 giorni). Senza date: gli ultimi 31."""
+    from datetime import timedelta
+
+    from app.services.cecchino.cecchino_kpi_signals_catchup import daily_counts
+
+    end = date_to or _rome_today()
+    start = date_from or end - timedelta(days=30)
+    if start > end or (end - start).days > 91:
+        raise HTTPException(status_code=400, detail="Periodo non valido (al massimo 92 giorni)")
+    days = daily_counts(db, start, end)
+    return {"from": start.isoformat(), "to": end.isoformat(), "days": days, "signals": sum(d["signals"] for d in days)}
+
+
+@router.get("/capital")
+def get_capital(principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Registro del capitale (30/12/2026, punto 10): l'analista vede il suo, l'amministratore tutti."""
+    from app.services.analyst.capital import payload
+    from app.services.analyst.progression_db import ensure_month_closes
+
+    now = _now()
+    scope = _scope(principal, None)
+    settle_entries(db, user_id=scope, now=now)
+    ensure_month_closes(db, now)
+    return {**payload(db, scope, now), "is_admin": principal.is_admin}
+
+
+@router.get("/release")
+def get_release(principal: Principal = Depends(journal_principal)) -> dict[str, Any]:
+    """Controlli di rilascio della versione in uso, con il dettaglio."""
+    from app.services.analyst.release_check import current
+
+    if not principal.is_admin:
+        raise HTTPException(status_code=403, detail="Solo gli amministratori")
+    return current()
+
+
+def _health_today(db: Session, day: date) -> dict[str, Any]:
+    """Salute dei dati; quella di oggi resta come confronto per la prossima versione (controlli di rilascio)."""
+    from app.services.analyst.release_check import remember_health
+
+    out = _health(db, day)
+    if day == _rome_today():
+        try:
+            remember_health(db, day.isoformat(), out["checks"])
+        except Exception:  # noqa: BLE001
+            db.rollback()
+    return out
+
+
 def _health(db: Session, day: date) -> dict[str, Any]:
     from app.services.analyst.data_health import ERROR, TO_CHECK, data_health
 
     rows = day_rows(db, day)
     rules = load_rules(db)
     evaluations = {r["today_fixture_id"]: evaluate_row(rules, r) for r in rows}
-    checks = data_health(rows, evaluations)
+    checks = [*data_health(rows, evaluations), _kpi_check(db, day)]
     return {
         "day": day.isoformat(),
         "computed_at": _now().isoformat(),
@@ -1022,7 +1095,7 @@ def _health(db: Session, day: date) -> dict[str, Any]:
 @router.get("/data-health")
 def get_data_health(day: date | None = None, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Riquadro «Salute dei dati» del Report (risposta 5 di Giovanni, 05/12/2026 sera): i controlli permanenti."""
-    return _health(db, day or _rome_today())
+    return _health_today(db, day or _rome_today())
 
 
 def _health_token(authorization: str | None = Header(default=None), key: str | None = None) -> None:
@@ -1052,7 +1125,7 @@ def get_data_health_guard(day: date | None = None, db: Session = Depends(get_db)
     tabella dei formati da controllare."""
     from app.services.analyst.formats import all_formats
 
-    return {**_health(db, day or _rome_today()), "formats": all_formats()}
+    return {**_health_today(db, day or _rome_today()), "formats": all_formats()}
 
 
 @router.get("/answer-stats")
@@ -1175,10 +1248,7 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         news_json = news_for_save(db, body.get("news"), user.id, fixture_id, market_key, now)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    if not live:
-        # in live «cosa potrebbe smentire» si puo' lasciare vuoto: conta la velocita'
-        if len(risk_note) < RISK_NOTE_MIN:
-            raise HTTPException(status_code=400, detail=f"Scrivi cosa potrebbe smentire questa giocata (almeno {RISK_NOTE_MIN} caratteri)")
+    # 30/12/2026 (risposta 4 di Giovanni): «cosa potrebbe smentire» e la notizia sono facoltativi
     rules = load_rules(db)
     _row, sign, alerts = _sign_context(db, fx, market_key, rules)
     # ritocchi del 17/12/2026: lo storico mostrato nella scheda (segno pre-gara) e i «dati da verificare» si salvano
@@ -1264,8 +1334,10 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         news_json=news_json,
         storico_json=storico_json,
         data_check_json=data_check_json,
+        tool_version=VERSION,
         **live_fields,
     )
+    entry.advice_json = _advice_safe(db, entry, sign, now)
     # progressioni Segni automatiche (20/12/2026): la X e la X PT non prendono la puntata dalla finestra; la fissa
     # la progressione Segni (soldi veri) o resta vuota (carta)
     segni_play = is_segni_market(market_key)
@@ -1282,6 +1354,41 @@ def create_entry(body: dict[str, Any], principal: Principal = Depends(journal_pr
         segni = segni_place(db, entry, _now(), _cap_reason(body), user.id)
     db.refresh(entry)
     return {"entry": entry_payload(entry), "segni": segni}
+
+
+def _advice_safe(db: Session, entry: AnalystEntry, sign: dict[str, Any] | None, now: datetime) -> dict[str, Any] | None:
+    """Consigli del tool per la giocata (30/12/2026, punto 12). Non devono mai impedire di salvare."""
+    from app.services.analyst.advice import build, tool_prob
+
+    try:
+        qc = float((sign or {}).get("quota_cecchino") or 0)
+        prob = 100.0 / qc if qc > 1 else tool_prob(entry.tool_json)
+        with db.no_autoflush:
+            return build(db, entry, prob_pct=prob, now=now)
+    except Exception:  # noqa: BLE001
+        logger.warning("consigli del tool non calcolati", exc_info=True)
+        return None
+
+
+@router.get("/advice")
+def get_advice(
+    today_fixture_id: int, market_key: str, quota: float, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Riquadro «Consigli del tool» della finestra di salvataggio. Non scrive nulla."""
+    fx = db.get(CecchinoTodayFixture, int(today_fixture_id))
+    market = MARKET_BY_KEY.get(market_key)
+    if fx is None or market is None or principal.user is None or not quota > 1:
+        return {"advice": None}
+    _row, sign, _alerts = _sign_context(db, fx, market_key, load_rules(db))
+    entry = AnalystEntry(
+        user_id=principal.user.id, **fixture_fields(fx), market_key=market_key, market_label=market["label"], quota=quota, outcome=ENTRY_PENDING,
+        tool_json=tool_snapshot(fx, market_key, None),
+    )
+    try:
+        return {"advice": _advice_safe(db, entry, sign, _now())}
+    finally:
+        if entry in db:
+            db.expunge(entry)
 
 
 def _cap_reason(body: dict[str, Any]) -> str | None:
@@ -1657,9 +1764,7 @@ def update_entry(entry_id: int, body: dict[str, Any], principal: Principal = Dep
             entry.answers_json = answers
         if "risk_note" in body:
             risk = " ".join(str(body.get("risk_note") or "").split())
-            if len(risk) < RISK_NOTE_MIN:
-                raise HTTPException(status_code=400, detail=f"Cosa potrebbe smentire questa giocata: almeno {RISK_NOTE_MIN} caratteri")
-            entry.risk_note = risk
+            entry.risk_note = risk or None
     if "notes" in body:
         entry.notes = str(body.get("notes") or "").strip() or None
     if "minutes_spent" in body:
@@ -1673,7 +1778,7 @@ def update_entry(entry_id: int, body: dict[str, Any], principal: Principal = Dep
         if market is None:
             raise HTTPException(status_code=400, detail="Pronostico non valido")
         if market["key"] != entry.market_key and _in_combo(db, entry.id):
-            raise HTTPException(status_code=409, detail="La giocata è in una schedina della progressione: prima togli la schedina")
+            raise HTTPException(status_code=409, detail="La giocata è in una doppia della progressione: prima togli la doppia")
         if market["key"] != entry.market_key:
             # segno cambiato: la chiusura gia' letta non vale piu', il giro la rilegge
             entry.closing_quota = entry.closing_bookmaker = entry.closing_at = entry.closing_status = entry.closing_note = None
@@ -1692,7 +1797,8 @@ def update_entry(entry_id: int, body: dict[str, Any], principal: Principal = Dep
             raise HTTPException(status_code=400, detail="Inserisci la quota")
         entry.quota = quota
         refresh_clv(entry)
-    if "stake" in body:
+    if "stake" in body and not _in_register(db, entry.id):
+        # 30/12/2026 (punto 3): la puntata di una giocata in progressione e' quella del registro e non si cambia da qui
         entry.stake = _float(body["stake"], "Puntata", minimum=0.01)
     if "stake_suggested" in body:
         entry.stake_suggested = _float(body["stake_suggested"], "Puntata suggerita")
@@ -1729,6 +1835,17 @@ def update_entry(entry_id: int, body: dict[str, Any], principal: Principal = Dep
     return {"entry": entry_payload(entry)}
 
 
+def _in_register(db: Session, entry_id: int) -> bool:
+    """Giocata con una riga vera nel registro (progressione o Segni)."""
+    from app.models.analyst_progression import AnalystProgressionEntry
+    from app.models.analyst_segni import AnalystSegniEntry
+    from app.services.analyst.cassa_unica import enabled
+
+    if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.active_key == entry_id)).first() is not None:
+        return True
+    return enabled(db) and db.execute(select(AnalystSegniEntry.id).where(AnalystSegniEntry.active_key == entry_id)).first() is not None
+
+
 def _in_combo(db: Session, entry_id: int) -> bool:
     """Gamba di una schedina in progressione (12/12/2026): il segno della schedina e' quello dell'acquisto."""
     from app.services.analyst.progression_combo import active_combos, leg_ids
@@ -1743,7 +1860,7 @@ def delete_entry(entry_id: int, principal: Principal = Depends(journal_principal
     if is_locked(entry):
         raise HTTPException(status_code=400, detail="La partita è iniziata: la giocata resta nel diario")
     if _in_combo(db, entry.id):
-        raise HTTPException(status_code=409, detail="La giocata è in una schedina della progressione: prima togli la schedina")
+        raise HTTPException(status_code=409, detail="La giocata è in una doppia della progressione: prima togli la doppia")
     db.delete(entry)
     db.commit()
     return {"deleted": entry_id}
@@ -1876,11 +1993,19 @@ def reports(
         db, [e for e in rows if not e.is_live], codes, scope=_scope(principal, user_id), date_from=date_from, date_to=date_to, rule=rule, alert=alert
     )
     # 16-17/12/2026 (Capitolo 2 e risposta 4): sotto 1,45 / da 1,45 in su per analista, e quota presa contro Bet365
+    from app.services.analyst.advice import add_corrected, table as fair_table
     from app.services.analyst.report_16dic import book_compare, news_rows, quota_145
+    from app.services.analyst.report_30dic import combo_rows, paper_segni_rows, shared_rows
 
     who = _names(db, {e.user_id for e in rows})
     out["quota_145"] = quota_145(rows, _progression_money(db, rows), who)
     out["book_compare"] = book_compare(rows, who)
+    # 30/12/2026 (Word unico): doppie, Segni in prova, gare in comune e probabilita' corretta per fascia
+    scope = _scope(principal, user_id)
+    out["doppie"] = combo_rows(db, scope, date_from, date_to)
+    out["segni_prova"] = paper_segni_rows(db, scope, date_from, date_to)
+    out["shared"] = shared_rows(db, scope, date_from, date_to)
+    add_corrected(out["prob_bands"], rows, fair_table(db))
     # 16/12/2026 (Parte B): conto mensile per risposta alla domanda «Notizia dell'ultima ora?»
     out["news"] = news_rows(rows, _progression_money(db, rows), who)
     # 20/12/2026: X e X PT nella progressione del mese dopo la regola del 17/12 (restano, segnate «fuori regola»)
@@ -1917,7 +2042,8 @@ def _progression_money(db: Session, rows: list[AnalystEntry]) -> dict[int, tuple
     # 17/12/2026: le giocate nelle progressioni Segni X e X PT portano la loro puntata (una giocata sta in una sola)
     from app.models.analyst_segni import AnalystSegniEntry
 
-    for se in db.execute(select(AnalystSegniEntry).where(AnalystSegniEntry.active_key.in_(list(by_id)))).scalars():
+    # 30/12/2026: le Segni in prova non portano euro nei conti veri (hanno le loro righe, segni_prova)
+    for se in db.execute(select(AnalystSegniEntry).where(AnalystSegniEntry.active_key.in_(list(by_id)), AnalystSegniEntry.mode == "reale")).scalars():
         e = by_id.get(int(se.entry_id))
         if e is not None and se.stake and e.id not in out:
             out[e.id] = progression_money(e, se.stake, se.profit, se.quota)

@@ -42,6 +42,11 @@ DEFAULT_RULES: dict[str, Any] = {
 # Stake secondo la quota (prompt di Giovanni del 07/12/2026, punti 3 e 4): metodo «varianza uguale» riferito a 1,40
 STAKE_REF_QUOTA = Decimal("1.40")
 STAKE_COEF_CAP = Decimal("1.25")  # mai oltre il 2,5% della cassa con percentuale 2%
+# 30/12/2026 (Word unico, punto 6): sotto 1,45 la puntata e' quella a quota 1,45, mai piu' alta
+STAKE_MIN_QUOTA = Decimal("1.45")
+MONTH_PCT = Decimal("2")  # 30/12/2026 (punto 11): il 1° di ogni mese la percentuale torna al 2%
+CALO_ADVICE_PCT = Decimal("10")  # calo dall'inizio del mese che fa comparire il consiglio di scendere all'1%
+CALO_ADVICE = "Calo del 10%: valuta di scendere all'1%"
 CALO_STEPS = ((Decimal("10"), Decimal("0.50")), (Decimal("5"), Decimal("0.75")))  # calo >= soglia -> coefficiente
 
 PCT_OPTIONS = (1, 2, 3, 4, 5)
@@ -133,11 +138,10 @@ def stake_for(pct: Any, bank_morning: Any) -> Decimal:
 
 
 def coef_quota(quota: Any) -> Decimal:
-    """Coefficiente quota (07/12/2026, punto 3) = radice di (0,40 / (quota - 1)), tetto 1,25. Esatto: si arrotonda solo
-    lo stake. 1,40 -> 1; 1,36 -> 1,0541; 2,00 -> 0,6325; 1,25 -> 1,25 (tetto)."""
-    q = D(quota)
-    if q <= 1:
-        return STAKE_COEF_CAP
+    """Coefficiente quota (07/12/2026, punto 3) = radice di (0,40 / (quota - 1)). Esatto: si arrotonda solo lo stake.
+    Dal 30/12/2026 sotto 1,45 vale il coefficiente di 1,45 (0,9428): 1,30, 1,40 e 1,45 danno la stessa puntata.
+    1,50 -> 0,8944; 2,00 -> 0,6325."""
+    q = max(D(quota), STAKE_MIN_QUOTA)
     return min(((STAKE_REF_QUOTA - 1) / (q - 1)).sqrt(), STAKE_COEF_CAP)
 
 
@@ -161,7 +165,7 @@ def coef_calo(calo: Any) -> Decimal:
 
 def quota_stake(reference_bank: Any, pct: Any, quota: Any, calo_coef: Any = 1) -> Decimal:
     """Stake = cassa di riferimento x percentuale x coefficiente quota x coefficiente calo, al centesimo (punto 3).
-    961,01 al 2% a 1,36 -> 20,26; a 1,25 -> 24,03 (tetto); 895,00 a 1,30 con calo 0,50 -> 10,33."""
+    961,01 al 2% fino a quota 1,45 -> 18,12; a 2,00 -> 12,16."""
     return q2(D(reference_bank) * D(pct) / HUNDRED * coef_quota(quota) * D(calo_coef))
 
 
@@ -177,6 +181,27 @@ def calo_peak(start_peak: Any, month_start_bank: Any, rows: list["Row"]) -> Deci
     for _, bank in day_end_banks(month_start_bank, rows):
         peak = max(peak, bank)
     return q6(peak)
+
+
+def calo_advice(month_start_bank: Any, rows: list["Row"]) -> bool:
+    """Consiglio «Calo del 10%» (30/12/2026, punto 11): compare quando la cassa scende del 10% dall'inizio del mese e
+    sparisce solo quando la cassa torna sopra quella di inizio mese."""
+    start = D(month_start_bank)
+    level = start * (HUNDRED - CALO_ADVICE_PCT) / HUNDRED
+    epoch = datetime.min.replace(tzinfo=timezone.utc)
+
+    def when(r: "Row") -> datetime:
+        dt = r.settled_at or r.kickoff
+        return epoch if dt is None else (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc))
+
+    bank, on = start, False
+    for r in sorted((r for r in rows if r.profit is not None), key=when):
+        bank += D(r.profit)
+        if bank <= level:
+            on = True
+        elif bank > start:
+            on = False
+    return on
 
 
 def fmt_coef_quota(value: Any) -> str:
@@ -282,11 +307,14 @@ def combo_quota(quotas: Iterable[Any]) -> Decimal:
 
 
 def combo_effective_quota(total: Any, legs: Iterable[tuple[Any, str | None]]) -> Decimal:
-    """Quota che paga davvero (punto 6): una gamba nulla vale 1, quindi la quota totale si divide per la sua quota."""
-    q = D(total)
-    for leg_quota, outcome in legs:
-        if outcome == "void" and D(leg_quota) > 0:
-            q /= D(leg_quota)
+    """Quota che paga davvero: con una gamba nulla resta la quota dell'altra gamba (30/12/2026, punto 9)."""
+    items = list(legs)
+    left = [D(q) for q, outcome in items if outcome != "void"]
+    if len(left) == len(items):
+        return D(total)
+    q = Decimal(1)
+    for leg_quota in left:
+        q *= leg_quota
     return max(Decimal(1), q)
 
 
@@ -301,6 +329,19 @@ def combo_result(stake: Any, total: Any, legs: list[tuple[Any, str | None]]) -> 
     if all(o == "void" for o in outcomes):
         return "void", ZERO
     return "won", outcome_profit(stake, combo_effective_quota(total, legs), "won")
+
+
+def combo_clv(legs: Iterable[tuple[Any, Any, str | None]]) -> tuple[float | None, float | None]:
+    """(CLV, probabilita' attesa) della doppia da (quota presa, probabilita' di chiusura, esito) di ogni gamba:
+    (q1 x pc1) x (q2 x pc2) - 1 e pc1 x pc2. Una gamba nulla non conta. None se manca una chiusura."""
+    live = [(D(q), p) for q, p, outcome in legs if outcome != "void"]
+    if not live or any(p is None for _, p in live):
+        return None, None
+    clv = exp = Decimal(1)
+    for q, p in live:
+        clv *= q * D(p)
+        exp *= D(p)
+    return round(float(clv - 1), 4), round(float(exp), 4)
 
 
 def clv_text(clv_values: list[float]) -> str:
@@ -360,27 +401,21 @@ class MonthClose:
         return {k: f"{v:.2f}" for k, v in self.__dict__.items()}
 
 
-def close_month(start_bank: Any, end_bank: Any, hwm: Any, admin_pct: Any = 30, analyst_pct: Any = 50) -> MonthClose:
-    """Prompt P punto 7. Utile da dividere = max(0, fine - soglia); amministratori 30% e analista 50% al
-    centesimo; reinvestito = utile - amministratori - analista; cassa del mese dopo = fine - amministratori -
-    analista; nuovo massimo = cassa del mese dopo solo se l'utile e' > 0; in perdita resta da recuperare
-    soglia - fine."""
+def close_month(start_bank: Any, end_bank: Any, hwm: Any) -> MonthClose:
+    """Chiusura del mese (30/12/2026, punto 10): la cassa va avanti com'e' e non si divide niente da solo. La divisione
+    c'e' solo quando un amministratore sceglie «Riporta a 1.000 €» (capital.py). Sotto la soglia resta il conto di quanto
+    manca per tornarci."""
     start, end, h = q2(start_bank), q2(end_bank), q2(hwm)
-    dist = max(ZERO, end - h)
-    admin = q2(dist * D(admin_pct) / HUNDRED)
-    analyst = q2(dist * D(analyst_pct) / HUNDRED)
-    reinvest = dist - admin - analyst
-    nxt = end - admin - analyst
     return MonthClose(
         start_bank=start,
         end_bank=end,
         hwm_before=h,
-        distributable=q2(dist),
-        admin_share=admin,
-        reinvest=q2(reinvest),
-        analyst_share=analyst,
-        next_bank=q2(nxt),
-        hwm_after=q2(nxt) if dist > 0 else h,
+        distributable=ZERO,
+        admin_share=ZERO,
+        reinvest=ZERO,
+        analyst_share=ZERO,
+        next_bank=end,
+        hwm_after=h,
         to_recover=q2(h - end) if end < h else ZERO,
     )
 

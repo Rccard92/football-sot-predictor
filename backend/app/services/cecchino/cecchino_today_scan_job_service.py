@@ -393,6 +393,14 @@ def _run_live_registry(db: Session, job: CecchinoTodayScanJob, job_id: str) -> d
                 db.rollback()
         summary = record_predictions(db, scan_date=job.scan_date)
         settled = settle_predictions(db)
+        try:
+            # Segnali KPI: un giorno rimasto vuoto si ricrea dai dati gia' salvati (30/12/2026)
+            from app.services.cecchino.cecchino_kpi_signals_catchup import catch_up
+
+            catch_up(db, date_to=job.scan_date)
+        except Exception:  # noqa: BLE001
+            logger.exception("CecchinoTodayJob job_id=%s recupero segnali KPI fallito", job_id)
+            db.rollback()
         logger.info("CecchinoTodayJob job_id=%s live_registry=%s settled=%s", job_id, summary, settled)
     except Exception:  # noqa: BLE001
         logger.exception("CecchinoTodayJob job_id=%s live registry fallito", job_id)

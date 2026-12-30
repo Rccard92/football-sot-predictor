@@ -466,11 +466,11 @@ def news_for_save(
     db: Session, raw: Any, user_id: int, today_fixture_id: int, market_key: str, now: datetime, quota_save: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """news_json della giocata. raw = {answer, text, search_id}; la ricerca vale solo se e' dello stesso analista e
-    della stessa partita. Errore (ValueError) se manca la risposta."""
+    della stessa partita. Dal 30/12/2026 la risposta e' facoltativa (answer None = non risposta)."""
     err = N.answer_error(raw)
     if err:
         raise ValueError(err)
-    clean = N.clean_answer(raw) or {}
+    clean = N.clean_answer(raw) or {"answer": None, "text": ""}
     search_row = None
     sid = raw.get("search_id") if isinstance(raw, dict) else None
     if sid:
@@ -488,10 +488,10 @@ def news_for_save(
     return {
         "version": N.VERSION,
         "answer": clean["answer"],
-        "label": N.ANSWER_LABELS[clean["answer"]],
+        "label": N.ANSWER_LABELS.get(clean["answer"], "Non risposta"),
         "text": clean["text"],
         "proposal": proposal,
-        "changed": bool(proposal) and proposal.get("answer") != clean["answer"],
+        "changed": bool(proposal) and clean["answer"] is not None and proposal.get("answer") != clean["answer"],
         "search_id": search_row.id if search_row is not None else None,
         "search": summary,
         # 20/12/2026: la quota che conta e' quella riletta al salvataggio per il segno scelto (None in live)

@@ -56,24 +56,20 @@ NEWS_PER_TEAM = 5
 
 
 def clean_answer(raw: Any) -> dict[str, Any] | None:
-    """La risposta della domanda unica: None se manca o non e' valida (la giocata allora non si salva)."""
+    """La risposta della domanda unica: None se manca o non e' valida. Dal 30/12/2026 e' facoltativa, testo compreso."""
     if not isinstance(raw, dict):
         return None
     key = str(raw.get("answer") or "").strip()
     if key not in ANSWER_LABELS:
         return None
     text = str(raw.get("text") or "").strip()[:300]
-    if key != "no" and len(text) < TEXT_MIN:
-        return None
     return {"answer": key, "text": text if key != "no" else ""}
 
 
 def answer_error(raw: Any) -> str | None:
-    if not isinstance(raw, dict) or str(raw.get("answer") or "").strip() not in ANSWER_LABELS:
-        return "Rispondi alla domanda «Notizia dell'ultima ora?»"
-    if str(raw.get("answer")).strip() != "no" and len(str(raw.get("text") or "").strip()) < TEXT_MIN:
-        return "Scrivi in una riga qual è la notizia"
-    return None
+    """Dal 30/12/2026 (risposta 4 di Giovanni) la domanda e' facoltativa: errore solo per una risposta sconosciuta."""
+    answer = str(raw.get("answer") or "").strip() if isinstance(raw, dict) else ""
+    return "Risposta non valida alla domanda «Notizia dell'ultima ora?»" if answer and answer not in ANSWER_LABELS else None
 
 
 # --- titolari abituali ------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from sqlalchemy import text
 
 from app.core.config import get_settings
@@ -11,6 +11,23 @@ router = APIRouter()
 def ping() -> dict[str, str]:
     """Liveness minimale per probe container (nessun DB, nessun servizio modello)."""
     return {"status": "ok"}
+
+
+@router.get("/health/release")
+def release_health(response: Response) -> dict:
+    """Controlli di rilascio (30/12/2026): 200 se passano, 503 se la versione nuova non deve andare online. Solo l'elenco
+    dei controlli e il conteggio dei problemi; il dettaglio e' in /api/analyst-journal/release per gli amministratori."""
+    from app.services.analyst.release_check import current, passed
+
+    st = current()
+    if not passed():
+        response.status_code = 503
+    return {
+        "status": st["status"],
+        "version": st["version"],
+        "skipped": st["skipped"],
+        "checks": [{"key": c["key"], "label": c["label"], "ok": c["ok"], "count": len(c["items"])} for c in st["checks"]],
+    }
 
 
 @router.get("/health")

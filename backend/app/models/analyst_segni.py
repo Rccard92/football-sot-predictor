@@ -10,8 +10,9 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -37,6 +38,23 @@ class AnalystSegniProgression(Base, TimestampMixin):
     resumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # ultima conferma admin
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     opened_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
+    # 30/12/2026 (Word unico, punto 8): periodi in PROVA [[inizio, fine o null], ...]. Un ciclo che nasce in uno di
+    # questi periodi parte dalla cassa di prova dell'analista, altrimenti dalla cassa vera.
+    paper_spans: Mapped[list[Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+
+
+class AnalystPaperBank(Base, TimestampMixin):
+    """Cassa di PROVA di un analista (30/12/2026, punto 8): una sola per Segni X e X PT. Parte uguale alla cassa vera
+    nel momento del passaggio e si muove solo con i risultati delle giocate in prova (e con la scelta di fine mese)."""
+
+    __tablename__ = "analyst_paper_banks"
+
+    id: Mapped[int] = mapped_column(_PK, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(_PK, ForeignKey("app_users.id"), nullable=False, unique=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    start_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    month: Mapped[date] = mapped_column(Date, nullable=False)  # primo giorno del mese in corso
+    month_start_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
 
 
 class AnalystSegniEntry(Base, TimestampMixin):

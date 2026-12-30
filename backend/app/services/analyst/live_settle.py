@@ -502,6 +502,7 @@ def reconcile_live_settled(db: Session, now: datetime | None = None, *, lookback
                 continue  # la riga prendera' l'esito giusto con settle_rows
             # la schedina si ricalcola da tutte le gambe: puo' restare com'era, cambiare o tornare in corso
             outcome, profit = combo.row_result(db, pe, e)
+            profit = None if profit is None else calc.q2(profit)
             if outcome == pe.outcome and profit is not None and calc.D(profit) == calc.D(pe.profit):
                 continue
             pe.outcome = outcome
@@ -511,7 +512,7 @@ def reconcile_live_settled(db: Session, now: datetime | None = None, *, lookback
                 db, pe.progression_id, None, "correzione",
                 f"{e.home_team} - {e.away_team} ({e.market_label}): chiusa in diretta {label.get(before, before)}, "
                 f"il finale ufficiale {_score(ft) or '—'} la da' {label.get(official, official)}. "
-                + (f"Schedina: {label.get(outcome or '', 'di nuovo in corso')}." if combo.is_combo(pe) else "Esito corretto."),
+                + (f"Doppia: {label.get(outcome or '', 'di nuovo in corso')}." if combo.is_combo(pe) else "Esito corretto."),
                 now,
             )
             db.flush()

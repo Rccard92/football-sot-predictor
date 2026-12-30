@@ -90,7 +90,7 @@ ANSWER_KEYS: list[dict[str, str]] = [
     {"key": "motivazione", "label": "Motivazione particolare"},
 ]
 ANSWER_VALUES = {"si": "sì", "no": "no", "nv": "non verificato"}
-RISK_NOTE_MIN = 15
+RISK_NOTE_MIN = 0  # dal 30/12/2026 (risposta 4 di Giovanni) «cosa potrebbe smentire» e' facoltativo
 EXCEPTION_MIN = 15
 
 
@@ -223,6 +223,9 @@ def entry_payload(entry: AnalystEntry, *, user_name: str | None = None, now: dat
         "storico": getattr(entry, "storico_json", None),
         "data_check": getattr(entry, "data_check_json", None),
         "risk_note": getattr(entry, "risk_note", None),
+        # Word unico del 30/12/2026: consigli mostrati e versione del tool al salvataggio
+        "advice": getattr(entry, "advice_json", None),
+        "tool_version": getattr(entry, "tool_version", None),
         "tech": getattr(entry, "tech_json", None),
         # giocate LIVE (06/12/2026, punto 10): None per le giocate pre-gara
         "live": live_payload(entry),
@@ -356,6 +359,15 @@ def _settle_one(db: Session, entry: AnalystEntry, now: datetime) -> bool:
     return True
 
 
+def _euro_profit(entry: AnalystEntry, outcome: str) -> float | None:
+    """Utile in euro al centesimo, con lo stesso arrotondamento del registro delle progressioni (30/12/2026)."""
+    from app.services.analyst import progression as calc
+
+    if not entry.stake:
+        return None
+    return float(calc.q2(calc.outcome_profit(entry.stake, entry.quota, outcome)))
+
+
 def _apply(entry: AnalystEntry, outcome: str, ht: str | None, ft: str | None, now: datetime) -> None:
     entry.outcome = outcome
     entry.result_ht = ht
@@ -363,10 +375,10 @@ def _apply(entry: AnalystEntry, outcome: str, ht: str | None, ft: str | None, no
     entry.settled_at = now
     if outcome == ENTRY_WON:
         entry.profit_units = round(entry.quota - 1, 4)
-        entry.profit = round(entry.stake * (entry.quota - 1), 2) if entry.stake else None
+        entry.profit = _euro_profit(entry, outcome)
     elif outcome == ENTRY_LOST:
         entry.profit_units = -1.0
-        entry.profit = round(-entry.stake, 2) if entry.stake else None
+        entry.profit = _euro_profit(entry, outcome)
     else:
         entry.profit_units = 0.0
         entry.profit = 0.0 if entry.stake else None

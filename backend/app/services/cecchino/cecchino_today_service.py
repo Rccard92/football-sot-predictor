@@ -404,9 +404,10 @@ def _persist_post_calc_snapshot(
             run_metrics.deferred_xg_row_ids.append(int(row.id))
         else:
             maybe_ensure_xg_for_eligible_row(db, row)
+        # Segnali KPI con la copia v3/v3.1: riaccesi il 30/12/2026 (Word unico di Giovanni, punto 1). La validazione
+        # dell'Acquistabilita' resta congelata dal 05/12/2026: non serve ne' al Diario ne' alla V5
+        _maybe_sync_kpi_signals_for_fixture(db, int(row.id))
         if _legacy_modules_enabled():
-            # congelati dal 05/12/2026: Segnali KPI e Acquistabilita' non servono ne' al Diario ne' alla V5
-            _maybe_sync_kpi_signals_for_fixture(db, int(row.id))
             _maybe_sync_purchasability_validation_for_fixture(db, int(row.id))
         # Balance V5 resta acceso: il Diario analisi legge cecchino_balance_v5_evaluations (analyst/table.py)
         _maybe_sync_balance_empirical_for_fixture(db, int(row.id))

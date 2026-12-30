@@ -346,6 +346,26 @@ def pct_approve(pid: int, principal: Principal = Depends(journal_principal), db:
     return {"ok": True}
 
 
+@router.post("/{pid}/pct")
+def pct_set(pid: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """L'amministratore cambia la percentuale: vale dalla prossima giocata, fino a fine mese (30/12/2026, punto 11)."""
+    _admin(principal)
+    prog = _visible(db, principal, pid)
+    _run(pdb.set_pct, db, prog, body.get("pct"), _uid(principal))
+    return {"pct": f"{calc.D(prog.pct):g}"}
+
+
+@router.post("/{pid}/capital")
+def capital_choice(pid: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Fine mese: «riporta» (a 1.000 €) o «continua» (30/12/2026, punto 10). Solo amministratori."""
+    from app.services.analyst import capital
+
+    _admin(principal)
+    prog = _visible(db, principal, pid)
+    row = _run(capital.choose, db, prog, str(body.get("choice") or ""), _uid(principal))
+    return {"choice": row.choice, "new_bank": f"{row.new_bank:.2f}"}
+
+
 @router.post("/{pid}/{action}")
 def change_status(pid: int, action: str, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
     if action not in ("pause", "resume", "close"):

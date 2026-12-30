@@ -391,6 +391,23 @@ def _team_text(name: str, st: dict[str, Any]) -> str:
     return f"{name}: {st['text']} ({where})"
 
 
+def two_phases(fmt: Any) -> bool:
+    """La stagione continua dopo la prima fase: li' il badge dice «della prima fase»."""
+    return fmt is not None and bool(getattr(fmt, "tagli", None) or getattr(fmt, "dopo", None) or getattr(fmt, "fase", None))
+
+
+def below_half(remaining: dict[str, Any] | None, fmt: Any) -> bool:
+    """Giocata meno di meta' della stagione (30/12/2026, punto 2): mai «fine campionato». Solo campionati a una fase."""
+    if two_phases(fmt):
+        return False
+    for side in ("home", "away"):
+        x = (remaining or {}).get(side) or {}
+        total, left = x.get("season_games"), x.get("games")
+        if total and left is not None and not x.get("phase") and (int(total) - int(left)) * 2 < int(total):
+            return True
+    return False
+
+
 def end_of_season(
     *,
     home_id: int,
@@ -423,6 +440,10 @@ def end_of_season(
     rh, ra = (remaining or {}).get("home"), (remaining or {}).get("away")
     games = [x["games"] for x in (rh, ra) if x and not x.get("phase") and x.get("games") is not None]
     if not games or min(games) > LAST_ROUNDS:
+        return None
+    if fmt is not None and not getattr(fmt, "verificato", True):
+        return None  # 30/12/2026: riga dei formati ancora da verificare, nessun «fine campionato»
+    if below_half(remaining, fmt):
         return None
     n = (rh or {}).get("games") if rh and rh.get("games") is not None else min(games)
     exact = all(x.get("exact") for x in (rh, ra) if x)

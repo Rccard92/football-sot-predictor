@@ -42,7 +42,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "min_quota": Decimal("3.00"),
         "min_strict": False,  # quota >= 3,00
         "min_text": "quota minima 3,00",
-        "start_mode": MODE_REAL,
+        "start_mode": MODE_PAPER,  # dal 30/12/2026 le Segni sono in PROVA, con una cassa di prova (paper_bank.py)
         "closes": "a fine partita",
     },
     KIND_XPT: {
@@ -53,7 +53,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "min_quota": Decimal("2.00"),
         "min_strict": True,  # quota > 2,00 (da 2,01)
         "min_text": "quota oltre 2,00",
-        "start_mode": MODE_REAL,  # dal 20/12/2026 anche la X PT parte a soldi veri (prima: sulla carta)
+        "start_mode": MODE_PAPER,  # soldi veri dal 20/12 al 30/12/2026, poi in PROVA
         "closes": "a fine primo tempo",
     },
 }

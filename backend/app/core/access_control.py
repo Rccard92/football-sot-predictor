@@ -157,7 +157,7 @@ SHARED_RULES: list[Rule] = _get("/api/competitions")
 _EXEMPT_PREFIXES = ("/api/auth/", "/api/admin/auth/", "/api/audit/")
 # 05/12/2026 sera: la Salute dei dati del Diario per la guardia del mattino del CF ha la sua chiave (DIARIO_HEALTH_TOKEN);
 # 06/12/2026: con la stessa chiave il cron delle 00:05 che chiude i mesi delle progressioni
-_EXEMPT_PATHS = frozenset({"/api/ping", "/api/health", "/api/auth", "/api/audit", "/api/analyst-journal/data-health/guard", "/api/analyst-journal/progressions/cron/close"})
+_EXEMPT_PATHS = frozenset({"/api/ping", "/api/health", "/api/health/release", "/api/auth", "/api/audit", "/api/analyst-journal/data-health/guard", "/api/analyst-journal/progressions/cron/close"})
 
 
 def is_exempt(path: str) -> bool:

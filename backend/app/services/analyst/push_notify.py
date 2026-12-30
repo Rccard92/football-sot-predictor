@@ -269,7 +269,7 @@ def _combo_events(
     added = _aware(pe.added_at)
     if pe.profit is None and added is not None and now - added <= ADDED_WINDOW and (ko is None or ko > now - timedelta(minutes=30)):
         out.append({**base, "key": f"added:{pe.id}", "kind": "added", "pref": "added",
-                    "title": f"🎯 {name}: nuova schedina in progressione", "body": f"{games} · {play}" + (f" · {_when(ko, now)}" if ko else "")})
+                    "title": f"🎯 {name}: nuova doppia in progressione", "body": f"{games} · {play}" + (f" · {_when(ko, now)}" if ko else "")})
     for quota, x in combo.legs(db, pe) if pe.profit is None else []:
         if x.id in singles:
             continue
@@ -279,17 +279,17 @@ def _combo_events(
         started = status in STARTED or (not status and start is not None and timedelta(0) <= now - start <= timedelta(minutes=20))
         if start is not None and started and timedelta(0) <= now - start <= STARTED_WINDOW:
             out.append({**base, "key": f"started:{pe.id}:{x.id}", "kind": "started", "pref": "started",
-                        "title": f"▶️ Schedina di {name}: gara iniziata", "body": f"{_match(x)} · {x.market_label} @{_quota(quota)}"})
+                        "title": f"▶️ Doppia di {name}: gara iniziata", "body": f"{_match(x)} · {x.market_label} @{_quota(quota)}"})
         score = obs.get("score")
         seen = _aware(_parse(obs.get("at")))
         if score and score != "0-0" and seen is not None and now - seen <= GOAL_FRESH and status in STARTED:
             minute = obs.get("minute")
             out.append({**base, "key": f"goal:{pe.id}:{x.id}:{score}", "kind": "goal", "pref": "goal",
                         "title": f"⚽ {x.home_team} {score} {x.away_team}",
-                        "body": (f"{minute}' · " if minute else "") + f"schedina di {name}: {x.market_label} @{_quota(quota)}"})
+                        "body": (f"{minute}' · " if minute else "") + f"doppia di {name}: {x.market_label} @{_quota(quota)}"})
     settled = _aware(pe.settled_at)
     if pe.profit is not None and settled is not None and now - settled <= SETTLED_WINDOW:
-        title = {"won": f"✅ {name} ha vinto la schedina", "lost": f"❌ {name} ha perso la schedina"}.get(pe.outcome or "", f"↩️ Schedina nulla per {name}")
+        title = {"won": f"✅ {name} ha vinto la doppia", "lost": f"❌ {name} ha perso la doppia"}.get(pe.outcome or "", f"↩️ Doppia nulla per {name}")
         tail = f"{_eur(pe.stake)} tornano in cassa" if pe.outcome == "void" else _signed(pe.profit)
         if bank is not None and pe.outcome != "void":
             tail += f" · cassa {_eur(bank)}"

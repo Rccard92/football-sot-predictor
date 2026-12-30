@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.services.analyst.formats import format_of
+from app.services.analyst.motivation import below_half
 from app.services.reserve_teams import reserve_in
 
 MAX_ITEMS = 25
@@ -48,6 +49,7 @@ def _quote(r: dict[str, Any], key: str) -> float | None:
 def data_health(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
     """Tutti i controlli permanenti sulle gare del giorno (rows = day_rows, evaluations = evaluate_row per gara)."""
     season, nd, signs_old, second, reserves, scala, contradicted = [], [], [], [], [], [], []
+    too_early: list[str] = []
     leagues_today: set[tuple[str, str]] = set()
     no_format: set[str] = set()
     for r in rows:
@@ -67,6 +69,9 @@ def data_health(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, Any
             if v.get("check"):
                 contradicted.append(f"{_game(r)}: {v.get('check_text') or v['check']}")
                 break
+        # 30/12/2026 (punto 2): «fine campionato» con meno di meta' delle giornate giocate
+        if r.get("season_end") and below_half(r.get("remaining"), fmt):
+            too_early.append(f"{_game(r)}: {(r.get('season_end') or {}).get('label') or 'fine campionato'}")
         # A: mai «motivazione n.d.» senza il motivo
         text = str((r.get("season_end") or {}).get("text") or "")
         if "n.d." in text and "n.d.:" not in text:
@@ -94,6 +99,7 @@ def data_health(rows: list[dict[str, Any]], evaluations: dict[int, dict[str, Any
     return [
         _check("giornate_formato", "Giornate della stagione mai sotto la tabella dei formati", season, total=len(rows), rule="B"),
         _check("fine_campionato_calendario", "Fine campionato: il calendario non contraddice il conteggio delle giornate", contradicted, bad=TO_CHECK, total=len(rows), rule="2"),
+        _check("fine_campionato_presto", "Nessun «fine campionato» prima di metà stagione", too_early, total=len(rows), rule="30/12 punto 2"),
         _check("motivazione_nd", "Nessuna «motivazione n.d.» senza il motivo", nd, total=len(rows), rule="A"),
         _check("segni_seconda_lettura", "Dopo la 2ª lettura nessun segno sulla quota del mattino (o segnato «mancante»)", signs_old, bad=TO_CHECK, total=len(rows), rule="F"),
         _check("seconda_lettura_mancante", "2ª lettura mancante oltre 10 minuti dall'ora prevista", second, total=len(rows), rule="D"),

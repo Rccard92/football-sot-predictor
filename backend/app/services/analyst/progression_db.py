@@ -14,7 +14,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.analyst_journal import AnalystEntry, AnalystEntryReview, AnalystSetting
@@ -110,12 +110,41 @@ def names(db: Session, ids: set[int | None]) -> dict[int, str]:
 
 # --- righe ------------------------------------------------------------------------------------------
 
+MODE_REAL, MODE_PAPER = "reale", "carta"
+# 30/12/2026: le doppie sulla carta (la terza aperta insieme) si seguono a parte e non entrano mai nei conti
+_REAL_ROW = or_(AnalystProgressionEntry.mode.is_(None), AnalystProgressionEntry.mode != MODE_PAPER)
+
+
+def paper_combos(db: Session, prog: AnalystProgression) -> list[tuple[AnalystProgressionEntry, AnalystEntry]]:
+    """Doppie sulla carta non tolte."""
+    return list(
+        db.execute(
+            select(AnalystProgressionEntry, AnalystEntry)
+            .join(AnalystEntry, AnalystEntry.id == AnalystProgressionEntry.entry_id)
+            .where(
+                AnalystProgressionEntry.progression_id == prog.id,
+                AnalystProgressionEntry.removed_at.is_(None),
+                AnalystProgressionEntry.mode == MODE_PAPER,
+            )
+            .order_by(AnalystProgressionEntry.day, AnalystProgressionEntry.id)
+        ).all()
+    )
+
+
+def sync_entry_money(pe: AnalystProgressionEntry, e: AnalystEntry) -> None:
+    """La scheda della giocata porta la puntata e l'utile del registro (30/12/2026, punti 3 e 4: vale il registro)."""
+    if combo.is_combo(pe):
+        return
+    e.stake = float(calc.q2(pe.stake))
+    if pe.profit is not None:
+        e.profit = float(calc.q2(pe.profit))
+
 
 def _rows(db: Session, prog: AnalystProgression, month: date | None = None) -> list[tuple[AnalystProgressionEntry, AnalystEntry]]:
     q = (
         select(AnalystProgressionEntry, AnalystEntry)
         .join(AnalystEntry, AnalystEntry.id == AnalystProgressionEntry.entry_id)
-        .where(AnalystProgressionEntry.progression_id == prog.id, AnalystProgressionEntry.removed_at.is_(None))
+        .where(AnalystProgressionEntry.progression_id == prog.id, AnalystProgressionEntry.removed_at.is_(None), _REAL_ROW)
     )
     if month is not None:
         q = q.where(AnalystProgressionEntry.day >= month, AnalystProgressionEntry.day < calc.next_month(month))
@@ -146,14 +175,15 @@ def settle_rows(db: Session, prog: AnalystProgression, now: datetime | None = No
     anche le giocate Segni dell'analista (cassa unica): una persa Segni conta per lo stop come una persa normale."""
     now = now or _now()
     touched = 0
-    for pe, e in _rows(db, prog):
+    for pe, e in _rows(db, prog) + paper_combos(db, prog):
         if pe.profit is not None:
             continue
         outcome, profit = combo.row_result(db, pe, e)
         if outcome is not None:
             pe.outcome = outcome
-            pe.profit = profit
+            pe.profit = calc.q2(profit)  # euro al centesimo (30/12/2026): la somma delle schede e' l'utile del mese
             pe.settled_at = now
+            sync_entry_money(pe, e)
             touched += 1
     if cu.enabled(db):
         from app.services.analyst import segni_db as sdb
@@ -205,16 +235,26 @@ def ensure_month_closes(db: Session, now: datetime | None = None, progression_id
                 _close_one(db, prog, rows, rules, now)
                 closed += 1
             _start_next_month(db, prog, now)
+        closed += _close_paper(db, prog.user_id, now)
     if closed or db.dirty or db.new:
         db.commit()
     return closed
+
+
+def _close_paper(db: Session, user_id: int, now: datetime) -> int:
+    """Mesi finiti della cassa di prova delle Segni (30/12/2026, punti 8 e 10)."""
+    if not cu.enabled(db):
+        return 0
+    from app.services.analyst import paper_bank as pb
+
+    return pb.ensure_month_closes(db, user_id, now)
 
 
 def _close_one(db: Session, prog: AnalystProgression, rows, rules: dict[str, Any], now: datetime) -> AnalystProgressionMonth:
     segni = cu.segni_rows(db, prog.user_id, prog.month)
     crow = _calc_rows(rows) + cu.calc_rows(segni)
     end = calc.bank_now(prog.month_start_bank, crow)
-    mc = calc.close_month(prog.month_start_bank, end, prog.hwm, rules["admin_pct"], rules["analyst_pct"])
+    mc = calc.close_month(prog.month_start_bank, end, prog.hwm)
     dd = calc.max_drawdown_pct(prog.month_start_bank, [b for _, b in calc.day_end_banks(prog.month_start_bank, crow)])
     m = AnalystProgressionMonth(
         progression_id=prog.id,
@@ -239,14 +279,13 @@ def _close_one(db: Session, prog: AnalystProgression, rows, rules: dict[str, Any
     db.add(m)
     log(
         db, prog.id, None, "chiusura",
-        f"Chiusura di {calc.month_name(prog.month)} generata: "
-        + (
-            f"utile {calc.fmt_eur(mc.distributable)} €, in attesa di approvazione."
-            if mc.distributable > 0
-            else f"cassa {calc.fmt_eur(mc.end_bank)} €, niente da dividere, in attesa di approvazione."
-        ),
+        f"Chiusura di {calc.month_name(prog.month)}: cassa {calc.fmt_eur(mc.end_bank)} €. La cassa continua così, "
+        "se un amministratore non sceglie «Riporta a 1.000 €» prima della prima giocata del mese nuovo.",
         now,
     )
+    from app.services.analyst import capital as cap
+
+    cap.open_move(db, prog.user_id, cap.KIND_REAL, prog.month, mc.start_bank, mc.end_bank)
     prog.month_start_bank = mc.next_bank
     prog.hwm = mc.hwm_after
     db.flush()
@@ -258,12 +297,17 @@ def _start_next_month(db: Session, prog: AnalystProgression, now: datetime) -> N
     if prog.status == PROG_STOP:  # il 1° del mese lo stato torna «attiva» da solo
         prog.status = PROG_ACTIVE
         log(db, prog.id, None, "riattivata", f"1° {prog.month:%m/%Y}: lo stop del mese finisce, progressione di nuovo attiva", now)
-    if prog.pct_next is not None and prog.pct_next_approved_at is not None:
-        log(db, prog.id, None, "cambio_pct", f"Dal 1° {prog.month:%m/%Y} la percentuale passa da {calc.D(prog.pct):g}% a {calc.D(prog.pct_next):g}%", now)
-        prog.pct = prog.pct_next
-        prog.pct_next = None
-        prog.pct_next_requested_at = prog.pct_next_requested_by = None
-        prog.pct_next_approved_at = prog.pct_next_approved_by = None
+    # 30/12/2026 (Word unico, punto 11): il 1° di ogni mese la percentuale torna al 2% per tutti
+    if calc.D(prog.pct) != calc.MONTH_PCT:
+        log(db, prog.id, None, "cambio_pct", f"1° {prog.month:%m/%Y}: la percentuale torna da {calc.D(prog.pct):g}% a {calc.MONTH_PCT:g}%", now)
+        prog.pct = calc.MONTH_PCT
+    _clear_pct_request(prog)
+
+
+def _clear_pct_request(prog: AnalystProgression) -> None:
+    prog.pct_next = None
+    prog.pct_next_requested_at = prog.pct_next_requested_by = None
+    prog.pct_next_approved_at = prog.pct_next_approved_by = None
 
 
 # --- stato di una progressione (carte, righe, grafico) --------------------------------------------------
@@ -301,8 +345,8 @@ class State:
 
 def _peak_start(db: Session, prog: AnalystProgression) -> Decimal:
     """Massimo per il calo portato dai mesi chiusi (risposta 1 di Giovanni, 08/12/2026): cassa piu' alta a fine giornata
-    da quando la progressione e' attiva; dopo un mese con utile diviso riparte dalla cassa del mese dopo (il prelievo
-    non e' un calo). Non tocca hwm, che resta la soglia dei compensi."""
+    da quando la progressione e' attiva; dopo un mese con ricarica o prelievo riparte dalla cassa del mese dopo
+    (30/12/2026: «Riporta a 1.000 €» fa ripartire il massimo). Non tocca hwm."""
     peak = calc.D(prog.initial_bank)
     closes = db.execute(
         select(AnalystProgressionMonth)
@@ -311,7 +355,7 @@ def _peak_start(db: Session, prog: AnalystProgression) -> Decimal:
     ).scalars()
     for m in closes:
         peak = calc.calo_peak(peak, m.start_bank, calc_rows_all(db, prog, _rows(db, prog, m.month), m.month))
-        if calc.D(m.distributable) > 0:
+        if calc.q2(m.next_bank) != calc.q2(m.end_bank):
             peak = calc.D(m.next_bank)
     return peak
 
@@ -367,7 +411,7 @@ def _leg_payload(quota: Decimal, e: AnalystEntry) -> dict[str, Any]:
 
 def _row_payload(db: Session, pe: AnalystProgressionEntry, e: AnalystEntry, bank_after: Decimal | None) -> dict[str, Any]:
     out = _single_payload(pe, e, bank_after)
-    out.update({"kind": "singola", "title": f"{e.home_team} – {e.away_team}", "legs": [], "paying_quota": None})
+    out.update({"kind": "singola", "title": f"{e.home_team} – {e.away_team}", "legs": [], "paying_quota": None, "paper": False, "paper_reason": None})
     out["added_at"] = _aware(pe.added_at).isoformat() if pe.added_at else None
     if not combo.is_combo(pe):
         return out
@@ -377,7 +421,11 @@ def _row_payload(db: Session, pe: AnalystProgressionEntry, e: AnalystEntry, bank
     games = [f"{x.home_team} – {x.away_team}" for _, x in legs]
     out.update(
         {
-            "kind": "schedina",
+            "kind": "doppia",
+            "paper": pe.mode == MODE_PAPER,
+            "paper_reason": pe.paper_reason,
+            "clv": combo.clv(db, pe)[0],
+            "expected": combo.clv(db, pe)[1],
             "title": " + ".join(games),
             "legs": [_leg_payload(q, x) for q, x in legs],
             "paying_quota": f"{paying:.2f}" if calc.q2(paying) != calc.q2(pe.quota) else None,
@@ -538,6 +586,44 @@ def summary(db: Session, prog: AnalystProgression, now: datetime, rules: dict[st
         # Capitolo 2 del 16/12/2026: nel riquadro dell'analista, le giocate del mese sotto 1,45 e da 1,45 in su
         # (dal 20/12/2026 con le Segni a soldi veri: stessa cassa)
         "quota_145": quota_145_rows(list(st.rows) + [(pe, e) for pe, e, _ in st.segni]),
+        # Word unico del 30/12/2026: consiglio sul calo (punto 11), riquadro Doppie (9), fine mese e ricariche (10)
+        "calo_advice": calc.CALO_ADVICE if calc.calo_advice(prog.month_start_bank, st.calc_rows) else None,
+        "doppie": doppie_stats(db, prog, st.rows),
+        "capital": _capital_card(db, prog, now, rules),
+    }
+
+
+def _capital_card(db: Session, prog: AnalystProgression, now: datetime, rules: dict[str, Any]) -> dict[str, Any]:
+    from app.services.analyst import capital as cap
+
+    return {"choice": cap.choice_state(db, prog, now, rules), "year": cap.year_payload(db, prog.user_id, calc.rome_day(now).year)}
+
+
+MAX_OPEN_COMBOS = 2  # 30/12/2026 (punto 9): al massimo 2 doppie aperte insieme per analista
+TOO_MANY_COMBOS = "2 doppie già aperte"
+
+
+def doppie_stats(db: Session, prog: AnalystProgression, rows: list[tuple[AnalystProgressionEntry, AnalystEntry]]) -> dict[str, Any]:
+    """Riquadro «Doppie» del mese: giocate, vinte contro attese (chiusura senza margine), euro, CLV medio, aperte."""
+    mine = [pe for pe, _ in rows if combo.is_combo(pe)]
+    decided = [pe for pe in mine if pe.outcome in ("won", "lost")]
+    data = {pe.id: combo.clv(db, pe) for pe in mine}
+    clvs = [data[pe.id][0] for pe in mine if pe.outcome != "void" and data[pe.id][0] is not None]
+    with_exp = [pe for pe in decided if data[pe.id][1] is not None]
+    opened = [pe for pe in mine if pe.profit is None]
+    return {
+        "played": len(mine),
+        "closed": sum(1 for pe in mine if pe.profit is not None),
+        "won": sum(1 for pe in decided if pe.outcome == "won"),
+        "won_with_closing": sum(1 for pe in with_exp if pe.outcome == "won"),
+        "expected_wins": round(sum(data[pe.id][1] for pe in with_exp), 2) if with_exp else None,
+        "profit": _money(sum((calc.D(pe.profit) for pe in mine if pe.profit is not None), Decimal(0))),
+        "clv_avg": round(sum(clvs) / len(clvs), 4) if clvs else None,
+        "clv_n": len(clvs),
+        "open": len(opened),
+        "open_stake": _money(sum((calc.D(pe.stake) for pe in opened), Decimal(0))),
+        "max_open": MAX_OPEN_COMBOS,
+        "paper": sum(1 for pe, _ in paper_combos(db, prog) if calc.month_of(pe.day) == prog.month),
     }
 
 
@@ -584,8 +670,8 @@ def _stake_card(prog: AnalystProgression, st: State, rules: dict[str, Any]) -> d
         "calo_pct": f"{st.calo:.2f}",
         "stake_coef_calo": f"{st.coef_calo:.2f}",
         "next_stake_quota": f"{calc.STAKE_REF_QUOTA:.2f}",
-        "next_stake_formula": f"{calc.fmt_pct(prog.pct)}% × coeff. a quota 1,40 × calo {calc.fmt_coef_calo(st.coef_calo)} = {calc.fmt_eur(at('1.40'))} €",
-        "next_stake_examples": [{"quota": q, "stake": at(q)} for q in ("1.30", "2.00")],
+        "next_stake_formula": f"{calc.fmt_pct(prog.pct)}% × coeff. fino a quota 1,45 × calo {calc.fmt_coef_calo(st.coef_calo)} = {calc.fmt_eur(at('1.40'))} €",
+        "next_stake_examples": [{"quota": q, "stake": at(q)} for q in ("1.30", "1.40", "1.45", "2.00")],
         "day_cap_pct": f"{calc.D(rules['day_cap_pct']):g}",
         "day_cap": _money(calc.day_cap(st.bank_now, rules["day_cap_pct"])),
     }
@@ -697,7 +783,7 @@ def months(db: Session, prog: AnalystProgression, now: datetime) -> dict[str, An
         )
     if prog.status != PROG_CLOSED:
         st = state(db, prog, now, rules)
-        live = calc.close_month(prog.month_start_bank, st.bank_now, prog.hwm, rules["admin_pct"], rules["analyst_pct"])
+        live = calc.close_month(prog.month_start_bank, st.bank_now, prog.hwm)
         out.append(
             {
                 "id": None,
@@ -917,7 +1003,73 @@ def add_checks(db: Session, prog: AnalystProgression, e: AnalystEntry, now: date
         "ok": all(c["ok"] for c in checks),
         "is_exception": exc_out,
         "exception_reason": reason_out,
+        "warnings": entry_warnings(db, prog.user_id, [e], count, quota=e.quota),
     }
+
+
+def entry_warnings(db: Session, user_id: int, entries: list[AnalystEntry], count: dict[str, Any], *, quota: Any, is_combo: bool = False) -> list[dict[str, Any]]:
+    """Avvisi del riquadro di conferma (30/12/2026): informano e basta, nessuno blocca e nessuno chiede un motivo."""
+    out: list[dict[str, Any]] = []
+    if count.get("warning"):
+        out.append({"key": "day_count", "tone": "yellow", "text": count["warning"]})
+    if calc.q2(quota) < LOW_QUOTA:
+        out.append({"key": "low_quota", "tone": "red", "text": "SOTTO 1,45: la puntata è quella di quota 1,45"})
+    for e in entries:
+        for other in shared_plays(db, user_id, e):
+            out.append({"key": "shared", "tone": "yellow", "text": other["text"]})
+    if is_combo:
+        out.append({"key": "margin", "tone": "yellow", "text": "Margine doppio: in una doppia il margine del bookmaker si paga su tutte e due le gare"})
+        singles = [
+            e for e in entries
+            if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.active_key == e.id)).first() is not None
+        ]
+        for e in singles:
+            out.append({"key": "also_single", "tone": "yellow", "text": f"{e.home_team} – {e.away_team} è già giocata da singola: sono due giocate separate"})
+    else:
+        for e in entries:
+            if any(e.id in combo.leg_ids(pe) for pe in combo.active_combos(db, open_only=True)):
+                out.append({"key": "also_combo", "tone": "yellow", "text": f"{e.home_team} – {e.away_team} è già in una doppia: sono due giocate separate"})
+    return out
+
+
+def shared_plays(db: Session, user_id: int, e: AnalystEntry) -> list[dict[str, Any]]:
+    """Giocate vere degli altri analisti sulla stessa partita (30/12/2026, punto 13): singole, gambe delle doppie e
+    Segni a soldi veri, di qualunque mercato, aperte o chiuse."""
+    from app.models.analyst_segni import AnalystSegniEntry
+
+    q = select(AnalystEntry).where(AnalystEntry.user_id != int(user_id))
+    if e.provider_fixture_id is not None:
+        q = q.where(AnalystEntry.provider_fixture_id == e.provider_fixture_id)
+    elif e.today_fixture_id is not None:
+        q = q.where(AnalystEntry.today_fixture_id == e.today_fixture_id)
+    else:
+        q = q.where(AnalystEntry.home_team == e.home_team, AnalystEntry.away_team == e.away_team, AnalystEntry.match_date == e.match_date)
+    others = list(db.execute(q.order_by(AnalystEntry.id)).scalars())
+    if not others:
+        return []
+    ids = [x.id for x in others]
+    real = set(db.execute(select(AnalystProgressionEntry.entry_id).where(AnalystProgressionEntry.active_key.in_(ids), _REAL_ROW)).scalars())
+    for pe in combo.active_combos(db):
+        if pe.mode != MODE_PAPER:
+            real |= set(combo.leg_ids(pe)) & set(ids)
+    if cu.enabled(db):
+        real |= set(
+            db.execute(select(AnalystSegniEntry.entry_id).where(AnalystSegniEntry.active_key.in_(ids), AnalystSegniEntry.mode == MODE_REAL)).scalars()
+        )
+    nm = names(db, {x.user_id for x in others})
+    out = []
+    for x in others:
+        if x.id not in real:
+            continue
+        state_ = {"won": "chiusa, vinta", "lost": "chiusa, persa", "void": "chiusa, nulla"}.get(x.outcome or "", "aperta")
+        out.append(
+            {
+                "entry_id": x.id, "user_id": x.user_id, "user_name": nm.get(x.user_id), "market_label": x.market_label,
+                "quota": f"{calc.D(x.quota):.2f}", "state": state_,
+                "text": f"Già giocata da {nm.get(x.user_id) or 'un altro analista'}: {x.market_label} a {calc.fmt_quota(x.quota)} ({state_})",
+            }
+        )
+    return out
 
 
 def _with_cap_exception(exc: bool, reason: str | None, count: dict[str, Any]) -> tuple[bool, str | None]:
@@ -1021,8 +1173,11 @@ def add_entry(
         coef_calo=chk["_coef_calo"],
         calo_pct=chk["_calo"],
         calo_peak=chk["_peak"],
+        mode=MODE_REAL,
     )
     db.add(pe)
+    sync_entry_money(pe, e)  # la scheda porta la puntata del registro
+    _first_real_play(db, prog, now)
     who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
     # Registro (07/12/2026, punto 6): «… a 1,36 (20,26 €: 2% × coeff. quota 1,054 × calo 1)»
     log(
@@ -1036,7 +1191,14 @@ def add_entry(
     return _public(chk)
 
 
-# --- schedine da 2 gare (risposte di Giovanni del 12/12/2026) ------------------------------------------------
+def _first_real_play(db: Session, prog: AnalystProgression, now: datetime) -> None:
+    """Prima giocata vera del mese nuovo: la scelta di fine mese si chiude (30/12/2026, punto 10)."""
+    from app.services.analyst import capital as cap
+
+    cap.lock_choice(db, prog, now)
+
+
+# --- doppie: due gare insieme (12/12/2026, regole complete del 30/12/2026) ------------------------------------
 
 
 def combo_entries(db: Session, prog: AnalystProgression, entry_ids: Any) -> list[AnalystEntry]:
@@ -1044,9 +1206,9 @@ def combo_entries(db: Session, prog: AnalystProgression, entry_ids: Any) -> list
     try:
         ids = list(dict.fromkeys(int(i) for i in entry_ids or []))
     except (TypeError, ValueError):
-        raise ProgressionError(400, "Giocate della schedina non valide") from None
+        raise ProgressionError(400, "Giocate della doppia non valide") from None
     if len(ids) != calc.COMBO_LEGS:
-        raise ProgressionError(400, f"Una schedina ha esattamente {calc.COMBO_LEGS} gare")
+        raise ProgressionError(400, f"Una doppia ha esattamente {calc.COMBO_LEGS} gare")
     out = [db.get(AnalystEntry, i) for i in ids]
     if any(e is None for e in out):
         raise ProgressionError(404, "Giocata non trovata")
@@ -1108,10 +1270,17 @@ def combo_checks(
         ),
         money["exposure"],
         money["stop"],
-        check("one_combo", "Nessuna delle due gare è già in un'altra schedina", f"Già in un'altra schedina: {games(twice)}" if twice else None),
+        check("one_combo", "Nessuna delle due gare è già in un'altra doppia", f"Già in un'altra doppia: {games(twice)}" if twice else None),
         money["day"],
     ]
-    count = day_limits.check(db, prog.user_id, day, cap_reason)  # 17/12/2026: la schedina vale 1 giocata
+    # 30/12/2026 (punto 9): la terza doppia aperta insieme si segue sulla carta e non tocca la cassa
+    opened = sum(1 for pe, _ in st.rows if combo.is_combo(pe) and pe.profit is None)
+    paper = opened >= MAX_OPEN_COMBOS
+    if paper:
+        money_keys = {"exposure", "stop", "day_cap"}
+        checks = [c for c in checks if c["key"] not in money_keys]
+        checks.append(check("paper", f"Sulla carta: {TOO_MANY_COMBOS}", None))
+    count = day_limits.check(db, prog.user_id, day, cap_reason, counts=not paper)  # la doppia vale 1 giocata
     checks.append(count)
     exc_out, reasons_out = _with_cap_exception(bool(exceptions), reasons or None, count)
     return {
@@ -1125,6 +1294,9 @@ def combo_checks(
         "ok": all(c["ok"] for c in checks),
         "is_exception": exc_out,
         "exception_reason": reasons_out,
+        "mode": MODE_PAPER if paper else MODE_REAL,
+        "paper_reason": TOO_MANY_COMBOS if paper else None,
+        "warnings": entry_warnings(db, prog.user_id, entries, count, quota=total, is_combo=True),
     }
 
 
@@ -1143,7 +1315,7 @@ def combo_preconditions(db: Session, prog: AnalystProgression, entries: list[Ana
         return _segni_refusal()
     key = combo.combo_key([e.id for e in entries])
     if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.combo_key == key)).first() is not None:
-        return "Questa schedina è già in progressione"
+        return "Questa doppia è già in progressione"
     return None
 
 
@@ -1188,13 +1360,20 @@ def add_combo(
         coef_calo=chk["_coef_calo"],
         calo_pct=chk["_calo"],
         calo_peak=chk["_peak"],
+        mode=chk["mode"],
+        paper_reason=chk["paper_reason"],
     )
     db.add(pe)
+    for x in entries:  # una gamba che non e' anche singola non ha una puntata sua: i soldi sono sulla doppia
+        if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.active_key == x.id)).first() is None:
+            x.stake = None
+    if pe.mode == MODE_REAL:
+        _first_real_play(db, prog, now)
     who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
     log(
         db, prog.id, user_id, "aggiunta",
-        f"{who} mette in progressione la {combo.text(db, pe, first)} a quota {calc.fmt_quota(total)} "
-        f"({calc.fmt_eur(pe.stake)} €: {chk['stake_formula']})."
+        f"{who} mette {'sulla carta' if pe.mode == MODE_PAPER else 'in progressione'} la {combo.text(db, pe, first)} a quota {calc.fmt_quota(total)} "
+        + (f"({pe.paper_reason}: nessun euro)." if pe.mode == MODE_PAPER else f"({calc.fmt_eur(pe.stake)} €: {chk['stake_formula']}).")
         + (f" Eccezione: {pe.exception_reason}" if pe.is_exception else ""),
         now,
     )
@@ -1228,6 +1407,8 @@ def remove_entry(
     if e is not None and any(_started(x, now) for x in combo.entries_of(db, pe, e)):
         raise ProgressionError(409, "La gara è iniziata: la giocata resta bloccata nella progressione")
     game = combo.text(db, pe, e) if e else f"giocata {entry_id}"
+    if e is not None and not combo.is_combo(pe):
+        e.stake = None  # fuori dal registro non c'e' piu' una puntata
     pe.active_key = None
     pe.combo_key = None
     pe.removed_at = now
@@ -1288,8 +1469,8 @@ def set_stake(
     pe.stake = new
     pe.stake_note = reason
     e = db.get(AnalystEntry, pe.entry_id)
-    if e is not None and not combo.is_combo(pe) and e.stake is not None and calc.q2(e.stake) == old:
-        e.stake = float(new)  # la puntata del Diario era quella della progressione: resta uguale
+    if e is not None:
+        sync_entry_money(pe, e)  # la puntata del Diario e' sempre quella del registro
     game = combo.text(db, pe, e) if e else f"giocata {entry_id}"
     log(
         db, prog.id, user_id, "stake",
@@ -1452,7 +1633,8 @@ def set_status(db: Session, prog: AnalystProgression, action: str, user_id: int 
 
 
 def request_pct(db: Session, prog: AnalystProgression, pct: Any, user_id: int | None, is_admin: bool, now: datetime | None = None) -> None:
-    """La % scelta dal menu vale dal 1° del mese dopo e va approvata dall'amministratore (Prompt P punto 6)."""
+    """La % scelta dal menu va approvata dall'amministratore e vale dalla giocata dopo l'approvazione (30/12/2026, punto
+    11); il 1° del mese torna al 2%."""
     now = now or _now()
     rules = load_rules(db)
     try:
@@ -1467,16 +1649,14 @@ def request_pct(db: Session, prog: AnalystProgression, pct: Any, user_id: int | 
     if calc.D(p) == calc.D(prog.pct) and prog.pct_next is None:
         raise ProgressionError(409, f"La progressione è già al {p}%")
     if calc.D(p) == calc.D(prog.pct):  # torna alla % del mese: la richiesta si annulla
-        prog.pct_next = None
-        prog.pct_next_requested_at = prog.pct_next_requested_by = None
-        prog.pct_next_approved_at = prog.pct_next_approved_by = None
+        _clear_pct_request(prog)
         log(db, prog.id, user_id, "richiesta_pct", f"Richiesta di cambio percentuale annullata: resta {p}%", now)
     else:
         prog.pct_next = calc.D(p)
         prog.pct_next_requested_at = now
         prog.pct_next_requested_by = user_id
         prog.pct_next_approved_at = prog.pct_next_approved_by = None
-        log(db, prog.id, user_id, "richiesta_pct", f"Richiesta: {p}% dal 1° del mese successivo (da approvare)", now)
+        log(db, prog.id, user_id, "richiesta_pct", f"Richiesta: {p}% (da approvare; vale dalla prossima giocata, fino a fine mese)", now)
     db.commit()
 
 
@@ -1484,9 +1664,29 @@ def approve_pct(db: Session, prog: AnalystProgression, user_id: int | None, now:
     now = now or _now()
     if prog.pct_next is None:
         raise ProgressionError(409, "Nessuna richiesta di cambio percentuale")
-    prog.pct_next_approved_at = now
-    prog.pct_next_approved_by = user_id
-    log(db, prog.id, user_id, "approva_pct", f"Approvato il {calc.D(prog.pct_next):g}% dal 1° del mese successivo", now)
+    set_pct(db, prog, prog.pct_next, user_id, now)
+
+
+def set_pct(db: Session, prog: AnalystProgression, pct: Any, user_id: int | None, now: datetime | None = None) -> None:
+    """L'amministratore cambia la percentuale durante il mese: vale dalla prossima giocata, le puntate gia' messe non
+    cambiano. Oltre il 2% resta il blocco finche' il CLV non e' positivo su 100 giocate dell'analista (risposta 3)."""
+    now = now or _now()
+    if prog.status == PROG_CLOSED:
+        raise ProgressionError(409, "Progressione chiusa")
+    try:
+        p = int(calc.D(pct))
+    except Exception:  # noqa: BLE001
+        raise ProgressionError(400, "Percentuale non valida") from None
+    menu = {m["pct"]: m for m in calc.pct_menu(clv_values(db, prog.user_id), load_rules(db))}
+    if p not in menu:
+        raise ProgressionError(400, "Percentuale non valida")
+    if not menu[p]["enabled"]:
+        raise ProgressionError(409, f"Il {p}% non si può usare: {menu[p]['reason']}")
+    before = calc.D(prog.pct)
+    _clear_pct_request(prog)
+    if before != calc.D(p):
+        prog.pct = calc.D(p)
+        log(db, prog.id, user_id, "cambio_pct", f"Percentuale da {before:g}% a {p}%, dalla prossima giocata", now)
     db.commit()
 
 
@@ -1500,6 +1700,11 @@ def approve_month(db: Session, month_id: int, user_id: int | None, now: datetime
     m.status = MONTH_APPROVED
     m.approved_by = user_id
     m.approved_at = now
+    prog = db.get(AnalystProgression, m.progression_id)
+    if prog is not None:
+        from app.services.analyst import capital as cap
+
+        cap.approve(db, prog.user_id, m.month, user_id, now)
     log(db, m.progression_id, user_id, "approva_chiusura", f"Approvata la chiusura di {m.month:%m/%Y}", now)
     db.commit()
     return m

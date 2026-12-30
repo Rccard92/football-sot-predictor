@@ -4,8 +4,9 @@
   1) piu' le Segni in modalita' «reale». Le Segni sulla carta (X PT alla partenza) non contano. Il Diario resta libero.
 - Si conta per giorno della partita (ora italiana; la schedina nel giorno della sua prima gara). Le righe tolte prima
   del via non contano.
-- Il tetto lo imposta l'amministratore per ogni analista (5 per Cristian, nessuno per gli altri). Oltre il tetto la
-  giocata entra solo come eccezione, con il motivo scritto.
+- Il tetto lo imposta l'amministratore per ogni analista (5 per Cristian, 3 per Giovanni).
+- Dal 30/12/2026 (risposta 1 di Giovanni) e' un consiglio e non un blocco: dalla giocata che raggiunge il tetto compare
+  un avviso giallo, poi si salva normalmente e nessun motivo e' obbligatorio.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.analyst_journal import AnalystSetting
@@ -22,7 +23,6 @@ from app.models.analyst_segni import AnalystSegniEntry, AnalystSegniProgression
 
 SETTINGS_KEY = "progression_day_limits"
 MODE_REAL = "reale"
-REASON_MIN = 5
 
 
 def load(db: Session) -> dict[int, int]:
@@ -74,6 +74,7 @@ def count_real(db: Session, user_id: int, day: date) -> int:
             AnalystProgression.user_id == user_id,
             AnalystProgressionEntry.removed_at.is_(None),
             AnalystProgressionEntry.day == day,
+            or_(AnalystProgressionEntry.mode.is_(None), AnalystProgressionEntry.mode == MODE_REAL),
         )
     ).scalar() or 0
     segni = db.execute(
@@ -89,31 +90,17 @@ def count_real(db: Session, user_id: int, day: date) -> int:
     return int(old) + int(segni)
 
 
-def check(db: Session, user_id: int, day: date, reason: str | None, *, counts: bool = True) -> dict[str, Any]:
-    """Il controllo del riquadro di conferma. counts=False: la giocata non conta (Segni sulla carta).
-    Oltre il tetto: non passa senza motivo; con il motivo (almeno 5 caratteri) passa come eccezione.
-    overridable = il riquadro mostra il campo del motivo."""
+def check(db: Session, user_id: int, day: date, reason: str | None = None, *, counts: bool = True) -> dict[str, Any]:
+    """La riga del riquadro di conferma: passa sempre. counts=False: la giocata non conta (in prova o sulla carta).
+    warning = testo dell'avviso giallo, dalla giocata che raggiunge il tetto in poi."""
     limit = limit_for(db, user_id)
-    n = count_real(db, user_id, day) if limit is not None and counts else 0
-    why = (reason or "").strip()
-    base = {"key": "day_count", "overridable": False, "exception": None}
+    base = {"key": "day_count", "ok": True, "reason": None, "overridable": False, "exception": None, "warning": None}
     if limit is None or not counts:
-        return {**base, "label": "Nessun tetto di giocate al giorno" if limit is None else "Sulla carta: non conta nel tetto del giorno", "ok": True, "reason": None}
-    if n < limit:
-        return {**base, "label": f"Giocate con soldi veri del giorno: {n + 1} su {limit}", "ok": True, "reason": None}
-    if len(why) >= REASON_MIN:
-        return {
-            **base,
-            "overridable": True,
-            "label": f"Oltre il tetto del giorno ({n + 1}ª su {limit}): eccezione con motivo",
-            "ok": True,
-            "reason": None,
-            "exception": f"Oltre il tetto di {limit} giocate del giorno: {why}",
-        }
-    return {
-        **base,
-        "overridable": True,
-        "label": f"Giocate con soldi veri del giorno: già {n} su {limit}",
-        "ok": False,
-        "reason": f"Tetto di {limit} giocate al giorno raggiunto: entra solo come eccezione, scrivi il motivo",
-    }
+        return {**base, "label": "Nessun limite consigliato di giocate al giorno" if limit is None else "In prova: non conta nelle giocate del giorno"}
+    n = count_real(db, user_id, day) + 1
+    out = {**base, "label": f"Giocate con soldi veri del giorno: {n} (consigliate al massimo {limit})"}
+    if n == limit:
+        out["warning"] = f"È la {n}ª giocata del giorno: il consiglio è di fermarsi qui"
+    elif n > limit:
+        out["warning"] = f"È la {n}ª giocata del giorno: il consiglio è di non superare {limit}"
+    return out

@@ -83,6 +83,26 @@ def warm_engines_compare_cache() -> None:
 
 
 @app.on_event("startup")
+def start_kpi_signals_catchup() -> None:
+    """Segnali KPI (30/12/2026): i giorni rimasti vuoti dal 07/12 si ricreano da soli, 3 minuti dopo l'avvio."""
+    if not settings.analyst_closing_enabled:
+        return
+    import threading
+
+    from app.services.cecchino.cecchino_kpi_signals_catchup import run_in_background
+
+    threading.Thread(target=run_in_background, name="kpi-signals-catchup", daemon=True).start()
+
+
+@app.on_event("startup")
+def start_release_check() -> None:
+    """Controlli di rilascio del Diario (30/12/2026): la risposta e' in GET /api/health/release."""
+    from app.services.analyst.release_check import disable, start
+
+    start() if settings.analyst_closing_enabled else disable()
+
+
+@app.on_event("startup")
 def start_analyst_closing() -> None:
     """Diario analisi: ogni 5 minuti rilegge le quote delle partite con una giocata, 60 minuti prima del calcio
     d'inizio, e calcola il CLV (documento "Modifiche" di Giovanni, 09/11/2026). Una chiamata per partita."""

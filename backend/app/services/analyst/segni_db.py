@@ -10,6 +10,11 @@ Prompt del 16/12/2026 e risposte di Giovanni del 17/12/2026 (docs/regole/REGOLE_
 Cassa unica dal 20/12/2026 (cassa_unica.py): niente piu' cassa propria. Cassa del ciclo e base vengono dalla cassa
 della progressione normale dell'analista; esposizione (10%, fino al 20% dalle regole), tetto del giorno 12% e stop del
 mese sono quelli della cassa unica; senza progressione normale aperta la giocata resta sulla carta.
+
+In PROVA dal 30/12/2026 (Word unico, punto 8): mode «carta» = prova. Le giocate in prova usano la cassa di prova
+dell'analista (paper_bank.py), una sola per X e X PT: cassa, esposizione e stop del mese con le stesse percentuali.
+La catena continua com'e'; un ciclo che nasce in prova parte dal 20% della cassa di prova. Il ritorno ai soldi veri lo
+decide solo l'amministratore.
 """
 
 from __future__ import annotations
@@ -26,7 +31,9 @@ from app.models.analyst_progression import PROG_ACTIVE
 from app.models.analyst_segni import AnalystSegniEntry, AnalystSegniLog, AnalystSegniProgression
 from app.services.analyst import cassa_unica as cu
 from app.services.analyst import day_limits
+from app.services.analyst import paper_bank as pb
 from app.services.analyst import progression_db as pdb
+from app.services.analyst import progression as calc
 from app.services.analyst import segni as S
 from app.services.analyst.live_entries import is_live
 from app.services.analyst.progression import rome_day
@@ -108,9 +115,11 @@ def open_progression(
     )
     db.add(prog)
     db.flush()
+    if spec["start_mode"] == S.MODE_PAPER and pb.open_bank(db, user_id, now) is not None:
+        _open_span(prog, now)
     who = names(db, {user_id}).get(user_id, f"analista {user_id}")
     how = "aperta da sola alla prima giocata" if by is None else "attivata"
-    mode = "soldi veri" if spec["start_mode"] == S.MODE_REAL else "sulla carta"
+    mode = MODE_TEXT[spec["start_mode"]]
     if cu.normal_progression(db, user_id) is not None:
         money = f"cassa unica dell'analista {S.fmt_eur(bank)} €"
     else:
@@ -173,16 +182,51 @@ def sync(
     return touched
 
 
+MODE_TEXT = {S.MODE_REAL: "soldi veri", S.MODE_PAPER: "in prova"}
+
+
+def _parse(raw: Any) -> datetime | None:
+    try:
+        return _aware(datetime.fromisoformat(str(raw)))
+    except ValueError:
+        return None
+
+
+def _open_span(prog: AnalystSegniProgression, now: datetime) -> None:
+    spans = [list(x) for x in (prog.paper_spans or [])]
+    if not spans or spans[-1][1] is not None:
+        prog.paper_spans = [*spans, [_iso(now), None]]
+
+
+def _close_span(prog: AnalystSegniProgression, now: datetime) -> None:
+    spans = [list(x) for x in (prog.paper_spans or [])]
+    if spans and spans[-1][1] is None:
+        spans[-1][1] = _iso(now)
+        prog.paper_spans = spans
+
+
+def in_paper(prog: AnalystSegniProgression, when: datetime | None) -> bool:
+    """In quel momento la progressione era in prova (con la cassa di prova)."""
+    w = _aware(when) or _now()
+    for start, end in prog.paper_spans or []:
+        a, b = _parse(start), _parse(end) if end else None
+        if a is not None and a <= w and (b is None or w < b):
+            return True
+    return False
+
+
 def _bank_fn(db: Session, prog: AnalystSegniProgression) -> Callable[[datetime | None], Decimal] | None:
-    """La cassa unica in un momento (per l'inizio dei cicli), o None senza progressione normale aperta."""
+    """La cassa in un momento (per l'inizio dei cicli), o None senza progressione normale aperta: quella di prova se in
+    quel momento la progressione era in prova, altrimenti la cassa unica."""
     nprog = cu.normal_progression(db, prog.user_id)
     if nprog is None:
         return None
+    paper = pb.get(db, prog.user_id) if prog.paper_spans else None
     seen: dict[Any, Decimal] = {}
 
     def at(when: datetime | None) -> Decimal:
         if when not in seen:
-            seen[when] = cu.bank_at(db, nprog, when)
+            seen[when] = pb.bank_at(db, paper, when) if paper is not None and in_paper(prog, when) else cu.bank_at(db, nprog, when)
         return seen[when]
 
     return at
@@ -241,11 +285,13 @@ def checks(db: Session, prog: AnalystSegniProgression, e: AnalystEntry, now: dat
     spec = S.KINDS[prog.kind]
     st, rows = state(db, prog)
     nprog, nst, rules = unified(db, prog.user_id, now)
-    bank = S.q2(nst.bank_now) if nst is not None else st.bank
+    real = prog.mode == S.MODE_REAL
+    ps = _paper_state(db, prog, nprog, rules, now)
+    bank = ps.bank if ps is not None else S.q2(nst.bank_now) if nst is not None else st.bank
     stake = S.next_stake(st, bank)
     in_play = _in_play(rows)
     paused = S.is_paused(st, prog.manual_pause, prog.resumed_at)
-    stopped = nprog is not None and nprog.status != PROG_ACTIVE
+    stopped = real and nprog is not None and nprog.status != PROG_ACTIVE
     day = rome_day(_aware(e.kickoff), e.match_date)
     same_match = any(_match_key(x) == _match_key(e) for pe, x in rows if x.id != e.id)
     exc = is_exception(db, e)
@@ -272,9 +318,8 @@ def checks(db: Session, prog: AnalystSegniProgression, e: AnalystEntry, now: dat
         ),
         item("bank", "Cassa unica aperta (progressione dell'analista)", cu.NO_BANK if nprog is None else None),
     ]
-    real = prog.mode == S.MODE_REAL
-    cap = nst.cap if nst is not None else S.exposure_cap(bank, rules["exposure_cap_pct"])
-    exposure_after = (nst.exposure if nst is not None else Decimal(0)) + stake
+    cap = ps.cap if ps is not None else nst.cap if nst is not None else S.exposure_cap(bank, rules["exposure_cap_pct"])
+    exposure_after = (ps.exposure if ps is not None else nst.exposure if nst is not None else Decimal(0)) + stake
     if nst is not None and real and not stopped:
         money = pdb._bank_checks(nprog, nst, rules, stake, day, nst.rows)
         exp = money["exposure"]
@@ -285,7 +330,15 @@ def checks(db: Session, prog: AnalystSegniProgression, e: AnalystEntry, now: dat
             money["day"],
         ]
     elif nst is not None and not real:
-        items.append(item("exposure", "Sulla carta: non tocca la cassa unica", None))
+        # in prova: stesse percentuali, sulla cassa di prova; la cassa vera e i suoi tetti non cambiano
+        worst = (ps.available if ps is not None else bank) - stake
+        stop_at = ps.stop if ps is not None else Decimal(0)
+        items += [
+            item("exposure", f"PROVA · esposizione dopo: {S.fmt_eur(exposure_after)} € (massimo {S.fmt_eur(cap)} €)",
+                 None if exposure_after <= cap else "esposizione di prova al limite"),
+            item("stop", f"PROVA · stop del mese della cassa di prova a {S.fmt_eur(stop_at)} €",
+                 None if worst > stop_at else "stop del mese della cassa di prova"),
+        ]
     items += [
         item(
             "paused",
@@ -334,6 +387,21 @@ def checks(db: Session, prog: AnalystSegniProgression, e: AnalystEntry, now: dat
     }
 
 
+def _paper_state(db: Session, prog: AnalystSegniProgression, nprog: Any, rules: dict[str, Any], now: datetime) -> pb.PaperState | None:
+    """Cassa di prova della progressione, se e' in prova. Prima della prima giocata in prova (anteprima) la cassa di
+    prova ancora non c'e': vale la cassa vera di adesso, senza niente in gioco."""
+    if prog.mode != S.MODE_PAPER or nprog is None:
+        return None
+    ps = pb.state(db, prog.user_id, rules)
+    if ps is not None:
+        return ps
+    bank = cu.bank_at(db, nprog, now)
+    return pb.PaperState(
+        bank=bank, exposure=Decimal("0.00"), cap=S.exposure_cap(bank, rules["exposure_cap_pct"]),
+        stop=calc.stop_level(bank, rules["stop_pct"]), month_start=bank,
+    )
+
+
 def _public(chk: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in chk.items() if not k.startswith("_")}
 
@@ -379,7 +447,7 @@ def add_entry(
     db.add(pe)
     who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
     # riga del «Registro delle modifiche» (immagine 3 del 20/12/2026), con l'etichetta viola del tipo nella pagina
-    mode = "soldi veri" if pe.mode == S.MODE_REAL else "sulla carta"
+    mode = MODE_TEXT[pe.mode]
     log(
         db, prog.id, by, "aggiunta",
         f"{who} mette {e.home_team} – {e.away_team}, {e.market_label} a {S.fmt_quota(e.quota)}: "
@@ -424,13 +492,30 @@ def set_exposure(db: Session, prog: AnalystSegniProgression, pct: Any, by: int |
     raise ProgressionError(409, EXPOSURE_UNIFIED)
 
 
-def set_mode(db: Session, prog: AnalystSegniProgression, mode: str, by: int | None, now: datetime | None = None) -> None:
+def set_mode(
+    db: Session, prog: AnalystSegniProgression, mode: str, by: int | None, now: datetime | None = None, *, commit: bool = True
+) -> None:
+    """In prova o a soldi veri (solo l'amministratore). Vale dalle prossime giocate: quelle gia' messe restano com'erano,
+    la catena e il ciclo in corso continuano con la loro cassa del ciclo."""
+    now = now or _now()
     if mode not in (S.MODE_REAL, S.MODE_PAPER):
         raise ProgressionError(400, "Modalità non valida: reale o carta")
+    if prog.mode == mode and (mode == S.MODE_REAL or in_paper(prog, now)):
+        return
+    extra = ""
+    if mode == S.MODE_PAPER:
+        bank = pb.open_bank(db, prog.user_id, now)
+        if bank is None:
+            raise ProgressionError(409, f"Non si può passare in prova: {cu.NO_BANK}")
+        _open_span(prog, now)
+        extra = f", cassa di prova {S.fmt_eur(pb.bank_at(db, bank, now))} €"
+    else:
+        _close_span(prog, now)
     before = prog.mode
     prog.mode = mode
-    log(db, prog.id, by, "modalita", f"Modalità {before} → {mode} (vale dalle prossime giocate)", now)
-    db.commit()
+    log(db, prog.id, by, "modalita", f"Da «{MODE_TEXT[before]}» a «{MODE_TEXT[mode]}», dalle prossime giocate{extra}. La catena continua com'è", now)
+    if commit:
+        db.commit()
 
 
 def set_pause(db: Session, prog: AnalystSegniProgression, action: str, by: int | None, now: datetime | None = None) -> None:
@@ -512,6 +597,19 @@ def _row_payload(pe: AnalystSegniEntry, e: AnalystEntry, res: S.PlayResult | Non
     }
 
 
+def _mode_stats(rows: list[tuple[AnalystSegniEntry, AnalystEntry]]) -> dict[str, Any]:
+    """Vinte ed euro separati fra soldi veri e prova (30/12/2026)."""
+    decided = [pe for pe, _ in rows if pe.outcome in ("won", "lost")]
+    won = sum(1 for pe in decided if pe.outcome == "won")
+    return {
+        "played": len(rows),
+        "closed": len(decided),
+        "won": won,
+        "win_pct": round(100 * won / len(decided), 1) if decided else None,
+        "profit": _money(sum((S.D(pe.profit) for pe in decided), Decimal(0))),
+    }
+
+
 def _chain_after(cur: S.Cycle) -> tuple[Decimal, Decimal]:
     """Prossima puntata della catena se la prossima chiusa e' vinta / persa (regole del 16/12: -1/4 base mai sotto la
     base, +1/2 base)."""
@@ -533,20 +631,32 @@ def detail(db: Session, prog: AnalystSegniProgression, now: datetime | None = No
     with_prob = [e for _, e in decided if e.closing_prob is not None]
     clvs = [float(e.clv) for _, e in closed if e.outcome != "void" and e.clv is not None]
     paused = S.is_paused(st, prog.manual_pause, prog.resumed_at)
-    stopped = nprog is not None and nprog.status != PROG_ACTIVE
-    bank = S.q2(nst.bank_now) if nst is not None else st.bank
+    ps = _paper_state(db, prog, nprog, rules, now)
+    paper_bank = pb.get(db, prog.user_id)
+    if ps is not None:
+        stopped = ps.stopped
+    else:
+        stopped = nprog is not None and nprog.status != PROG_ACTIVE
+    bank = ps.bank if ps is not None else S.q2(nst.bank_now) if nst is not None else st.bank
     if_won, if_lost = _chain_after(cur)
     cycle_open = [pe for pe, _ in rows if pe.outcome is None]
     ordered = sorted(rows, key=lambda t: (_aware(t[0].added_at) or now, t[0].id))
     payload_rows = [_row_payload(pe, e, st.plays.get(pe.id), i) for i, (pe, e) in enumerate(ordered, start=1)]
     if nprog is not None:
         # cassa unica (Giovanni 20/12/2026): la cassa dopo l'esito e' quella della progressione normale, non la vecchia
-        # cassa propria da 1.000 (Asante Kotoko: 946,50, non 996,00). Una giocata sulla carta non tocca la cassa: vuota.
-        bank_fn = _bank_fn(db, prog)
+        # cassa propria da 1.000 (Asante Kotoko: 946,50, non 996,00). In prova: la cassa di prova dopo l'esito.
         for (pe, _), row in zip(ordered, payload_rows):
-            real_closed = pe.mode == S.MODE_REAL and pe.outcome in SETTLED and pe.closed_at is not None
-            row["bank_after"] = _money(bank_fn(pe.closed_at)) if bank_fn and real_closed else None
-    if nst is not None:
+            row["bank_after"] = None
+            if pe.outcome not in SETTLED or pe.closed_at is None:
+                continue
+            if pe.mode == S.MODE_REAL:
+                row["bank_after"] = _money(cu.bank_at(db, nprog, pe.closed_at))
+            elif paper_bank is not None and _aware(pe.added_at) >= _aware(paper_bank.started_at):
+                row["bank_after"] = _money(pb.bank_at(db, paper_bank, pe.closed_at))
+    if ps is not None:
+        exposure_pct, cap, available = S.fmt_pct(rules["exposure_cap_pct"]), ps.cap, ps.available
+        general_stop = general_distance = None
+    elif nst is not None:
         exposure_pct, cap, available = S.fmt_pct(rules["exposure_cap_pct"]), nst.cap, nst.reference_bank
         general_stop = general_distance = None
     else:  # senza progressione normale: il calcolo di prima, con la cassa propria (le nuove giocate restano sulla carta)
@@ -579,7 +689,12 @@ def detail(db: Session, prog: AnalystSegniProgression, now: datetime | None = No
         "available": _money(available),
         "exposure_pct": exposure_pct,
         "exposure_cap": _money(cap),
-        "exposure_open": _money(nst.exposure) if nst is not None else _money(in_play),
+        "exposure_open": _money(ps.exposure if ps is not None else nst.exposure if nst is not None else in_play),
+        # in prova: le due casse, una accanto all'altra (30/12/2026)
+        "real_bank": _money(nst.bank_now) if nst is not None else None,
+        "paper_start_bank": _money(paper_bank.start_bank) if paper_bank is not None else None,
+        "paper_since": _iso(paper_bank.started_at) if paper_bank is not None else None,
+        "month_stop": _money(ps.stop if ps is not None else nst.stop if nst is not None else None),
         "exposure_options": [] if nprog is not None else [S.fmt_pct(x) for x in S.EXPOSURE_OPTIONS],
         "cycle": {
             **_cycle_payload(cur),
@@ -608,6 +723,7 @@ def detail(db: Session, prog: AnalystSegniProgression, now: datetime | None = No
         "won_with_prob": sum(1 for e in with_prob if e.outcome == "won"),
         "clv_avg": round(sum(clvs) / len(clvs), 4) if clvs else None,
         "clv_n": len(clvs),
+        "by_mode": {m: _mode_stats([(pe, e) for pe, e in rows if pe.mode == m]) for m in (S.MODE_REAL, S.MODE_PAPER)},
         "rows": payload_rows,
         "cycles": [_cycle_payload(c) for c in st.cycles],
         "rules": {
@@ -636,7 +752,10 @@ def detail(db: Session, prog: AnalystSegniProgression, now: datetime | None = No
 def preview(db: Session, user_id: int, kind: str, now: datetime) -> dict[str, Any]:
     """Riquadro vuoto (immagine 4): «nessuna giocata ancora», con cassa del ciclo e base sulla cassa unica di oggi."""
     nprog = cu.normal_progression(db, user_id)
-    bank = cu.bank_at(db, nprog, now) if nprog is not None else None
+    paper = pb.get(db, user_id) if S.KINDS[kind]["start_mode"] == S.MODE_PAPER else None
+    bank = None
+    if nprog is not None:
+        bank = pb.bank_at(db, paper, now) if paper is not None else cu.bank_at(db, nprog, now)
     c = S.new_cycle(1, bank, now) if bank is not None else None
     return {
         "kind": kind,

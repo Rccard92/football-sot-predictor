@@ -30,6 +30,8 @@ from app.models.analyst_progression import (
     AnalystProgressionLog,
     AnalystProgressionMonth,
 )
+from app.models.analyst_progression import AnalystCapitalMove  # 30/12/2026
+from app.models.analyst_segni import AnalystPaperBank  # 30/12/2026
 from app.models.analyst_segni import AnalystSegniEntry, AnalystSegniLog, AnalystSegniProgression  # 17/12/2026
 from app.models.app_user import AppUser
 from app.services.analyst import progression as calc
@@ -162,7 +164,7 @@ NOW = datetime(2026, 12, 5, 9, 0, tzinfo=timezone.utc)  # 5/12 alle 10 ora itali
 @pytest.fixture()
 def db():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    for m in (AppUser, AnalystCycle, AnalystEntry, AnalystEntryReview, AnalystSetting, AnalystProgression, AnalystProgressionEntry, AnalystProgressionMonth, AnalystProgressionLog, AnalystSegniProgression, AnalystSegniEntry, AnalystSegniLog):
+    for m in (AppUser, AnalystCycle, AnalystEntry, AnalystEntryReview, AnalystSetting, AnalystProgression, AnalystProgressionEntry, AnalystProgressionMonth, AnalystProgressionLog, AnalystSegniProgression, AnalystSegniEntry, AnalystSegniLog, AnalystPaperBank, AnalystCapitalMove):
         m.__table__.create(engine)
     s = sessionmaker(bind=engine, expire_on_commit=False)()
     s.add_all([

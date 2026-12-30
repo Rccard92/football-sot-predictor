@@ -100,6 +100,10 @@ class AnalystProgressionEntry(Base, TimestampMixin):
     # quota = quota totale presa. combo_key = una sola volta la stessa coppia; torna NULL quando si toglie.
     legs_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     combo_key: Mapped[str | None] = mapped_column(String(60), nullable=True, unique=True)
+    # 30/12/2026 (Word unico, punto 9): «reale» o «carta». Sulla carta va la terza doppia aperta insieme: si segue
+    # l'esito ma non tocca la cassa, l'esposizione, i tetti e il conto del giorno. NULL = reale (righe di prima).
+    mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    paper_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
 
 class AnalystProgressionMonth(Base, TimestampMixin):
@@ -127,6 +131,38 @@ class AnalystProgressionMonth(Base, TimestampMixin):
     won: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default=MONTH_TO_APPROVE)
     closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    approved_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AnalystCapitalMove(Base, TimestampMixin):
+    """Registro del capitale (30/12/2026, Word unico punto 10): una riga per analista e mese chiuso, per la cassa vera
+    («reale») e per quella delle Segni in prova («prova»). Nasce con la chiusura del mese («continua», la cassa va avanti
+    com'e'); l'amministratore puo' scegliere «Riporta a 1.000 €» fino alla prima giocata vera del mese nuovo.
+    Le righe non si cancellano mai. Le quote della parte divisa si calcolano e si mostrano: niente e' pagato senza
+    l'approvazione del proprietario (approved_at)."""
+
+    __tablename__ = "analyst_capital_moves"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "month", name="uq_analyst_capital_user_kind_month"),)
+
+    id: Mapped[int] = mapped_column(_PK, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(_PK, ForeignKey("app_users.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)  # reale | prova
+    month: Mapped[date] = mapped_column(Date, nullable=False)  # mese chiuso (primo giorno)
+    start_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    result: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    end_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    choice: Mapped[str] = mapped_column(String(12), nullable=False, default="continua")  # continua | riporta
+    deposit: Mapped[Decimal] = mapped_column(_EUR, nullable=False, default=0)
+    withdrawal: Mapped[Decimal] = mapped_column(_EUR, nullable=False, default=0)
+    new_bank: Mapped[Decimal] = mapped_column(_EUR, nullable=False)
+    # divisione del prelievo: prima si recuperano le ricariche dell'anno, poi 30% amministratori, 50% analista, 20% riserva
+    recovered: Mapped[Decimal] = mapped_column(_EUR, nullable=False, default=0)
+    admin_share: Mapped[Decimal] = mapped_column(_EUR, nullable=False, default=0)
+    analyst_share: Mapped[Decimal] = mapped_column(_EUR, nullable=False, default=0)
+    reserve_share: Mapped[Decimal] = mapped_column(_EUR, nullable=False, default=0)
+    decided_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[int | None] = mapped_column(_PK, nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

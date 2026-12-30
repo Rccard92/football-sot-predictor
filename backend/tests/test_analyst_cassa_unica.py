@@ -28,6 +28,8 @@ from app.models.analyst_progression import (
     AnalystProgressionLog,
     AnalystProgressionMonth,
 )
+from app.models.analyst_progression import AnalystCapitalMove  # 30/12/2026
+from app.models.analyst_segni import AnalystPaperBank  # 30/12/2026
 from app.models.analyst_segni import AnalystSegniEntry, AnalystSegniLog, AnalystSegniProgression
 from app.models.app_user import AppUser
 from app.models.cecchino_today_fixture import CecchinoTodayFixture
@@ -43,7 +45,7 @@ E = Decimal
 NOW = datetime(2026, 12, 20, 13, 0, tzinfo=timezone.utc)
 TABLES = (
     AppUser, AnalystCycle, AnalystEntry, AnalystEntryReview, AnalystSetting, AnalystProgression, AnalystProgressionEntry,
-    AnalystProgressionMonth, AnalystProgressionLog, AnalystSegniProgression, AnalystSegniEntry, AnalystSegniLog,
+    AnalystProgressionMonth, AnalystProgressionLog, AnalystSegniProgression, AnalystSegniEntry, AnalystSegniLog, AnalystPaperBank, AnalystCapitalMove,
     CecchinoTodayFixture,  # loghi della dashboard di casa
 )
 
@@ -51,6 +53,13 @@ TABLES = (
 @compiles(JSONB, "sqlite")
 def _jsonb_on_sqlite(_type, _compiler, **_kw):  # noqa: ANN001
     return "JSON"
+
+
+@pytest.fixture(autouse=True)
+def _segni_a_soldi_veri(monkeypatch):
+    """Dal 30/12/2026 le Segni nascono in prova (test_analyst_word_unico.py): qui si provano le regole a soldi veri."""
+    for kind in S.KINDS.values():
+        monkeypatch.setitem(kind, "start_mode", S.MODE_REAL)
 
 
 @pytest.fixture()

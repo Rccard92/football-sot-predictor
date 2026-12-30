@@ -118,6 +118,15 @@ def watch_payload(e: AnalystEntry) -> dict[str, Any] | None:
     }
 
 
+def _paper_bank(db: Session, prog: AnalystProgression, rules: dict[str, Any]) -> str | None:
+    """Cassa di prova delle Segni (30/12/2026, punto 8), None finche' nessuna e' in prova."""
+    if not cu.enabled(db):
+        return None
+    from app.services.analyst import paper_bank as pb
+
+    return pdb._money(pb.state(db, prog.user_id, rules).bank) if pb.get(db, prog.user_id) is not None else None
+
+
 def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
     q = select(AnalystProgression).where(AnalystProgression.status != PROG_CLOSED)
     if user_id is not None:
@@ -163,6 +172,11 @@ def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
                 "plays_won": summ["plays_won"],
                 "plays_closed": summ["plays_closed"],
                 "open_count": summ["plays_open"],
+                # Word unico del 30/12/2026: consiglio sul calo, riquadro Doppie, fine mese e ricariche, cassa di prova
+                "calo_advice": summ["calo_advice"],
+                "doppie": summ["doppie"],
+                "capital": summ["capital"],
+                "paper_bank": _paper_bank(db, prog, rules),
                 "today": {
                     "plays": len(day_rows),
                     "closed": len(day_closed),
@@ -172,7 +186,8 @@ def board(db: Session, user_id: int | None, now: datetime) -> dict[str, Any]:
                 },
             }
         )
-        for pe, e in rows:
+        paper = [(pe, e) for pe, e in pdb.paper_combos(db, prog) if pe.profit is None or pe.day >= today - timedelta(days=CLOSED_DAYS)]
+        for pe, e in rows + paper:
             item = pdb._row_payload(db, pe, e, after_by_id.get(pe.id))
             item["user_id"] = prog.user_id
             item["user_name"] = nm.get(prog.user_id)

@@ -65,6 +65,11 @@ def paying_quota(db: Session, pe: AnalystProgressionEntry) -> Decimal:
     return calc.combo_effective_quota(pe.quota, _outcomes(db, pe)) if is_combo(pe) else calc.D(pe.quota)
 
 
+def clv(db: Session, pe: AnalystProgressionEntry) -> tuple[float | None, float | None]:
+    """(CLV, probabilita' attesa) della doppia dalla chiusura delle due gare; una gamba nulla non conta."""
+    return calc.combo_clv((q, x.closing_prob, x.outcome) for q, x in legs(db, pe))
+
+
 def active_combos(db: Session, *, open_only: bool = False, progression_ids: set[int] | None = None) -> list[AnalystProgressionEntry]:
     """Schedine non tolte (combo_key torna NULL quando si tolgono)."""
     q = select(AnalystProgressionEntry).where(AnalystProgressionEntry.combo_key.is_not(None))
@@ -92,7 +97,7 @@ def title(db: Session, pe: AnalystProgressionEntry, e: AnalystEntry) -> str:
 
 
 def text(db: Session, pe: AnalystProgressionEntry, e: AnalystEntry) -> str:
-    """Testo del Registro: «Casa – Ospite, Over 1,5» o «schedina Casa – Ospite (Over 1,5 a 1,36) + …»."""
+    """Testo del Registro: «Casa – Ospite, Over 1,5» o «doppia Casa – Ospite (Over 1,5 a 1,36) + …»."""
     if not is_combo(pe):
         return f"{e.home_team} – {e.away_team}, {e.market_label}"
-    return "schedina " + " + ".join(f"{x.home_team} – {x.away_team} ({x.market_label} a {calc.fmt_quota(q)})" for q, x in legs(db, pe))
+    return "doppia " + " + ".join(f"{x.home_team} – {x.away_team} ({x.market_label} a {calc.fmt_quota(q)})" for q, x in legs(db, pe))

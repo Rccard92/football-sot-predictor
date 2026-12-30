@@ -554,6 +554,10 @@ def nightly_loop() -> None:
                     res = run_nightly(db)
                     if res:
                         logger.info("storico del Diario ricostruito %s", res)
+                    from app.services.analyst.advice import rebuild_if_due
+
+                    if rebuild_if_due(db):  # 30/12/2026: probabilita' corretta, una volta alla settimana
+                        logger.info("probabilita' corretta ricalcolata")
                 finally:
                     if postgres:
                         db.execute(text("select pg_advisory_unlock(:k)"), {"k": _LOCK})
