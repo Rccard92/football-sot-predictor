@@ -988,7 +988,7 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
             </label>
             <label className="block">
               <span className="text-[13px] font-medium text-slate-600">Puntata (€)</span>
-              <input className={inputClass} value={stake} disabled={inRegister} onChange={(e) => setStake(e.target.value)} />
+              <input className={`${inputClass} disabled:bg-slate-100 disabled:text-slate-500`} value={stake} disabled={inRegister} onChange={(e) => setStake(e.target.value)} />
               {inRegister ? <span className="text-[12px] text-slate-500">È quella del registro della progressione: la cambia solo l’amministratore da lì.</span> : null}
             </label>
           </div>
