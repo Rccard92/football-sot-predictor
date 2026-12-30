@@ -23,6 +23,7 @@ import {
   type SegniPreview,
   type SegniRow,
 } from '../../lib/segniApi'
+import { PaperTag } from './Doppie'
 import { btnDanger, btnGhost, btnOutline, btnPrimary, Card, cardTitle, OutcomeBadge, Sheet } from './ui'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Errore')
@@ -46,7 +47,7 @@ export function SegniTag({ label }: { label: string }) {
 export function segniMiniText(m: SegniMini): string {
   if (m.empty) return `nessuna giocata ancora${m.base ? ` · base ${eur(m.base)}` : ''}`
   const open = m.open ? ` · ${m.open} in corso (${eur(m.open_stake)})` : ''
-  const paper = m.mode === 'carta' ? ' · carta' : ''
+  const paper = m.mode === 'carta' ? ' · PROVA' : ''
   return `ciclo ${m.cycle} · ${m.games} di ${m.games_of}${open} · base ${eur(m.base)} · prossima ${eur(m.next_stake)}${paper}`
 }
 
@@ -80,7 +81,7 @@ export function SegniSection({ userId }: { userId?: number }) {
         <p className={cardTitle}>Progressioni Segni</p>
         <h2 className="mt-1 text-[20px] font-semibold text-ink">Segni X e Segni X PT</h2>
         <p className="mt-1 text-[14px] text-muted">
-          Stessa cassa della progressione: ogni esito la aggiorna subito. La X si chiude a fine partita, la X PT a fine primo tempo.
+          Dal 30/12/2026 sono in prova: puntano su una cassa di prova, una per analista, e non toccano la cassa vera. La X si chiude a fine partita, la X PT a fine primo tempo.
         </p>
       </header>
       {analysts.map((a) => (
@@ -116,7 +117,7 @@ function BoxHead({ kind, title, minText, paper, paused, pausedText }: { kind: Se
         </span>
       </h3>
       <div className="flex flex-wrap gap-1.5">
-        <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-bold uppercase ${paper ? 'bg-surface-2 text-muted' : 'bg-brand-tint text-brand'}`}>{paper ? 'Carta' : 'Soldi veri'}</span>
+        {paper ? <PaperTag /> : <span className="rounded-full bg-brand-tint px-2.5 py-0.5 text-[12px] font-bold uppercase text-brand">Soldi veri</span>}
         {paused ? <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-[12px] font-bold uppercase text-warn">{pausedText ?? 'In pausa'}</span> : null}
       </div>
     </div>
@@ -140,7 +141,7 @@ function EmptyBox({ kind, preview }: { kind: SegniKind; preview?: SegniPreview }
         ) : (
           <p className="mt-1 text-[13px] text-muted">Senza progressione aperta le {sign} restano sulla carta («nessuna cassa aperta»).</p>
         )}
-        {preview?.bank ? <p className="mt-3 text-[13px] text-muted">Calcolati sulla cassa unica di oggi ({eur(preview.bank)}): 20% per la cassa del ciclo, 2% per la base.</p> : null}
+        {preview?.bank ? <p className="mt-3 text-[13px] text-muted">Calcolati sulla {preview.mode === 'carta' ? 'cassa di prova' : 'cassa unica'} di oggi ({eur(preview.bank)}): 20% per la cassa del ciclo, 2% per la base.</p> : null}
       </div>
     </Card>
   )
@@ -156,6 +157,8 @@ function Fact({ label, value, tone, sub }: { label: string; value: string; tone?
   )
 }
 
+const modeText = (m: { closed: number; won: number; played: number }) => (m.played ? `${m.won} vinte su ${m.closed} chiuse` : 'nessuna')
+
 function SegniBox({ d, isAdmin, onChanged }: { d: SegniDetail; isAdmin: boolean; onChanged: () => void }) {
   const c = d.cycle
   const pnl = Number(c.pnl)
@@ -169,7 +172,9 @@ function SegniBox({ d, isAdmin, onChanged }: { d: SegniDetail; isAdmin: boolean;
       <BoxHead kind={d.kind} title={d.title} minText={d.min_text} paper={d.paper} paused={d.paused} pausedText={pausedText} />
       {d.paused ? (
         <p className="bg-warn-bg px-4 py-2 text-[13px] text-warn sm:px-5">
-          {d.bank_stopped
+          {d.bank_stopped && d.paper
+            ? `La cassa di prova ha toccato lo stop del mese${d.month_stop ? ` (${eur(d.month_stop)})` : ''}: niente nuove giocate di prova fino al 1° del mese.`
+            : d.bank_stopped
             ? 'La cassa unica è ferma (stop del mese o pausa della progressione): niente nuove giocate Segni finché non riparte.'
             : d.general_stop_hit && d.general_stop
               ? `La cassa è scesa a ${eur(d.bank)}, sotto lo stop generale di ${eur(d.general_stop)}: niente nuove giocate finché l’amministratore non conferma la ripartenza.`
@@ -177,7 +182,7 @@ function SegniBox({ d, isAdmin, onChanged }: { d: SegniDetail; isAdmin: boolean;
         </p>
       ) : null}
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 sm:px-5">
-        <Fact label="Modalità" value={d.paper ? 'Sulla carta' : 'Soldi veri'} />
+        <Fact label="Modalità" value={d.paper ? 'In prova' : 'Soldi veri'} sub={d.paper && d.paper_since ? `dal ${new Date(d.paper_since).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Rome' })}` : undefined} />
         <Fact label="Ciclo" value={`n. ${c.number} · ${c.games} di ${c.games_of} gare`} />
         <Fact label="Cassa del ciclo" value={eur(c.cycle_bank)} />
         <Fact label="Base" value={eur(c.base)} />
@@ -189,12 +194,22 @@ function SegniBox({ d, isAdmin, onChanged }: { d: SegniDetail; isAdmin: boolean;
           tone={pnl > 0 ? 'text-brand' : pnl < 0 ? 'text-loss' : undefined}
           sub={openRows.length ? `in gioco ${eur(openStake)}` : undefined}
         />
-        <Fact label={unified ? 'Cassa unica' : 'Cassa attuale'} value={eur(d.bank)} sub={unified ? 'la stessa della progressione' : d.initial_bank ? `iniziale ${eur(d.initial_bank)}` : undefined} />
+        <Fact
+          label={d.paper ? 'Cassa di prova' : unified ? 'Cassa unica' : 'Cassa attuale'}
+          value={eur(d.bank)}
+          sub={d.paper ? (d.real_bank ? `cassa vera ${eur(d.real_bank)}, non toccata` : undefined) : unified ? 'la stessa della progressione' : d.initial_bank ? `iniziale ${eur(d.initial_bank)}` : undefined}
+        />
         <Fact label="Vinte / perse" value={`${d.won} / ${d.lost}${d.void ? ` (${d.void} ${d.void === 1 ? 'nulla' : 'nulle'})` : ''}`} />
+        {d.by_mode ? (
+          <>
+            <Fact label="Solo prova" value={modeText(d.by_mode.carta)} sub={d.by_mode.carta.played ? eur(d.by_mode.carta.profit, true) : undefined} />
+            <Fact label="Solo soldi veri" value={modeText(d.by_mode.reale)} sub={d.by_mode.reale.played ? eur(d.by_mode.reale.profit, true) : undefined} />
+          </>
+        ) : null}
         <Fact
           label="Esposizione"
           value={unified && d.exposure_open ? `${eur(d.exposure_open)} su ${eur(d.exposure_cap)}` : `${pct(d.exposure_pct)} · massimo ${eur(d.exposure_cap)}`}
-          sub={unified ? `normali + Segni · tetto ${pct(d.exposure_pct)}` : undefined}
+          sub={unified ? `${d.paper ? 'solo prova' : 'normali + Segni'} · tetto ${pct(d.exposure_pct)}` : undefined}
         />
         {!unified && d.general_stop ? <Fact label="Stop generale" value={`${eur(d.general_stop)} (distanza ${eur(d.general_stop_distance ?? '0')})`} /> : null}
         <Fact
@@ -244,7 +259,7 @@ function SegniRows({ rows, showBank }: { rows: SegniRow[]; showBank: boolean }) 
             </p>
             <p className="mt-0.5 text-[13px] text-ink">
               Puntata {eur(r.stake)}
-              {r.mode === 'carta' ? ' (carta)' : ''}
+              {r.mode === 'carta' ? <> <PaperTag /></> : null}
               {r.profit !== null ? ` · ${eur(r.profit, true)}` : ''}
               {showBank && r.bank_after ? ` · cassa ${eur(r.bank_after)}` : ''}
               {r.clv !== null ? ` · CLV ${signedPct(r.clv)}` : ''}
@@ -286,7 +301,11 @@ function SegniRows({ rows, showBank }: { rows: SegniRow[]; showBank: boolean }) 
                 <td className="px-3 py-2">{r.bookmaker ?? 'n.d.'}</td>
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                   {eur(r.stake)}
-                  {r.mode === 'carta' ? <span className="block text-muted">carta</span> : null}
+                  {r.mode === 'carta' ? (
+                    <span className="mt-0.5 block">
+                      <PaperTag />
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-3 py-2">
                   <OutcomeBadge state={r.state} />
@@ -356,7 +375,7 @@ function AdminControls({ d, onChanged }: { d: SegniDetail; onChanged: () => void
           </label>
         ) : null}
         <button type="button" className={btnGhost} disabled={busy} onClick={() => void run(() => setSegniMode(d.id, d.paper ? 'reale' : 'carta'))}>
-          {d.paper ? 'Passa a soldi veri' : 'Passa sulla carta'}
+          {d.paper ? 'Passa a soldi veri' : 'Passa in prova'}
         </button>
         {d.paused && !d.bank_stopped ? (
           <button type="button" className={btnPrimary} disabled={busy} onClick={() => void run(() => setSegniPause(d.id, 'resume'))}>
@@ -400,8 +419,8 @@ function DayLimitsCard({ board, onDone }: { board: SegniBoard; onDone: () => voi
     <Card className="p-4">
       <p className="text-[14px] font-semibold text-ink">Tetto di giocate al giorno</p>
       <p className="mt-1 text-[13px] text-muted">
-        Contano le giocate con soldi veri in progressione (quella del mese e le Segni; la schedina vale 1). Oltre il tetto si entra solo come eccezione con il motivo. Il
-        Diario resta libero.
+        È solo un avviso giallo, sul giorno della partita: la giocata si salva sempre, senza motivo. Contano le giocate vere in progressione, la doppia vale 1, le Segni in
+        prova non contano.
       </p>
       <ul className="mt-2 space-y-1 text-[13px] text-ink">
         {Object.keys(limits).length ? (
@@ -458,8 +477,8 @@ export function EntrySegniCell({ value, mine, onRemove }: { value: EntrySegni | 
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-brand-tint px-2.5 py-1 text-[13px] font-semibold text-brand">
           In {KIND_LABEL[value.kind]} · {eur(value.stake)}
-          {value.paper ? ' (carta)' : ''}
         </span>
+        {value.paper ? <PaperTag /> : null}
         {mine && value.can_remove ? (
           <button type="button" onClick={onRemove} className={`${btnGhost} min-h-9 px-3 text-[13px]`}>
             Togli

@@ -21,6 +21,7 @@ import {
 import { addEntry, eur, listProgressions, stakePreview, type ProgSummary, type StakePreview } from '../../lib/progressionApi'
 import { previewSegni, type SegniPlacement } from '../../lib/segniApi'
 import { C, hhmm, q2, quoteSourceText, signLabel } from './diarioFormat'
+import { AdviceBox, useAdvice } from './AdviceBox'
 import { DataCheckBox } from './DiarioScheda'
 import { NewsQuestion } from './NewsQuestion'
 import { OddsAge } from './OddsAge'
@@ -31,8 +32,7 @@ const BOOKMAKERS = ['Bet365', 'Sisal', 'Snai', 'Eurobet', 'Goldbet', 'Lottomatic
 const LAST_BOOK_KEY = 'diario-ultimo-bookmaker'
 // 16/12/2026 (Parte B): le tre domande (assenze, allenatore, motivazione) escono dal modulo; resta
 // «Notizia dell'ultima ora?» (NewsQuestion). Le risposte vecchie restano nelle giocate e nell'export.
-const NEWS_TEXT_MIN = 3
-const RISK_MIN = 15
+// 30/12/2026 (risposta 4 di Giovanni): notizia e «Cosa potrebbe smentire» sono facoltative.
 const EXCEPTION_MIN = 15
 const MAX_PHOTOS = 5
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024
@@ -97,7 +97,7 @@ export function AddToJournalButton({ todayFixtureId, source, marketKey, quota, t
 type StagedPhoto = { file: File; caption: string; preview: string }
 
 /** «Prima di salvare» (capitolato del 24/11/2026, modifiche 4, 8 e 18): segno, quota presa, bookmaker, progressione,
- *  puntata; tre domande obbligatorie; «Cosa potrebbe smentire questa giocata?»; foto facoltative. Un segno bloccato
+ *  puntata; notizia, «Cosa potrebbe smentire questa giocata?» e foto facoltative. Un segno bloccato
  *  (o fuori fascia) si salva solo come eccezione, con il motivo scritto. */
 export function JournalDialog({
   todayFixtureId,
@@ -228,13 +228,12 @@ export function JournalDialog({
   // fissa il tool. Anteprima dal server: dove va, con quale puntata, o perché resta sulla carta.
   const segniPlay = market === 'DRAW' || market === 'DRAW_PT'
   const [segniPv, setSegniPv] = useState<SegniPlacement | null>(null)
-  const [capText, setCapText] = useState('')
   useEffect(() => {
     setSegniPv(null)
     if (!segniPlay || !(quotaValue > 1)) return
     let alive = true
     const t = window.setTimeout(() => {
-      previewSegni({ todayFixtureId, marketKey: market, quota: quotaValue, exception, exceptionReason, capReason: capText }).then(
+      previewSegni({ todayFixtureId, marketKey: market, quota: quotaValue, exception, exceptionReason }).then(
         (r) => alive && setSegniPv(r.segni),
         () => alive && setSegniPv(null),
       )
@@ -243,7 +242,7 @@ export function JournalDialog({
       alive = false
       window.clearTimeout(t)
     }
-  }, [segniPlay, todayFixtureId, market, quotaValue, exception, exceptionReason, capText])
+  }, [segniPlay, todayFixtureId, market, quotaValue, exception, exceptionReason])
 
   // un segno bloccato scelto si salva sulla carta (modifica 11): se poi diventa un'eccezione resta collegato
   useEffect(() => {
@@ -282,9 +281,6 @@ export function JournalDialog({
     if (monthProg && !preview) return setError('Sto calcolando lo stake della progressione: riprova tra un attimo')
     const stake = segniPlay ? null : monthProg && preview ? Number(preview.stake) : stakeText ? Number(stakeText.replace(',', '.')) : null
     if (stake !== null && !(stake > 0)) return setError('Puntata non valida')
-    if (!news.answer) return setError("Rispondi alla domanda «Notizia dell'ultima ora?»")
-    if (news.answer !== 'no' && news.text.trim().length < NEWS_TEXT_MIN) return setError('Scrivi in una riga qual è la notizia')
-    if (risk.trim().length < RISK_MIN) return setError(`Scrivi cosa potrebbe smentire questa giocata (almeno ${RISK_MIN} caratteri)`)
     if (exception && exceptionReason.trim().length < EXCEPTION_MIN) return setError(`Scrivi il motivo dell'eccezione: senza motivo non si salva (almeno ${EXCEPTION_MIN} caratteri)`)
     if (photos.some((p) => p.caption.trim().length < CAPTION_MIN)) return setError(`Ogni foto ha bisogno della didascalia (almeno ${CAPTION_MIN} caratteri)`)
     if (info?.data_verify?.flag && !dataConfirmed) {
@@ -306,13 +302,12 @@ export function JournalDialog({
         stake_suggested: !segniPlay && cycleId && suggestion?.stake ? suggestion.stake : null,
         cycle_id: segniPlay ? null : cycleId,
         tool: { ...tool, quota_tool: quota ?? undefined },
-        news: { ...news, text: news.text.trim() },
-        risk_note: risk.trim(),
+        news: news.answer ? { ...news, text: news.text.trim() } : undefined,
+        risk_note: risk.trim() || undefined,
         exception,
         exception_reason: exception ? exceptionReason.trim() : undefined,
         minutes_spent: minutes,
         data_checked: Boolean(info?.data_verify?.flag && dataConfirmed),
-        cap_reason: segniPlay && capText.trim() ? capText.trim() : undefined,
       })
       rememberBookmaker(bookmaker.trim())
       let progMsg: string | null = null
@@ -335,7 +330,7 @@ export function JournalDialog({
       if (failed) toast.error(`Giocata salvata, ma ${failed} foto non sono state caricate: riprova dalla giocata`)
       const segniMsg = segni
         ? segni.dest === 'segni'
-          ? ` e messa nella ${segni.title}${segni.stake ? ` (${eur(segni.stake)}${segni.mode === 'carta' ? ', sulla carta' : ''})` : ''}`
+          ? ` e messa nella ${segni.title}${segni.stake ? ` (${eur(segni.stake)}${segni.mode === 'carta' ? ', in prova' : ''})` : ''}`
           : ` sulla carta: ${segni.reason ?? ''}`
         : ''
       toast.success((exception ? 'Eccezione registrata' : 'Aggiunta al diario') + (progMsg ? ' e messa in progressione' : '') + segniMsg)
@@ -354,7 +349,13 @@ export function JournalDialog({
     for (const m of info?.markets ?? []) out.set(m.group, [...(out.get(m.group) ?? []), m])
     return [...out.entries()]
   }, [info])
-  const motivationAlerts = (shown?.alerts ?? []).filter((a) => a.code !== 'ravvicinata')
+  // 30/12/2026 (punto 12): tutti gli avvisi in un riquadro solo, sopra il pulsante di salvataggio
+  const advice = useAdvice(todayFixtureId, market, quotaValue > 1 ? quotaValue : null)
+  const dayCounted = Boolean(advice?.items.some((x) => x.key === 'day_count'))
+  const extraAdvice = [
+    ...(shown?.alerts ?? []).filter((a) => a.code !== 'ravvicinata').map((a) => ({ key: a.code, text: a.text })),
+    ...(shown?.advice ?? []).filter((t) => !(dayCounted && t.includes('giocata di oggi'))).map((t) => ({ key: t, text: t })),
+  ]
 
   return (
     <div
@@ -440,7 +441,7 @@ export function JournalDialog({
             </div>
           </div>
           {segniPlay ? (
-            <SegniPick pv={segniPv} quotaOk={quotaValue > 1} capText={capText} onCap={setCapText} />
+            <SegniPick pv={segniPv} quotaOk={quotaValue > 1} />
           ) : (
             <ProgressionPick prog={prog} stake={preview?.stake ?? null} on={inProg} onChange={(v) => {
               setInProg(v)
@@ -498,19 +499,9 @@ export function JournalDialog({
         <NewsQuestion todayFixtureId={todayFixtureId} marketKey={market || null} value={news} onChange={setNews} />
 
         <section className="space-y-2 rounded-xl border border-slate-200 p-3">
-          <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">Prima di salvare</p>
-          {motivationAlerts.length ? (
-            <div className="space-y-0.5">
-              {motivationAlerts.map((x) => (
-                <p key={x.code} className="rounded-md px-2 py-0.5 text-[12px]" style={{ color: C.warn.text, background: C.warn.bg }}>
-                  {x.text}
-                </p>
-              ))}
-            </div>
-          ) : null}
           <label className="block">
             <span className="text-[13px] font-semibold text-slate-800">Cosa potrebbe smentire questa giocata?</span>{' '}
-            <span className="text-[12px] text-slate-400">(obbligatorio, una frase)</span>
+            <span className="text-[12px] text-slate-400">(facoltativo, una frase)</span>
             <textarea
               className={`${inputClass} min-h-[64px]`}
               placeholder="es. «Il Catanzaro ha giocato 4 gare su 5 contro avversarie più forti: il pari può essere meno probabile di quanto dice la forma»"
@@ -551,11 +542,7 @@ export function JournalDialog({
           </div>
         </section>
 
-        {(shown?.advice ?? []).map((t) => (
-          <p key={t} className="rounded-xl px-3 py-2 text-[13px]" style={{ color: C.warn.text, background: C.warn.bg }} role="status">
-            {t}. È solo un consiglio: la giocata resta normale.
-          </p>
-        ))}
+        <AdviceBox advice={advice} extra={extraAdvice} />
         {error ? <p className="text-sm text-rose-700">{error}</p> : null}
         {askData ? (
           <section className="rounded-xl border-2 border-slate-800 p-3" role="alertdialog" aria-label="Questa gara ha dati da verificare" data-testid="conferma-dati">
@@ -683,15 +670,14 @@ function pctText(v: number): string {
 }
 
 /** X e X PT (20/12/2026): niente «Metti in progressione»; entrano da sole nella progressione Segni dell'analista
- *  (che nasce alla prima con cassa 1.000 €) o restano sulla carta con il motivo. La sesta X del giorno di chi ha un
- *  tetto entra solo come eccezione, con il motivo scritto qui. */
-function SegniPick({ pv, quotaOk, capText, onCap }: { pv: SegniPlacement | null; quotaOk: boolean; capText: string; onCap: (v: string) => void }) {
+ *  o restano fuori con il motivo. Dal 30/12/2026 sono in prova: la puntata è sulla cassa di prova. */
+function SegniPick({ pv, quotaOk }: { pv: SegniPlacement | null; quotaOk: boolean }) {
   let text: string
   let tone: { text: string; bg: string } = C.even
   if (!quotaOk) text = 'Scrivi la quota presa: la puntata la calcola la progressione Segni.'
   else if (!pv) text = 'Calcolo…'
   else if (pv.dest === 'segni') {
-    text = `Entra da sola nella ${pv.title}: puntata ${pv.stake ? eur(pv.stake) : 'n.d.'}${pv.mode === 'carta' ? ' sulla carta' : ' con soldi veri'}${pv.opened ? '. La progressione si apre adesso, con cassa 1.000 €' : ''}.`
+    text = `Entra da sola nella ${pv.title}: puntata ${pv.stake ? eur(pv.stake) : 'n.d.'}${pv.mode === 'carta' ? ' in PROVA, nessun euro vero' : ' con soldi veri'}${pv.opened ? '. La progressione si apre adesso' : ''}.`
   } else {
     tone = C.warn
     text = `Resta sulla carta, fuori da tutte le progressioni: ${pv.reason ?? ''}.`
@@ -702,18 +688,6 @@ function SegniPick({ pv, quotaOk, capText, onCap }: { pv: SegniPlacement | null;
       <p className="mt-1 rounded-lg px-3 py-2 text-[13px]" style={{ color: tone.text, background: tone.bg }} role="status">
         {text}
       </p>
-      {pv?.needs_cap_reason || capText ? (
-        <label className="mt-1.5 block">
-          <span className="text-[13px] font-medium text-slate-600">Motivo dell'eccezione (oltre il tetto di giocate del giorno)</span>
-          <input
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
-            value={capText}
-            maxLength={200}
-            onChange={(e) => onCap(e.target.value)}
-            placeholder="es. gara da non perdere"
-          />
-        </label>
-      ) : null}
     </div>
   )
 }
@@ -729,7 +703,7 @@ function ProgressionPick({ prog, stake: stakeAtQuota, on, onChange }: { prog: Pr
       </div>
     )
   }
-  // 07/12/2026: lo stake segue la quota; finché la quota non c'è si mostra quello a 1,40
+  // 07/12/2026: lo stake segue la quota; finché la quota non c'è si mostra quello fino a 1,45
   const stake = stakeAtQuota ?? prog.next_stake
   const over = Number(prog.exposure) + Number(stake) > Number(prog.exposure_cap)
   return (
@@ -743,7 +717,7 @@ function ProgressionPick({ prog, stake: stakeAtQuota, on, onChange }: { prog: Pr
         <span className="min-w-0 text-[13px] leading-5">
           <b className="text-slate-900">Metti in progressione</b>
           <span className="block text-slate-500">
-            cassa {eur(prog.bank_now)} · puntata {eur(stake)}{stakeAtQuota ? '' : ' a quota 1,40'} · esposizione {eur(prog.exposure)} su {eur(prog.exposure_cap)}
+            cassa {eur(prog.bank_now)} · puntata {eur(stake)}{stakeAtQuota ? '' : ' fino a quota 1,45'} · esposizione {eur(prog.exposure)} su {eur(prog.exposure_cap)}
           </span>
           {on && over ? <span className="block text-amber-700">Supera il tetto di esposizione: la progressione la rifiuterà (resta nel Diario).</span> : null}
         </span>

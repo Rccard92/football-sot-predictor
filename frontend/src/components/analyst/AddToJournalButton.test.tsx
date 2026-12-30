@@ -62,11 +62,26 @@ vi.mock('../../lib/analystJournalApi', async (orig) => ({
   ),
   listCycles: vi.fn(() => Promise.resolve({ cycles: [] })),
   checkPlay: vi.fn(() => Promise.resolve(check)),
+  getAdvice: (...a: unknown[]) => getAdvice(...(a as [])),
   createEntry: (input: unknown) => createEntry(input),
   savePaperPlay: (...a: unknown[]) => savePaperPlay(...(a as [])),
   uploadEntryPhoto: (...a: unknown[]) => uploadEntryPhoto(...(a as [])),
   searchNews: (...a: unknown[]) => searchNews(...(a as [])),
 }))
+
+/** «Consigli del tool» (30/12/2026, punto 12) */
+const getAdvice = vi.fn(() =>
+  Promise.resolve({
+    advice: {
+      at: '2026-12-30T10:00:00+00:00',
+      items: [
+        { key: 'low_quota', tone: 'red', text: 'SOTTO 1,45: la puntata è quella di quota 1,45, non di più.' },
+        { key: 'day_count', tone: 'yellow', text: '5ª giocata di oggi, tetto 5: solo un avviso' },
+      ],
+      probability: { tool_pct: 78, band: '75-79', pct: 71.2, n: 1240, from: '2026-09-21', to: '2026-12-29' },
+    },
+  }),
+)
 
 let searchFailed = false
 const searchNews = vi.fn(() =>
@@ -115,7 +130,25 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
     check = { match_type: null, quota_cecchino: null, warnings: [], checklist_warning: null, rule: null }
   })
 
-  it('quota presa e bookmaker obbligatori, poi le tre domande e «cosa potrebbe smentire»', async () => {
+  it('notizia e «cosa potrebbe smentire» facoltative: consigli del tool sopra il pulsante, si salva lo stesso', async () => {
+    render(<AddToJournalButton todayFixtureId={7} source="tabella" marketKey="UNDER_2_5" quota={1.4} />)
+    await userEvent.click(screen.getByTestId('add-to-journal'))
+    await screen.findByText(/Casa FC – Ospite FC/)
+    await userEvent.type(screen.getByPlaceholderText('es. 1,85'), '1,40')
+    await userEvent.type(screen.getByPlaceholderText('es. Bet365'), 'Sisal')
+    const box = await screen.findByTestId('consigli-del-tool')
+    expect(box.textContent).toContain('SOTTO 1,45')
+    expect(box.textContent).toContain('5ª giocata di oggi')
+    expect(box.textContent).toContain('probabilità corretta 71,2% (1.240 casi dal 21/09 al 29/12)')
+    const save = screen.getByRole('button', { name: 'Salva nel diario' })
+    expect(box.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.click(save)
+    expect(createEntry).toHaveBeenCalledTimes(1)
+    expect(createEntry.mock.calls[0][0]).toMatchObject({ quota: 1.4, exception: false })
+    expect((createEntry.mock.calls[0][0] as { risk_note?: string }).risk_note).toBeUndefined()
+  })
+
+  it('quota presa e bookmaker obbligatori, notizia e «cosa potrebbe smentire» si salvano se scritte', async () => {
     render(<AddToJournalButton todayFixtureId={7} source="tabella" marketKey="UNDER_2_5" quota={1.85} />)
     await userEvent.click(screen.getByTestId('add-to-journal'))
     await screen.findByText(/Casa FC – Ospite FC/)
@@ -134,8 +167,6 @@ describe('Prima di salvare (capitolato del 24/11/2026)', () => {
     expect(await screen.findByText('Scrivi il bookmaker della quota presa')).toBeTruthy()
     await userEvent.type(screen.getByPlaceholderText('es. Bet365'), 'Sisal')
     await fillAnswers()
-    await save()
-    expect(await screen.findByText(/almeno 15 caratteri/)).toBeTruthy()
     expect(createEntry).not.toHaveBeenCalled()
 
     await userEvent.type(screen.getByPlaceholderText(/Il Catanzaro ha giocato/), 'Se la casa segna presto la gara si apre')
@@ -257,7 +288,7 @@ describe('X e X PT (20/12/2026)', () => {
     await userEvent.clear(screen.getByPlaceholderText('es. 1,85'))
     await userEvent.type(screen.getByPlaceholderText('es. 1,85'), '3,20')
     expect(await screen.findByText(/Entra da sola nella Progressione Segni X: puntata 4,00 € con soldi veri/)).toBeTruthy()
-    expect(screen.getByText(/si apre adesso, con cassa 1.000 €/)).toBeTruthy()
+    expect(screen.getByText(/si apre adesso/)).toBeTruthy()
     expect(screen.queryByText('Puntata (€)')).toBeNull()
     await userEvent.type(screen.getByPlaceholderText('es. Bet365'), 'Bet365')
     await fillAnswers()

@@ -359,7 +359,7 @@ def test_late_entry_goes_in_progression_but_not_in_the_report(db):
     rows = pdb.month_rows(db, prog, prog.month)
     row = next(r for r in rows if r["entry_id"] == e.id)
     assert row["late_note"] == "registrata a posteriori: gara partita mentre ricaricavo il conto"
-    assert row["stake"] == "11.55"  # 1% di 1.000 a quota 1,30: 10 x 1,1547 (stake secondo la quota, 07/12/2026)
+    assert row["stake"] == "9.43"  # 1% di 1.000 a quota 1,30: dal 30/12/2026 vale il coefficiente di 1,45, 10 x 0,943
 
 
 def test_normal_entry_after_kickoff_still_blocked(db):

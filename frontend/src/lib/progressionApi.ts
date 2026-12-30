@@ -11,8 +11,8 @@ function apiBase(): string {
 
 const BASE = '/api/analyst-journal/progressions'
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${apiBase()}${BASE}${path}`, { ...init, credentials: 'include' })
+async function request<T>(path: string, init?: RequestInit, base = BASE): Promise<T> {
+  const res = await fetch(`${apiBase()}${base}${path}`, { ...init, credentials: 'include' })
   let body: unknown = null
   if ((res.headers.get('content-type') ?? '').includes('application/json')) {
     try {
@@ -108,9 +108,14 @@ export type ProgSummary = {
   segni_won?: number
   /** solo in «Tutte le casse»: stato delle due progressioni Segni dell'analista */
   segni?: { X: SegniMini; XPT: SegniMini } | null
+  // Word unico del 30/12/2026
+  /** «Calo del 10%: valuta di scendere all'1%» */
+  calo_advice?: string | null
+  doppie?: DoppieStats
+  capital?: CapitalCard
 }
 
-/** Una gara della schedina (12/12/2026). */
+/** Una gara della doppia (12/12/2026). */
 export type ProgLeg = {
   entry_id: number
   home_team: string
@@ -166,11 +171,16 @@ export type ProgRow = {
   stake_note?: string | null
   /** momento dell'acquisto (12/12/2026) */
   added_at?: string | null
-  kind?: 'singola' | 'schedina'
-  /** «Casa – Ospite», per la schedina le due gare */
+  kind?: 'singola' | 'doppia'
+  /** doppia sulla carta («2 doppie già aperte»): nessun euro, fuori dai conti */
+  paper?: boolean
+  paper_reason?: string | null
+  clv?: number | null
+  expected?: number | null
+  /** «Casa – Ospite», per la doppia le due gare */
   title?: string
   legs?: ProgLeg[]
-  /** schedina con una gara nulla: quota che paga adesso */
+  /** doppia con una gara nulla: quota che paga adesso */
   paying_quota?: string | null
   /** Capitolo 2 del 16/12/2026: quota della riga sotto 1,45 (etichetta rossa, nessun blocco) */
   low_quota?: boolean
@@ -179,7 +189,7 @@ export type ProgRow = {
   settled_at?: string | null
 }
 
-/** Nome della riga: la gara, o le due gare della schedina. */
+/** Nome della riga: la gara, o le due gare della doppia. */
 export const rowTitle = (r: { title?: string; home_team: string; away_team: string }) => r.title ?? `${r.home_team} – ${r.away_team}`
 
 export type PctOption = { pct: number; label: string; enabled: boolean; reason: string | null }
@@ -252,9 +262,90 @@ export type ProgList = {
   is_admin: boolean
   rules: ProgRules
   admin?: AdminOverview
-  /** tetto di giocate al giorno per analista (17/12/2026): {id: numero}; nessuna voce = nessun tetto */
+  /** tetto di giocate al giorno per analista (dal 30/12/2026 solo un avviso): {id: numero}; nessuna voce = nessun tetto */
   day_limits?: Record<string, number>
 }
+
+/** Avviso che informa e non blocca (Word unico del 30/12/2026). */
+export type Warn = { key: string; tone: 'yellow' | 'red'; text: string }
+
+/** Riquadro «Doppie» del mese (30/12/2026, punto 9). */
+export type DoppieStats = {
+  played: number
+  closed: number
+  won: number
+  won_with_closing: number
+  expected_wins: number | null
+  profit: string
+  clv_avg: number | null
+  clv_n: number
+  open: number
+  open_stake: string
+  max_open: number
+  /** doppie sulla carta del mese: la terza aperta insieme */
+  paper: number
+}
+
+export type CapitalPreview = {
+  deposit: string
+  withdrawal: string
+  recovered: string
+  admin_share: string
+  analyst_share: string
+  reserve_share: string
+  new_bank: string
+}
+export type CapitalKind = 'riporta' | 'continua'
+/** I due pulsanti di fine mese (30/12/2026, punto 10). */
+export type CapitalChoice = {
+  month: string
+  can_choose: boolean
+  can_bring_back?: boolean
+  open_plays: number
+  choice: CapitalKind | null
+  decided: boolean
+  reason: string | null
+  preview: CapitalPreview | null
+}
+export type CapitalYear = {
+  year: number
+  /** null: nessun tetto (prima del 2027) */
+  cap: string | null
+  deposited: string
+  left: string | null
+  to_recover: string
+  reserve: string
+  in_a_row: number
+  warnings: Warn[]
+}
+export type CapitalCard = { choice: CapitalChoice | null; year: CapitalYear }
+export type CapitalRow = Omit<CapitalPreview, 'new_bank'> & {
+  month: string
+  choice: CapitalKind | null
+  choice_label: string
+  decided: boolean
+  approved: boolean
+  to_approve: boolean
+  open: boolean
+  start_bank: string
+  result: string
+  end_bank: string
+  new_bank: string
+  net_capital: string
+  total_result: string
+}
+export type CapitalTotal = Omit<CapitalPreview, 'new_bank'> & { net_capital: string; total_result: string; bank: string }
+export type CapitalAnalyst = {
+  user_id: number
+  user_name: string | null
+  progression_id: number
+  rows: CapitalRow[]
+  total: CapitalTotal
+  year: CapitalYear
+  choice: CapitalChoice | null
+  paper: { rows: CapitalRow[]; total: CapitalTotal; started_at: string; start_bank: string } | null
+}
+export type CapitalRegister = { generated_at: string; target: string; year_cap: string; is_admin: boolean; analysts: CapitalAnalyst[] }
 
 export type Quota145Row = { band: 'sotto' | 'sopra'; label: string; entries: number; settled: number; won: number; profit_units: string; profit: string | null }
 
@@ -272,8 +363,9 @@ export type AddCheck = {
   exposure_before: string
   exposure_after: string
   exposure_cap: string
-  /** overridable: oltre il tetto del giorno si entra con il motivo (17/12/2026) */
-  checks: { key: string; label: string; ok: boolean; reason: string | null; overridable?: boolean }[]
+  checks: { key: string; label: string; ok: boolean; reason: string | null }[]
+  /** avvisi che non bloccano (30/12/2026): tetto del giorno, sotto 1,45, già giocata da un altro, margine doppio */
+  warnings?: Warn[]
   ok: boolean
   blocked: string | null
   is_exception: boolean
@@ -293,14 +385,17 @@ export type AddCheck = {
   bank_after_stake?: string
 }
 
-/** Conferma della schedina da 2 gare (12/12/2026): stessi campi della singola, più le gare e la quota totale. */
+/** Conferma della doppia da 2 gare (12/12/2026): stessi campi della singola, più le gare e la quota totale. */
 export type ComboCheck = Omit<AddCheck, 'entry_id' | 'home_team' | 'away_team' | 'market_label'> & {
   entry_ids: number[]
   legs: ProgLeg[]
   quota_product: string
+  /** «carta»: è la terza doppia aperta insieme, non tocca la cassa */
+  mode?: 'reale' | 'carta'
+  paper_reason?: string | null
 }
 
-/** Schedina in cui sta una giocata del Diario. */
+/** Doppia in cui sta una giocata del Diario. */
 export type EntryCombo = { row_id: number; progression_id: number; stake: string; quota: string; with: string; can_remove: boolean }
 
 /** Stake che la progressione darebbe adesso a una quota (modulo «Aggiungi al diario», 07/12/2026). */
@@ -323,7 +418,7 @@ export type EntryProgression = {
   stake: string | null
   can_remove: boolean
   reason: string | null
-  /** schedine (12/12/2026) */
+  /** doppie (12/12/2026) */
   combos?: EntryCombo[]
   can_combo?: boolean
 }
@@ -336,20 +431,16 @@ export const getProgression = (id: number) => request<ProgDetail>(`/${id}`)
 export const getMonths = (id: number) => request<{ progression: ProgSummary; months: ProgMonth[]; rules: ProgRules; can_admin: boolean }>(`/${id}/months`)
 export const getMonthRows = (id: number, month: string) => request<{ rows: ProgRow[] }>(`/${id}/months/${month}/rows`)
 export const monthsExportUrl = (id: number) => `${apiBase()}${BASE}/${id}/months/export`
-const capQs = (capReason?: string | null) => (capReason && capReason.trim() ? `?cap_reason=${encodeURIComponent(capReason.trim())}` : '')
-/** capReason: motivo per entrare oltre il tetto di giocate al giorno (17/12/2026) */
-export const checkAdd = (id: number, entryId: number, capReason?: string | null) => request<AddCheck>(`/${id}/check/${entryId}${capQs(capReason)}`)
-export const addEntry = (id: number, entryId: number, capReason?: string | null) =>
-  send<{ added: AddCheck }>('POST', `/${id}/entries`, { entry_id: entryId, cap_reason: capReason ?? null })
+export const checkAdd = (id: number, entryId: number) => request<AddCheck>(`/${id}/check/${entryId}`)
+export const addEntry = (id: number, entryId: number) => send<{ added: AddCheck }>('POST', `/${id}/entries`, { entry_id: entryId })
 export const stakePreview = (id: number, quota: number | string) => request<StakePreview>(`/${id}/stake-preview?quota=${encodeURIComponent(String(quota))}`)
 export const setProgStake = (id: number, entryId: number, stake: string, reason: string) =>
   send<{ ok: boolean }>('POST', `/${id}/entries/${entryId}/stake`, { stake, reason })
 export const setComboStake = (id: number, rowId: number, stake: string, reason: string) =>
   send<{ ok: boolean }>('POST', `/${id}/combos/${rowId}/stake`, { stake, reason })
-export const checkCombo = (id: number, entryIds: number[], quota: string | null, capReason?: string | null) =>
-  send<ComboCheck>('POST', `/${id}/combos/check`, { entry_ids: entryIds, quota, cap_reason: capReason ?? null })
-export const addCombo = (id: number, entryIds: number[], quota: string | null, capReason?: string | null) =>
-  send<{ added: ComboCheck & { row_id: number } }>('POST', `/${id}/combos`, { entry_ids: entryIds, quota, cap_reason: capReason ?? null })
+export const checkCombo = (id: number, entryIds: number[], quota: string | null) => send<ComboCheck>('POST', `/${id}/combos/check`, { entry_ids: entryIds, quota })
+export const addCombo = (id: number, entryIds: number[], quota: string | null) =>
+  send<{ added: ComboCheck & { row_id: number } }>('POST', `/${id}/combos`, { entry_ids: entryIds, quota })
 export const removeCombo = (id: number, rowId: number, reason: string) =>
   send<{ removed: boolean }>('POST', `/${id}/combos/${rowId}/remove`, { reason })
 /** Controlla le partite in corso se l'ultimo controllo è vecchio: una sola chiamata per tutti ogni 2 minuti. */
@@ -358,12 +449,17 @@ export const refreshLive = (manual = false) =>
 export const removeEntry = (id: number, entryId: number, reason: string) => send<{ removed: boolean }>('POST', `/${id}/entries/${entryId}/remove`, { reason })
 export const requestPct = (id: number, pct: number) => send<{ ok: boolean }>('POST', `/${id}/pct-request`, { pct })
 export const approvePct = (id: number) => send<{ ok: boolean }>('POST', `/${id}/pct-approve`)
+/** Percentuale cambiata dall'amministratore durante il mese (30/12/2026): vale dalla prossima giocata. */
+export const setPct = (id: number, pct: number) => send<{ ok: boolean }>('POST', `/${id}/pct`, { pct })
+/** Fine mese (30/12/2026): «Riporta a 1.000 €» o «Continua con la cassa attuale», solo amministratore. */
+export const chooseCapital = (id: number, choice: CapitalKind) => send<{ ok: boolean }>('POST', `/${id}/capital`, { choice })
+export const getCapital = () => request<CapitalRegister>('', undefined, '/api/analyst-journal/capital')
 export const setProgressionStatus = (id: number, action: 'pause' | 'resume' | 'close') => send<{ status: ProgStatus }>('POST', `/${id}/${action}`)
 export const openProgression = (userId: number, initialBank: string, pct: number, startMonth: string | null = null) =>
   send<{ id: number }>('POST', '', { user_id: userId, initial_bank: initialBank, pct, start_month: startMonth })
 export const approveMonth = (monthId: number) => send<{ id: number; status: string }>('POST', `/months/${monthId}/approve`)
 export const saveProgRules = (rules: Partial<ProgRules>) => send<{ rules: ProgRules }>('PATCH', '/rules', rules)
-/** Tetto di giocate al giorno di un analista (17/12/2026): null o vuoto = nessun tetto. */
+/** Tetto di giocate al giorno di un analista (dal 30/12/2026 solo un avviso): null o vuoto = nessun tetto. */
 export const setDayLimit = (userId: number, limit: number | null) => send<{ user_id: number; limit: number | null }>('PATCH', '/day-limits', { user_id: userId, limit })
 
 /** "1024" -> "1.024" */

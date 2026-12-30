@@ -147,7 +147,8 @@ def test_never_in_month_progression(db):
     assert pdb.combo_preconditions(db, prog, [other, x]) == A.NOT_IN_MONTH
 
 
-def test_sixth_x_of_cristian_only_with_reason(db):
+def test_sixth_x_of_cristian_is_only_advice(db):
+    """30/12/2026 (risposta 1 di Giovanni): il tetto del giorno e' un avviso, mai un blocco e senza motivo."""
     cassa(db)
     day_limits.save(db, 2, 5, 1)
     db.commit()
@@ -155,12 +156,9 @@ def test_sixth_x_of_cristian_only_with_reason(db):
     for i in range(5):
         assert A.place(db, entry(db, kickoff=ko + timedelta(minutes=i)), NOW)["dest"] == "segni"
     sixth = A.place(db, entry(db, kickoff=ko + timedelta(minutes=30)), NOW)
-    assert sixth["dest"] == "carta" and sixth["needs_cap_reason"]
-    ok = A.place(db, entry(db, kickoff=ko + timedelta(minutes=40)), NOW, cap_reason="gara da non perdere")
-    assert ok["dest"] == "segni" and ok["is_exception"] and "gara da non perdere" in ok["exception_reason"]
-    # dal 20/12/2026 anche la X PT e' a soldi veri: conta nel tetto
+    assert sixth["dest"] == "segni" and not sixth["needs_cap_reason"] and not sixth["is_exception"]
     xpt = A.place(db, entry(db, market="DRAW_PT", quota=2.2, kickoff=ko + timedelta(minutes=50)), NOW)
-    assert xpt["dest"] == "carta" and xpt["needs_cap_reason"]
+    assert xpt["dest"] == "segni" and not xpt["needs_cap_reason"]
 
 
 def test_preview_same_decision_without_writing(db):

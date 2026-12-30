@@ -235,7 +235,7 @@ def test_cron_closes_progression_row_and_frees_exposure(db, no_cap):
     db.refresh(e)
     assert e.outcome == "won" and e.settle_source == "live" and e.live_settle_json["minute"] == 20
     row = db.execute(select(AnalystProgressionEntry)).scalar_one()
-    assert row.outcome == "won" and row.profit == calc.outcome_profit(row.stake, row.quota, "won")
+    assert row.outcome == "won" and row.profit == calc.q2(calc.outcome_profit(row.stake, row.quota, "won"))
     assert pdb.state(db, prog, NOW, pdb.load_rules(db)).exposure == Decimal("0")
     assert ls.live_note(e) == "Chiusa in diretta al 20' (1-0)"
     # al giro dopo non si chiede piu' nulla

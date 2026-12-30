@@ -95,9 +95,10 @@ def test_stop_level_and_distance():
 
 def test_close_month_with_profit():
     mc = calc.close_month(E("1000.00"), E("1007.02"), E("1000.00"))
-    assert (mc.admin_share, mc.reinvest, mc.analyst_share) == (E("2.11"), E("1.40"), E("3.51"))
-    assert mc.next_bank == E("1001.40")
-    assert mc.hwm_after == E("1001.40")
+    # 30/12/2026 (Word unico, punto 10): la chiusura non divide niente, la cassa continua com'e'
+    assert (mc.distributable, mc.admin_share, mc.reinvest, mc.analyst_share) == (E("0.00"), E("0.00"), E("0.00"), E("0.00"))
+    assert mc.next_bank == E("1007.02")
+    assert mc.hwm_after == E("1000.00")
     assert mc.to_recover == E("0.00")
 
 
@@ -112,17 +113,18 @@ def test_close_month_in_loss():
 
 def test_close_month_after_loss():
     mc = calc.close_month(E("950.00"), E("1010.00"), E("1001.40"))
-    assert mc.distributable == E("8.60")
-    assert (mc.admin_share, mc.reinvest, mc.analyst_share) == (E("2.58"), E("1.72"), E("4.30"))
-    assert mc.next_bank == E("1003.12")
-    assert mc.hwm_after == E("1003.12")
+    assert mc.distributable == E("0.00") and mc.to_recover == E("0.00")
+    assert mc.next_bank == E("1010.00")
+    assert mc.hwm_after == E("1001.40")
 
 
 def test_half_up_rounding():
-    mc = calc.close_month(E("1000.00"), E("1007.03"), E("1000.00"))
-    assert mc.analyst_share == E("3.52")  # 3,515 -> 3,52
-    assert mc.admin_share == E("2.11")
-    assert mc.reinvest == E("1.40")  # resto
+    from app.services.analyst.capital import bring_back
+
+    back = bring_back(E("1007.03"))  # «Riporta a 1.000 €»: si dividono 7,03
+    assert back.analyst_share == E("3.52")  # 3,515 -> 3,52
+    assert back.admin_share == E("2.11")
+    assert back.reserve_share == E("1.40")  # resto
 
 
 def test_max_drawdown_on_day_end_banks():
@@ -203,13 +205,13 @@ def test_add_saves_morning_bank_and_stake(db):
     prog = opened(db)
     e = entry(db)
     out = pdb.add_entry(db, prog, e, 2, NOW)
-    # 07/12/2026: stake al centesimo sulla cassa di riferimento, a 1,40 coefficiente quota 1
-    assert out["stake"] == "10.01" and out["bank_morning"] == "1001.40" and out["reference_bank"] == "1001.40"
-    assert out["potential_win"] == "4.00"
+    # 30/12/2026: sotto 1,45 vale il coefficiente di 1,45 (0,943): 1.001,40 x 1% x 0,9428 = 9,44
+    assert out["stake"] == "9.44" and out["bank_morning"] == "1001.40" and out["reference_bank"] == "1001.40"
+    assert out["potential_win"] == "3.78"
     row = db.execute(select(AnalystProgressionEntry)).scalar_one()
-    assert row.active_key == e.id and row.stake == E("10.01")
+    assert row.active_key == e.id and row.stake == E("9.44")
     lg = db.execute(select(AnalystProgressionLog.detail).where(AnalystProgressionLog.action == "aggiunta")).scalar_one()
-    assert lg == "Cristian Prova mette in progressione Casa – Ospite, Over 1,5 a 1,40 (10,01 €: 1% × coeff. quota 1 × calo 1)."
+    assert lg == "Cristian Prova mette in progressione Casa – Ospite, Over 1,5 a 1,40 (9,44 €: 1% × coeff. quota 0,943 × calo 1)."
 
 
 def test_double_add_refused(db):
@@ -256,12 +258,12 @@ def test_exception_needs_reason(db):
 
 def test_exposure_cap_blocks(db):
     prog = opened(db, bank="1024.24")
-    # 12/12/2026: ogni puntata e' l'1% della cassa DISPONIBILE, quindi cala un po' (10,24 - 10,14 - 10,04 - 9,94 …);
-    # il tetto resta il 10% della cassa chiusa (102,42): dieci giocate fanno 97,94, l'undicesima (9,26) lo supera
-    stakes = [pdb.add_entry(db, prog, entry(db), 2, NOW)["stake"] for _ in range(10)]
-    assert stakes[:4] == ["10.24", "10.14", "10.04", "9.94"]
+    # 12/12/2026: ogni puntata e' l'1% della cassa DISPONIBILE, quindi cala un po' (9,66 - 9,57 - 9,48 - 9,39 …);
+    # il tetto resta il 10% della cassa chiusa (102,42): undici giocate fanno 101,37, la dodicesima (8,70) lo supera
+    stakes = [pdb.add_entry(db, prog, entry(db), 2, NOW)["stake"] for _ in range(11)]
+    assert stakes[:4] == ["9.66", "9.57", "9.48", "9.39"]
     chk = pdb.check_entry(db, prog, entry(db), NOW)
-    assert chk["exposure_before"] == "97.94" and chk["exposure_after"] == "107.20" and chk["exposure_cap"] == "102.42"
+    assert chk["exposure_before"] == "101.37" and chk["exposure_after"] == "110.07" and chk["exposure_cap"] == "102.42"
     assert not chk["checks"][3]["ok"]
 
 
@@ -276,9 +278,9 @@ def test_settle_and_next_day_bank(db):
     tomorrow = NOW + timedelta(days=1)
     e2 = entry(db, kickoff=tomorrow + timedelta(hours=8))
     out = pdb.add_entry(db, prog, e2, 2, tomorrow)
-    # 07/12/2026: a 1,36 lo stake e' 1.001,40 x 1% x 1,0541 = 10,56; vinta 10,56 x 0,36 = 3,8016
-    # -> cassa di riferimento 1.005,20; a 1,40 lo stake e' 10,05
-    assert out["bank_morning"] == "1005.20" and out["stake"] == "10.05"
+    # 30/12/2026: a 1,36 lo stake e' 1.001,40 x 1% x 0,9428 = 9,44; vinta 9,44 x 0,36 = 3,40
+    # -> cassa di riferimento 1.004,80; a 1,40 lo stake e' 9,47
+    assert out["bank_morning"] == "1004.80" and out["stake"] == "9.47"
 
 
 def test_void_counts_zero(db):
@@ -354,7 +356,8 @@ def test_remove_needs_reason_and_before_kickoff(db):
         pdb.remove_entry(db, prog, e2.id, "troppo tardi ormai", 2, NOW + timedelta(hours=1))
 
 
-def test_pct_change_applies_next_month_only_if_approved(db):
+def test_pct_change_applies_from_next_play_once_approved(db):
+    """30/12/2026 (punto 11): il cambio vale dalla prossima giocata, dopo il si' dell'amministratore."""
     prog = opened(db, bank="1000.00")
     with pytest.raises(pdb.ProgressionError):
         pdb.request_pct(db, prog, 3, 2, False, NOW)  # sotto 100 giocate: 3% bloccato (il 2% e' permesso dal 06/12)
@@ -370,14 +373,14 @@ def test_pct_change_applies_next_month_only_if_approved(db):
     pdb.request_pct(db, prog, 2, 2, False, NOW)  # 100 giocate, CLV negativo: fino al 2%
     with pytest.raises(pdb.ProgressionError):
         pdb.request_pct(db, prog, 3, 2, False, NOW)  # oltre il 2% serve CLV positivo
-    assert pdb.check_entry(db, prog, entry(db), NOW)["stake"] == "10.00"  # il mese resta all'1%
-    jan = datetime(2027, 1, 1, 0, 5, tzinfo=timezone.utc)
-    pdb.ensure_month_closes(db, jan)
-    assert prog.pct == E("1")  # richiesta non approvata
-    pdb.approve_pct(db, prog, 1, jan)
-    feb = datetime(2027, 2, 1, 0, 5, tzinfo=timezone.utc)
-    pdb.ensure_month_closes(db, feb)
+    first = pdb.add_entry(db, prog, entry(db), 2, NOW)
+    assert first["stake"] == "9.43"  # non ancora approvata: si gioca all'1%
+    pdb.approve_pct(db, prog, 1, NOW)
     assert prog.pct == E("2") and prog.pct_next is None
+    assert pdb.check_entry(db, prog, entry(db), NOW)["stake"] == "18.68"  # 990,57 x 2% x 0,9428
+    assert db.execute(select(AnalystProgressionEntry.stake)).scalar_one() == E("9.43")  # la puntata messa non cambia
+    with pytest.raises(pdb.ProgressionError):
+        pdb.set_pct(db, prog, 3, 1, NOW)  # neanche l'amministratore passa il 2% senza CLV positivo
 
 
 def test_one_open_progression_per_analyst(db):
@@ -404,7 +407,7 @@ def test_entry_fields_for_giocate_column(db):
     e_in, e_free, e_started = entry(db), entry(db), entry(db, kickoff=NOW - timedelta(minutes=1))
     pdb.add_entry(db, prog, e_in, 2, NOW)
     f = pdb.entry_fields(db, [e_in, e_free, e_started], NOW)
-    assert f[e_in.id]["state"] == "in" and f[e_in.id]["stake"] == "10.01" and f[e_in.id]["can_remove"]
+    assert f[e_in.id]["state"] == "in" and f[e_in.id]["stake"] == "9.44" and f[e_in.id]["can_remove"]
     assert f[e_free.id]["state"] == "can_add"
     assert f[e_started.id]["state"] == "started" and f[e_started.id]["reason"] == "Iniziata: non si aggiunge più"
     other = entry(db, user_id=3)
@@ -438,17 +441,17 @@ def test_detail_and_months_payload(db):
     db.commit()
     pdb.settle_rows(db, prog, NOW)
     d = pdb.detail(db, prog, NOW)
-    # 07/12/2026: stake a 1,36 = 10,56; 10,56 x 0,36 = 3,8016: si vede +3,80, cassa 1.005,20
-    assert d["progression"]["bank_now"] == "1005.20"
-    assert d["progression"]["month_profit"] == "3.80"
-    assert d["rows"][0]["bank_after"] == "1005.20" and d["rows"][0]["state"] == "vinta"
-    assert d["rows"][0]["stake_formula"] == "1% × coeff. quota 1,054 × calo 1"
-    assert d["chart"] == [{"day": "2026-12-05", "bank": "1005.20"}]
+    # 30/12/2026: stake a 1,36 = 9,44; 9,44 x 0,36 = 3,40 al centesimo, cassa 1.004,80
+    assert d["progression"]["bank_now"] == "1004.80"
+    assert d["progression"]["month_profit"] == "3.40"
+    assert d["rows"][0]["bank_after"] == "1004.80" and d["rows"][0]["state"] == "vinta"
+    assert d["rows"][0]["stake_formula"] == "1% × coeff. quota 0,943 × calo 1"
+    assert d["chart"] == [{"day": "2026-12-05", "bank": "1004.80"}]
     assert [m["enabled"] for m in d["menu"]][:3] == [True, True, False]  # nessun CLV letto: 1% e 2% (06/12/2026)
     ms = pdb.months(db, prog, NOW)
-    assert ms["months"][-1]["status"] == "aperto" and ms["months"][-1]["end_bank"] == "1005.20"
+    assert ms["months"][-1]["status"] == "aperto" and ms["months"][-1]["end_bank"] == "1004.80"
     ov = pdb.admin_overview(db, NOW)
-    assert ov["cards"]["total_bank"] == "1005.20"
+    assert ov["cards"]["total_bank"] == "1004.80"
     assert {w["user_id"] for w in ov["without"]} == set()  # Giovanni non ha giocate: non e' ancora analista
 
 
@@ -483,18 +486,18 @@ def test_november_rebuilt_from_real_plays(db):
     m = db.execute(select(AnalystProgressionMonth)).scalar_one()
     assert m.month == date(2026, 11, 1) and m.plays == 65 and m.won == 44
     assert m.start_bank == E("1000.00") and m.end_bank == E("1007.02") and m.max_drawdown_pct == E("5.8")
-    assert (m.distributable, m.admin_share, m.reinvest, m.analyst_share) == (E("7.02"), E("2.11"), E("1.40"), E("3.51"))
-    assert m.next_bank == E("1001.40") and m.hwm_after == E("1001.40") and m.status == "da_approvare"
-    assert prog.month == date(2026, 12, 1) and prog.month_start_bank == E("1001.40") and prog.status == PROG_ACTIVE
+    assert (m.distributable, m.admin_share, m.reinvest, m.analyst_share) == (E("0.00"), E("0.00"), E("0.00"), E("0.00"))
+    assert m.next_bank == E("1007.02") and m.hwm_after == E("1000.00") and m.status == "da_approvare"
+    assert prog.month == date(2026, 12, 1) and prog.month_start_bank == E("1007.02") and prog.status == PROG_ACTIVE
     # il 26/11 alle 00:00 ora italiana conta come 26/11 (giorno del calcio d'inizio)
     days = {pe.day for pe in db.execute(select(AnalystProgressionEntry)).scalars()}
     assert date(2026, 11, 26) in days and date(2026, 11, 25) not in days
     ms = pdb.months(db, prog, NOW)
     nov = ms["months"][0]
     assert nov["rebuilt"] is True and nov["what_if"] == {"pct": 5, "end_bank": "984.67"}
-    assert ms["months"][-1]["status"] == "aperto" and ms["months"][-1]["start_bank"] == "1001.40"
+    assert ms["months"][-1]["status"] == "aperto" and ms["months"][-1]["start_bank"] == "1007.02"
     logs = [d for (d,) in db.execute(select(AnalystProgressionLog.detail).order_by(AnalystProgressionLog.id))]
-    assert "Chiusura di novembre generata: utile 7,02 €, in attesa di approvazione." in logs
+    assert any(d.startswith("Chiusura di novembre: cassa 1.007,02 €. La cassa continua così") for d in logs)
     assert any(d.startswith("Progressione di Cristian Prova ricostruita dal 1° novembre 2026 con 65 giocate chiuse") for d in logs)
     # dicembre parte vuoto: le giocate entrano solo con «Metti in progressione», prima del via
     assert pdb.detail(db, prog, NOW)["rows"] == []

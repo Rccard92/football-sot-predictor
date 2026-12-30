@@ -81,11 +81,12 @@ def test_short_history_never_alarms():
     assert c["missing_count"] == 0 and N.propose(True, {"Casa": c}, {})["answer"] == "no"
 
 
-def test_answer_is_mandatory_with_text():
-    assert N.clean_answer(None) is None and N.answer_error({}) is not None
+def test_answer_is_optional_text_included():
+    """30/12/2026 (risposta 4 di Giovanni): la domanda e il testo sono facoltativi; una risposta sconosciuta no."""
+    assert N.clean_answer(None) is None and N.answer_error({}) is None
     assert N.clean_answer({"answer": "no", "text": "ignorato"}) == {"answer": "no", "text": ""}
-    assert N.clean_answer({"answer": "altra"}) is None
-    assert N.answer_error({"answer": "altra", "text": " "}) == "Scrivi in una riga qual è la notizia"
+    assert N.clean_answer({"answer": "altra"}) == {"answer": "altra", "text": ""}
+    assert N.answer_error({"answer": "altra", "text": " "}) is None and "non valida" in N.answer_error({"answer": "boh"})
     assert N.clean_answer({"answer": "formazione_sorpresa", "text": "fuori il portiere titolare"})["answer"] == "formazione_sorpresa"
     assert N.clean_answer({"answer": "boh", "text": "x"}) is None
 
@@ -327,9 +328,7 @@ def test_save_copies_search_of_same_analyst_and_fixture(db, bet365):
     api = FakeApi(items=[lineup_item(xi(2, BASE), xi(1, BASE))])
     out = ndb.search(db, 2, db.get(CecchinoTodayFixture, 1), "HOME", NOW, client=api, fetch_rss=rss_ok)
     with pytest.raises(ValueError, match="Notizia dell'ultima ora"):
-        ndb.news_for_save(db, None, 2, 1, "HOME", NOW)
-    with pytest.raises(ValueError, match="Scrivi"):
-        ndb.news_for_save(db, {"answer": "altra"}, 2, 1, "HOME", NOW)
+        ndb.news_for_save(db, {"answer": "boh"}, 2, 1, "HOME", NOW)
     kept = ndb.news_for_save(db, {"answer": "formazione_sorpresa", "text": "fuori il portiere titolare", "search_id": out["search_id"]}, 2, 1, "HOME", NOW)
     assert kept["version"] == "notizia v1" and not kept["changed"] and kept["search"]["quota"] == 1.52 and kept["search"]["lineups_out"]
     changed = ndb.news_for_save(db, {"answer": "no", "search_id": out["search_id"]}, 2, 1, "HOME", NOW)

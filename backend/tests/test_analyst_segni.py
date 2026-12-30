@@ -380,7 +380,8 @@ def test_one_progression_only(db):
     assert pre is not None and "Segni" in pre
 
 
-def test_day_cap_five_then_exception(db):
+def test_day_cap_five_is_only_advice(db):
+    """30/12/2026 (risposta 1 di Giovanni): oltre il tetto si salva lo stesso, senza motivo e senza eccezione."""
     day_limits.save(db, 2, 5, 1)
     db.commit()
     px = opened(db)
@@ -390,12 +391,12 @@ def test_day_cap_five_then_exception(db):
     sixth = entry(db, kickoff=ko + timedelta(minutes=30))
     chk = sdb.check_entry(db, px, sixth, NOW)
     cap = next(c for c in chk["checks"] if c["key"] == "day_count")
-    assert not cap["ok"] and cap["overridable"]
-    with pytest.raises(ProgressionError):
-        sdb.add_entry(db, px, sixth, 2, NOW)
-    out = sdb.add_entry(db, px, sixth, 2, NOW, cap_reason="gara da non perdere")
-    assert out["is_exception"] and "Oltre il tetto di 5 giocate del giorno: gara da non perdere" in out["exception_reason"]
+    assert chk["ok"] and cap["ok"] and not cap["overridable"]
+    assert "6ª giocata del giorno" in day_limits.check(db, 2, calc.rome_day(ko))["warning"]
+    out = sdb.add_entry(db, px, sixth, 2, NOW)
+    assert not out["is_exception"] and out["exception_reason"] is None
     # un altro giorno riparte da zero
+    assert day_limits.check(db, 2, calc.rome_day(ko) + timedelta(days=1))["warning"] is None
     assert sdb.check_entry(db, px, entry(db, kickoff=ko + timedelta(days=1)), NOW)["ok"]
 
 

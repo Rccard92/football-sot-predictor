@@ -37,9 +37,10 @@ E = Decimal
 # --- funzioni pure: i numeri del PDF ---------------------------------------------------------------------------
 
 QUOTE_TABLE = [  # quota, coefficiente a 3 decimali, stake a cassa 1.000 € al 2% (tabella del punto 3)
-    ("1.25", "1.250", "25.00"),
-    ("1.30", "1.155", "23.09"),
-    ("1.40", "1.000", "20.00"),
+    ("1.25", "0.943", "18.86"),  # 30/12/2026: sotto 1,45 vale il coefficiente di 1,45
+    ("1.30", "0.943", "18.86"),
+    ("1.40", "0.943", "18.86"),
+    ("1.45", "0.943", "18.86"),
     ("1.50", "0.894", "17.89"),
     ("1.60", "0.816", "16.33"),
     ("1.70", "0.756", "15.12"),
@@ -56,19 +57,19 @@ def test_quote_table(quota, coef, stake):
     assert calc.quota_stake("1000.00", 2, quota) == E(stake)
 
 
-def test_coefficient_cap():
-    assert calc.coef_quota("1.20") == E("1.25")  # radice di 2 = 1,414 -> tetto
-    assert calc.coef_quota("1.00") == E("1.25")  # quota non valida: mai oltre il tetto
+def test_coefficient_floor_at_145():
+    assert calc.coef_quota("1.20") == calc.coef_quota("1.45") < 1
+    assert calc.coef_quota("1.00") == calc.coef_quota("1.45")  # quota non valida: mai oltre
 
 
 FINAL = [  # cassa di riferimento, massimo, calo atteso, coefficiente calo, quota, stake (collaudo finale)
-    ("961.01", "1000.80", "3.98", "1", "1.36", "20.26"),
-    ("961.01", "1000.80", "3.98", "1", "1.33", "21.16"),
+    ("961.01", "1000.80", "3.98", "1", "1.36", "18.12"),
+    ("961.01", "1000.80", "3.98", "1", "1.33", "18.12"),
     ("961.01", "1000.80", "3.98", "1", "2.00", "12.16"),
-    ("961.01", "1000.80", "3.98", "1", "1.25", "24.03"),
-    ("952.83", "1000.00", "4.72", "1", "1.40", "19.06"),
-    ("940.00", "1000.00", "6.00", "0.75", "1.40", "14.10"),
-    ("895.00", "1000.00", "10.50", "0.50", "1.30", "10.33"),
+    ("961.01", "1000.80", "3.98", "1", "1.25", "18.12"),
+    ("952.83", "1000.00", "4.72", "1", "1.40", "17.97"),
+    ("940.00", "1000.00", "6.00", "0.75", "1.40", "13.29"),
+    ("895.00", "1000.00", "10.50", "0.50", "1.30", "8.44"),
     ("1000.00", "1000.00", "0.00", "1", "3.00", "8.94"),
 ]
 
@@ -91,12 +92,12 @@ def test_calo_thresholds():
 
 
 def test_card_examples_and_texts():
-    # carta «Prossima puntata» a cassa 961,01: 19,22 a 1,40; a 1,30 22,19; a 2,00 12,16
-    assert [calc.quota_stake("961.01", 2, q) for q in ("1.40", "1.30", "2.00")] == [E("19.22"), E("22.19"), E("12.16")]
-    # Registro: «… a 1,36 (20,26 €: 2% × coeff. quota 1,054 × calo 1)»
-    assert calc.stake_formula(E("2.00"), calc.coef_quota("1.36"), 1) == "2% × coeff. quota 1,054 × calo 1"
-    assert calc.stake_formula(2, calc.coef_quota("1.25"), E("0.75")) == "2% × coeff. quota 1,25 × calo 0,75"
-    assert calc.stake_formula(2, calc.coef_quota("1.30"), E("0.50")) == "2% × coeff. quota 1,155 × calo 0,50"
+    # carta «Prossima puntata» a cassa 961,01: 18,12 fino a 1,45; a 2,00 12,16
+    assert [calc.quota_stake("961.01", 2, q) for q in ("1.45", "1.30", "2.00")] == [E("18.12"), E("18.12"), E("12.16")]
+    # Registro: «… a 1,36 (18,12 €: 2% × coeff. quota 0,943 × calo 1)»
+    assert calc.stake_formula(E("2.00"), calc.coef_quota("1.36"), 1) == "2% × coeff. quota 0,943 × calo 1"
+    assert calc.stake_formula(2, calc.coef_quota("1.25"), E("0.75")) == "2% × coeff. quota 0,943 × calo 0,75"
+    assert calc.stake_formula(2, calc.coef_quota("1.60"), E("0.50")) == "2% × coeff. quota 0,816 × calo 0,50"
 
 
 def test_day_cap():
@@ -123,7 +124,7 @@ def test_peak_is_end_of_day_not_per_play():
     ref = calc.q2(calc.bank_now("1000.00", rows))
     assert ref == E("961.01")
     assert calc.calo_pct(peak, ref) == E("3.98")
-    assert calc.quota_stake(ref, 2, "1.36", calc.coef_calo(calc.calo_pct(peak, ref))) == E("20.26")
+    assert calc.quota_stake(ref, 2, "1.36", calc.coef_calo(calc.calo_pct(peak, ref))) == E("18.12")
 
 
 # --- flusso sul database ------------------------------------------------------------------------------------------
@@ -169,27 +170,29 @@ def test_add_uses_reference_bank_quota_and_calo(db):
     prog = opened(db)
     e = entry(db, quota=1.36, home="Benevento", away="Padova")
     chk = pdb.check_entry(db, prog, e, NOW)
-    assert chk["reference_bank"] == "961.01" and chk["stake"] == "20.26"
+    assert chk["reference_bank"] == "961.01" and chk["stake"] == "18.12"
     assert chk["stake_coef_calo"] == "1.00" and chk["calo_pct"] == "0.00" and chk["calo_peak"] == "961.01"
-    assert chk["stake_formula"] == "2% × coeff. quota 1,054 × calo 1"
+    assert chk["stake_formula"] == "2% × coeff. quota 0,943 × calo 1"
     # 17/12/2026: in coda il tetto di giocate al giorno dell'analista (qui nessun tetto: passa)
     assert [c["key"] for c in chk["checks"]] == ["not_started", "admitted", "rules", "exposure", "stop", "one_per_match", "day_cap", "day_count"]
     pdb.add_entry(db, prog, e, 2, NOW)
     pe = db.execute(select(AnalystProgressionEntry)).scalar_one()
-    assert pe.stake == E("20.26") and pe.bank_morning == E("961.01")
+    assert pe.stake == E("18.12") and pe.bank_morning == E("961.01")
     assert pe.coef_calo == E("1.00") and pe.calo_pct == E("0.00")
     lg = db.execute(select(AnalystProgressionLog.detail).where(AnalystProgressionLog.action == "aggiunta")).scalar_one()
-    assert lg == "Giovanni Prova mette in progressione Benevento – Padova, Over 1,5 a 1,36 (20,26 €: 2% × coeff. quota 1,054 × calo 1)."
+    assert lg == "Giovanni Prova mette in progressione Benevento – Padova, Over 1,5 a 1,36 (18,12 €: 2% × coeff. quota 0,943 × calo 1)."
     # la carta usa la stessa cassa di riferimento del salvataggio (punto 1)
-    # 12/12/2026: con 20,26 in gioco la prossima puntata parte dalla cassa disponibile 940,75; i tetti restano sulla chiusa
+    # 12/12/2026: con 18,12 in gioco la prossima puntata parte dalla cassa disponibile 942,89; i tetti restano sulla chiusa
     s = pdb.detail(db, prog, NOW)["progression"]
-    assert s["bank_now"] == "961.01" and s["bank_available"] == "940.75" and s["reference_bank"] == "940.75"
-    assert s["next_stake"] == "18.82"
-    assert s["next_stake_formula"] == "2% × coeff. a quota 1,40 × calo 1 = 18,82 €"
-    assert s["next_stake_examples"] == [{"quota": "1.30", "stake": "21.73"}, {"quota": "2.00", "stake": "11.90"}]
+    assert s["bank_now"] == "961.01" and s["bank_available"] == "942.89" and s["reference_bank"] == "942.89"
+    assert s["next_stake"] == "17.78"
+    assert s["next_stake_formula"] == "2% × coeff. fino a quota 1,45 × calo 1 = 17,78 €"
+    assert s["next_stake_examples"] == [
+        {"quota": "1.30", "stake": "17.78"}, {"quota": "1.40", "stake": "17.78"}, {"quota": "1.45", "stake": "17.78"}, {"quota": "2.00", "stake": "11.93"},
+    ]
     assert s["day_cap"] == "115.32" and s["day_cap_pct"] == "12" and s["exposure_cap"] == "96.10"
     # stessa cifra dall'anteprima del modulo «Aggiungi al diario»
-    assert pdb.stake_preview(db, prog, "1.40", NOW)["stake"] == "18.82"
+    assert pdb.stake_preview(db, prog, "1.40", NOW)["stake"] == "17.78"
 
 
 def test_calo_reduces_stake_and_hwm_untouched(db):
@@ -203,14 +206,14 @@ def test_calo_reduces_stake_and_hwm_untouched(db):
     db.commit()
     pdb.settle_rows(db, prog, NOW + timedelta(hours=5))
     db.commit()
-    # 3 perse da 20: cassa 940, massimo 1.000, calo 6% -> × 0,75 -> 14,10 (collaudo)
+    # 3 perse da 20: cassa 940, massimo 1.000, calo 6% -> × 0,75 -> 13,29
     s = pdb.detail(db, prog, NOW + timedelta(hours=5))["progression"]
     assert s["reference_bank"] == "940.00" and s["calo_peak"] == "1000.00" and s["calo_pct"] == "6.00" and s["stake_coef_calo"] == "0.75"
-    assert s["next_stake"] == "14.10"
+    assert s["next_stake"] == "13.29"
     assert s["hwm"] == "1000.00"  # hwm resta la soglia dei compensi
     e = entry(db, kickoff=NOW + timedelta(hours=10))
     out = pdb.add_entry(db, prog, e, 2, NOW + timedelta(hours=5))
-    assert out["stake"] == "14.10" and out["stake_formula"] == "2% × coeff. quota 1 × calo 0,75"
+    assert out["stake"] == "13.29" and out["stake_formula"] == "2% × coeff. quota 0,943 × calo 0,75"
 
 
 def test_peak_rises_above_hwm_without_touching_it(db):
@@ -227,7 +230,10 @@ def test_peak_rises_above_hwm_without_touching_it(db):
 
 
 def test_peak_restarts_after_payout(db):
-    """Risposta 1: dopo un mese con utile diviso il massimo riparte dalla cassa del mese dopo (il prelievo non e' un calo)."""
+    """Risposta 1: dopo un prelievo il massimo riparte dalla cassa del mese dopo (il prelievo non e' un calo). Dal
+    30/12/2026 il prelievo c'e' solo con «Riporta a 1.000 €»: di suo la cassa continua."""
+    from app.services.analyst import capital
+
     prog = opened(db, bank="1000.00", pct=1)
     e = entry(db, kickoff=NOW + timedelta(hours=2), quota=3.00)
     pdb.add_entry(db, prog, e, 2, NOW)  # 1% a 3,00: 4,47; vinta +8,94
@@ -237,9 +243,14 @@ def test_peak_restarts_after_payout(db):
     pdb.ensure_month_closes(db, jan)
     db.refresh(prog)
     m = db.execute(select(AnalystProgressionMonth)).scalar_one()
-    assert m.end_bank == E("1008.94") and m.distributable == E("8.94") and m.next_bank == E("1001.79")
+    assert m.end_bank == E("1008.94") and m.distributable == E("0.00") and m.next_bank == E("1008.94")
     s = pdb.detail(db, prog, jan)["progression"]
-    assert s["calo_peak"] == "1001.79" and s["calo_pct"] == "0.00"
+    assert s["calo_peak"] == "1008.94" and s["calo_pct"] == "0.00"
+    capital.choose(db, prog, capital.BRING_BACK, 1, jan)
+    db.refresh(m)
+    assert m.distributable == E("8.94") and m.next_bank == E("1000.00")
+    s = pdb.detail(db, prog, jan)["progression"]
+    assert s["calo_peak"] == "1000.00" and s["calo_pct"] == "0.00"
 
 
 def test_peak_carries_after_loss_month(db):
@@ -302,8 +313,8 @@ def test_day_cap_reached_not_exceeded(db):
     _same_stakes(db, prog)  # 6 x 19,22 = 115,32: tocca il tetto
     chk = pdb.check_entry(db, prog, entry(db), NOW)
     day = {c["key"]: c for c in chk["checks"]}["day_cap"]
-    # 12/12/2026: la settima parte dalla cassa disponibile (961,01 - 115,32 = 845,69 -> 16,91); il tetto resta sulla chiusa
-    assert chk["day_stake_total"] == "115.32" and chk["day_stake_after"] == "132.23" and chk["day_cap"] == "115.32"
+    # 12/12/2026: la settima parte dalla cassa disponibile (961,01 - 115,32 = 845,69 -> 15,95); il tetto resta sulla chiusa
+    assert chk["day_stake_total"] == "115.32" and chk["day_stake_after"] == "131.27" and chk["day_cap"] == "115.32"
     assert not day["ok"] and day["reason"] == "tetto del giorno 12%"
     # un altro giorno ha il suo tetto
     tomorrow = entry(db, kickoff=NOW + timedelta(days=1, hours=6))
@@ -329,9 +340,8 @@ def test_both_caps_give_both_reasons(db):
     plays = [entry(db) for _ in range(5)]
     for e in plays:
         pdb.add_entry(db, prog, e, 2, NOW)
-    _same_stakes(db, prog)  # 5 x 19,22 = 96,10
-    # una sesta giocata grossa (quota 1,25: 21,62 sulla cassa disponibile 864,91) supera esposizione (117,72 > 96,10)
-    # e giorno (117,72 > 115,32)
+    _same_stakes(db, prog, "20.00")  # 5 x 20,00 = 100,00
+    # la sesta (16,24 sulla cassa disponibile 861,01) supera esposizione (116,24 > 96,10) e giorno (116,24 > 115,32)
     with pytest.raises(pdb.ProgressionError) as err:
         pdb.add_entry(db, prog, entry(db, quota=1.25), 2, NOW)
     assert "tetto del 10% della cassa" in err.value.detail and "tetto del giorno 12%" in err.value.detail
@@ -362,7 +372,7 @@ def test_admin_changes_stake_with_reason(db):
     assert pe.stake == E("15.00") and pe.stake_note == "limite del bookmaker"
     assert db.get(AnalystEntry, e.id).stake == 15.0
     lg = db.execute(select(AnalystProgressionLog.detail).where(AnalystProgressionLog.action == "stake")).scalar_one()
-    assert lg == f"Stake di {e.home_team} – Ospite, Over 1,5 cambiato dall'amministratore: 20,26 € → 15,00 €. Motivo: limite del bookmaker"
+    assert lg == f"Stake di {e.home_team} – Ospite, Over 1,5 cambiato dall'amministratore: 18,12 € → 15,00 €. Motivo: limite del bookmaker"
     row = pdb.detail(db, prog, NOW)["rows"][0]
     assert row["stake_note"] == "limite del bookmaker"
     # chiusa: non si cambia piu'

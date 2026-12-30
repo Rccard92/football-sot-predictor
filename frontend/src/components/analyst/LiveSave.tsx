@@ -22,6 +22,7 @@ import {
 import { listProgressions, type ProgSummary } from '../../lib/progressionApi'
 import { ConfirmAddSheet } from '../progression/GiocateProgression'
 import { q2, signLabel } from './diarioFormat'
+import { AdviceBox, useAdvice } from './AdviceBox'
 import { NewsQuestion } from './NewsQuestion'
 
 const EXCEPTION_MIN = 15
@@ -222,9 +223,8 @@ export function LiveSaveDialog({
   const [exception, setException] = useState(false)
   const [reason, setReason] = useState('')
   const [notes, setNotes] = useState('')
-  // 16/12/2026 (Parte B): «Notizia dell'ultima ora?» obbligatoria anche in live (un clic)
+  // «Notizia dell'ultima ora?»: facoltativa dal 30/12/2026
   const [news, setNews] = useState<NewsInput>({ answer: '', text: '' })
-  const newsOk = Boolean(news.answer) && (news.answer === 'no' || news.text.trim().length >= 3)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<JournalEntry | null>(null)
@@ -233,6 +233,7 @@ export function LiveSaveDialog({
   const [added, setAdded] = useState(false)
   const quota = parseQuota(quotaText)
   const sign = live.sign && live.sign.key === key ? live.sign : null
+  const advice = useAdvice(row.today_fixture_id, key, quota)
 
   // regole in live: il server valuta il segno con la quota scritta (letture live dalla memoria del server)
   useEffect(() => {
@@ -254,7 +255,6 @@ export function LiveSaveDialog({
   const blocked = sign != null && (sign.state === 'blocked' || sign.state === 'out')
   const whyNot = sign?.why_not ?? live.signs?.find((s) => s.key === key)?.why_not ?? null
   const canSave =
-    newsOk &&
     live.can_save && Boolean(key) && quota != null && !whyNot && sign != null && (!blocked || (exception && reason.trim().length >= EXCEPTION_MIN)) && !busy
 
   // ritocchi del 17/12/2026 (ritocco 3): conferma con un clic «Ho controllato i dati», mai un blocco
@@ -276,7 +276,7 @@ export function LiveSaveDialog({
         exception: blocked ? exception : false,
         exception_reason: blocked && exception ? reason.trim() : undefined,
         notes: notes.trim() || undefined,
-        news: { ...news, text: news.text.trim() },
+        news: news.answer ? { ...news, text: news.text.trim() } : undefined,
         data_checked: Boolean(row.data_verify?.flag && dataConfirmed),
       })
       setSaved(res.entry)
@@ -448,6 +448,7 @@ export function LiveSaveDialog({
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-[14px]" />
             </label>
 
+            <AdviceBox advice={advice} />
             {error ? <p className="text-[13px] text-rose-700">{error}</p> : null}
             {askData ? (
               <section className="rounded-xl border-2 border-slate-800 p-3" role="alertdialog" aria-label="Questa gara ha dati da verificare" data-testid="conferma-dati">

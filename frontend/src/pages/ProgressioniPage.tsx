@@ -25,6 +25,7 @@ import {
   rowTitle,
   saveProgRules,
   setComboStake,
+  setPct,
   setProgressionStatus,
   setProgStake,
   thousands,
@@ -40,6 +41,8 @@ import {
 import { RISK_NO_EDGE, RISK_WITH_EDGE, T, comma, type RiskNumbers, type RiskRow } from '../components/progression/progressionTexts'
 import { LiveAnnulledText, LiveBadgeText } from '../components/analyst/LiveSave'
 import { Bar, btnDanger, btnGhost, btnOutline, btnPrimary, Card, cardTitle, OutcomeBadge, Sheet, Stat, StatusBadge } from '../components/progression/ui'
+import { CapitalRegisterCard, MonthEndBox } from '../components/progression/Capitale'
+import { clvPct, DoppieBox, PaperTag, WarnList } from '../components/progression/Doppie'
 import { LowQuotaTag, SegniSection, segniMiniText, SegniTag } from '../components/progression/SegniPanel'
 import type { Quota145Row } from '../lib/progressionApi'
 
@@ -237,6 +240,10 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
         </p>
       ) : null}
 
+      {/* 30/12/2026: consiglio sul calo (punto 11), scelta di fine mese e avvisi delle ricariche (punto 10) */}
+      {p.calo_advice ? <WarnList items={[{ key: 'calo', tone: 'yellow', text: p.calo_advice }]} /> : null}
+      {p.capital ? <MonthEndBox pid={p.id} name={name} card={p.capital} isAdmin={d.can_admin} onChanged={() => void load()} /> : null}
+
       {p.bank_available !== undefined ? (
         <section aria-label="Cassa in tempo reale" className="space-y-2">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -292,6 +299,8 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
 
       {/* 20/12/2026 (cassa unica, Modifica 4): sotto la progressione i due riquadri Segni X e Segni X PT, sempre visibili */}
       <SegniSection userId={p.user_id} />
+      {/* 30/12/2026 (punto 9): riquadro fisso «Doppie» accanto ai riquadri Segni */}
+      {p.doppie ? <DoppieBox d={p.doppie} /> : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
         <PctMenu d={d} choice={shown} onChoice={setChoice} onChanged={() => { setChoice(null); void load() }} />
@@ -413,19 +422,22 @@ function PctMenu({
       {choice > 1 && choice < 5 ? <p className="mt-1 text-[13px] text-muted">{T.riskSource}</p> : null}
       {choice !== current ? (
         <p className="mt-3 rounded-2xl bg-warn-bg px-3 py-2.5 text-[14px] text-warn">
-          {T.preview(monthName(p.month, false), String(current), String(choice), nextMonthName(p.month))}
+          {T.preview(String(current), String(choice), d.can_admin)}
         </p>
       ) : null}
       {requested !== null ? (
         <p className="mt-3 text-[13px] text-ink">
-          Richiesto il {requested}% dal 1° {nextMonthName(p.month)} ·{' '}
-          <b className={p.pct_next_approved ? 'text-brand' : 'text-warn'}>{p.pct_next_approved ? 'approvato' : 'da approvare'}</b>
+          Richiesto il {requested}% · <b className="text-warn">da approvare</b>
         </p>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
-        {canAsk && changed ? (
+        {d.can_admin && choice !== current && choice !== requested ? (
+          <button type="button" className={btnPrimary} disabled={busy} onClick={() => void run(() => setPct(p.id, choice))}>
+            Passa al {choice}% dalla prossima giocata
+          </button>
+        ) : !d.can_admin && canAsk && changed && choice !== current ? (
           <button type="button" className={btnPrimary} disabled={busy} onClick={() => void run(() => requestPct(p.id, choice))}>
-            Chiedi il {choice}% dal 1° {nextMonthName(p.month)}
+            Chiedi il {choice}%
           </button>
         ) : null}
         {d.can_admin && requested !== null && !p.pct_next_approved ? (
@@ -596,6 +608,7 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
                   {r.legs?.length ? <LegList legs={r.legs} /> : rowTitle(r)}
                   {r.added_at ? <span className="block text-[12px] text-muted">{boughtAt(r.added_at)}</span> : null}
                   {r.is_exception ? <ExceptionTag reason={r.exception_reason} /> : null}
+                  <ComboExtras r={r} />
                 </td>
                 <td className="px-3 py-2">
                   {r.legs?.length ? <ComboTag /> : comma(r.market_label)}
@@ -666,6 +679,7 @@ function RowsTable({ rows: raw, canAdmin = false, pid, onChanged }: { rows: Prog
                 <LiveAnnulledText text={r.late_note} />
                 <LiveAnnulledText text={r.out_of_rule} />
                 {r.is_exception ? <ExceptionTag reason={r.exception_reason} /> : null}
+                <ComboExtras r={r} />
                 {r.live_note ? <p className="text-[12px] text-muted">{r.live_note}</p> : null}
               </div>
               <OutcomeBadge state={r.state} />
@@ -705,10 +719,22 @@ const LEG_MARK: Record<string, { mark: string; tone: string; text: string }> = {
 }
 
 function ComboTag() {
-  return <span className="inline-flex rounded-full bg-brand-tint px-2 py-0.5 text-[13px] font-semibold text-brand">{T.combo}</span>
+  return <span className="inline-flex rounded-full bg-brand-tint px-2 py-0.5 text-[12px] font-bold text-brand">{T.combo}</span>
 }
 
-/** Le due gare della schedina (12/12/2026), con l'esito di ognuna. */
+/** Doppia: CLV sulla chiusura delle due gare e «sulla carta» con il motivo (30/12/2026). */
+function ComboExtras({ r }: { r: ProgRow }) {
+  if (r.kind !== 'doppia') return null
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+      {r.paper ? <PaperTag text="Sulla carta" /> : null}
+      {r.paper && r.paper_reason ? <span>{r.paper_reason}: non tocca la cassa</span> : null}
+      {r.clv != null ? <span>CLV {clvPct(r.clv)}</span> : null}
+    </span>
+  )
+}
+
+/** Le due gare della doppia (12/12/2026), con l'esito di ognuna. */
 function LegList({ legs }: { legs: ProgLeg[] }) {
   return (
     <ul className="space-y-1">
@@ -748,7 +774,7 @@ function StakeSheet({ pid, row, onClose, onSaved }: { pid: number; row: ProgRow;
     setMsg(null)
     try {
       const value = stake.replace(',', '.')
-      if (row.kind === 'schedina') await setComboStake(pid, row.row_id, value, reason.trim())
+      if (row.kind === 'doppia') await setComboStake(pid, row.row_id, value, reason.trim())
       else await setProgStake(pid, row.entry_id, value, reason.trim())
       onSaved()
     } catch (e) {
@@ -874,12 +900,12 @@ function RulesCard({ rules }: { rules: ProgRules }) {
 
 const r2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100
 
-/** Stessa chiusura del server (progression.close_month), per i due mesi d'esempio del report. */
-export function exampleClose(start: number, end: number, hwm: number, rules: ProgRules): ProgMonth {
-  const dist = Math.max(0, r2(end - hwm))
+/** Stesso conto del server (capital.bring_back) con «Riporta a 1.000 €», per i due mesi d'esempio del report. */
+function exampleClose(start: number, end: number, toRecover: number, rules: ProgRules): ProgMonth {
+  const over = Math.max(0, r2(end - 1000))
+  const dist = r2(over - Math.min(over, toRecover))
   const admin = r2((dist * n(rules.admin_pct)) / 100)
   const analyst = r2((dist * n(rules.analyst_pct)) / 100)
-  const next = r2(end - admin - analyst)
   const f = (x: number) => x.toFixed(2)
   return {
     id: null,
@@ -889,14 +915,14 @@ export function exampleClose(start: number, end: number, hwm: number, rules: Pro
     won: 0,
     start_bank: f(start),
     end_bank: f(end),
-    hwm_before: f(hwm),
+    hwm_before: f(1000),
     distributable: f(dist),
     admin_share: f(admin),
     reinvest: f(r2(dist - admin - analyst)),
     analyst_share: f(analyst),
-    next_bank: f(next),
-    hwm_after: f(dist > 0 ? next : hwm),
-    to_recover: f(end < hwm ? r2(hwm - end) : 0),
+    next_bank: f(1000),
+    hwm_after: f(1000),
+    to_recover: f(toRecover),
     max_drawdown_pct: null,
     status: 'aperto',
     status_label: 'Esempio',
@@ -930,9 +956,9 @@ function MonthsView({ id }: { id: number }) {
     const open = data.months.find((m) => m.status === 'aperto')
     const out: Tab[] = closed.map((m) => ({ key: m.month, label: T.real(cap(monthName(m.month, false))), month: m, kind: 'real' }))
     if (open && !closed.length) out.push({ key: open.month, label: T.open(cap(monthName(open.month, false))), month: open, kind: 'open' })
-    // esempi del PDF (prompt del 05/12, punto 6): cifre inventate, etichetta «esempio»
-    out.push({ key: 'loss', label: T.exampleLoss, month: exampleClose(1001.4, 950, 1001.4, data.rules), kind: 'example' })
-    out.push({ key: 'after', label: T.exampleAfterLoss, month: exampleClose(950, 1010, 1001.4, data.rules), kind: 'example' })
+    // esempi con cifre inventate, etichetta «esempio»: ricarica di 50, poi 100 sopra (50 di recupero, 50 da dividere)
+    out.push({ key: 'loss', label: T.exampleLoss, month: exampleClose(1000, 950, 0, data.rules), kind: 'example' })
+    out.push({ key: 'after', label: T.exampleAfterLoss, month: exampleClose(1000, 1100, 50, data.rules), kind: 'example' })
     return out
   }, [data])
 
@@ -1004,7 +1030,7 @@ function MonthsView({ id }: { id: number }) {
         {lastClosed ? (
           <p className="border-t border-line px-4 py-3 text-[13px] text-muted sm:px-5">
             {T.historyNote(cap(monthName(lastClosed.month, false)), lastClosed.plays, name, lastClosed.pct, Boolean(lastClosed.rebuilt))}
-            {lastClosed.what_if ? ` ${T.whatIf(lastClosed.what_if.pct, eur(lastClosed.what_if.end_bank), n(lastClosed.what_if.end_bank) <= n(lastClosed.hwm_before))}` : ''}
+            {lastClosed.what_if ? ` ${T.whatIf(lastClosed.what_if.pct, eur(lastClosed.what_if.end_bank))}` : ''}
           </p>
         ) : null}
       </Card>
@@ -1023,24 +1049,17 @@ function MonthReport({ progressionId, tab, rules }: { progressionId: number; tab
   }, [tab.key])
   const start = n(m.start_bank)
   const end = n(m.end_bank)
-  const hwm = n(m.hwm_before)
   const dist = n(m.distributable)
+  const next = n(m.next_bank)
+  const result = r2(end - start)
 
+  // 30/12/2026 (punto 10): a fine mese non si divide niente da solo; si divide solo con «Riporta a 1.000 €»
+  const taken = r2(end - next)
   let phrase: string
-  let restartNote: string
-  if (dist > 0 && hwm > start) {
-    phrase = T.afterLossPhrase(eur(end - start), eur(hwm - start), eur(dist))
-    restartNote = T.restartNoSplit(eur(m.hwm_after))
-  } else if (dist > 0) {
-    phrase = T.splitPhrase(eur(dist))
-    restartNote = T.restartSub(eur(m.hwm_after), m.month ? nextMonthName(m.month) : 'il mese dopo')
-  } else if (end < start) {
-    phrase = T.lossPhrase(eur(start - end))
-    restartNote = T.toRecover(eur(m.to_recover), eur(hwm))
-  } else {
-    phrase = T.toRecover(eur(m.to_recover), eur(hwm))
-    restartNote = T.restartNoSplit(eur(m.hwm_after))
-  }
+  if (dist > 0) phrase = r2(taken - dist) > 0 ? T.splitAfterRecover(eur(r2(taken - dist)), eur(dist)) : T.splitPhrase(eur(dist))
+  else if (result < 0) phrase = T.lossPhrase(eur(-result))
+  else phrase = T.noSplitPhrase(eur(result))
+  const restartNote = tab.kind === 'open' ? T.restartOpen : next > end ? T.restartDeposit(eur(r2(next - end))) : taken > 0 ? T.restartBack : T.restartContinue
 
   const toggleRows = () => {
     setShowRows((v) => !v)
@@ -1072,10 +1091,10 @@ function MonthReport({ progressionId, tab, rules }: { progressionId: number; tab
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label={T.monthStart} value={eur(m.start_bank)} />
         <Stat label={T.monthEnd} value={eur(m.end_bank)} />
-        <Stat label={T.threshold} value={eur(m.hwm_before)} />
-        <section className={`rounded-3xl border-2 bg-surface p-4 shadow-card ${dist > 0 ? 'border-brand' : 'border-loss'}`}>
+        <Stat label={T.monthResult} value={eur(result, true)} tone={result > 0 ? 'text-brand' : result < 0 ? 'text-loss' : 'text-ink'} />
+        <section className={`rounded-3xl border-2 bg-surface p-4 shadow-card ${dist > 0 ? 'border-brand' : 'border-line'}`}>
           <p className="text-[13px] font-medium text-muted">{T.distributable}</p>
-          <p className={`mt-1 text-[22px] font-semibold leading-tight tabular-nums ${dist > 0 ? 'text-brand' : 'text-loss'}`}>{eur(m.distributable, true)}</p>
+          <p className={`mt-1 text-[22px] font-semibold leading-tight tabular-nums ${dist > 0 ? 'text-brand' : 'text-ink'}`}>{eur(m.distributable, dist > 0)}</p>
         </section>
       </div>
 
@@ -1277,9 +1296,15 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
   ) : null
 
   const r = ov.rules
+  // 30/12/2026 (punto 10): analisti con il mese ancora da scegliere, il resto degli avvisi sta sulla loro pagina
+  const toChoose = ov.progressions.filter((p) => p.status !== 'chiusa' && p.capital && (p.capital.choice || p.capital.year.warnings.length))
   return (
     <div className="space-y-4 sm:space-y-5">
       <PageHead kicker={T.adminKicker(today)} title={T.adminTitle} sub={T.adminPageSub} right={pendingBtn} />
+
+      {toChoose.map((p) => (
+        <MonthEndBox key={p.id} pid={p.id} name={p.user_name ?? `#${p.user_id}`} card={p.capital!} isAdmin onChanged={onChanged} />
+      ))}
 
       {c.pending_closes.length > 1 ? (
         <ul id="chiusure" className="flex flex-wrap gap-2">
@@ -1425,6 +1450,8 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
         <p className="border-t border-line px-4 py-3 text-[13px] text-muted sm:px-5">{T.clvNote}</p>
       </Card>
       {msg ? <p className="text-[14px] text-loss">{msg}</p> : null}
+
+      <CapitalRegisterCard refresh={ov} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4 sm:p-5">
@@ -1637,7 +1664,7 @@ const RULE_FIELDS: { key: keyof ProgRules; label: string; suffix: string }[] = [
   { key: 'day_cap_pct', label: 'Tetto del giorno', suffix: '%' },
   { key: 'stop_pct', label: 'Stop del mese', suffix: '%' },
   { key: 'admin_pct', label: 'Quota amministratori', suffix: '%' },
-  { key: 'reinvest_pct', label: 'Quota reinvestita', suffix: '%' },
+  { key: 'reinvest_pct', label: 'Riserva per le ricariche', suffix: '%' },
   { key: 'analyst_pct', label: 'Quota analista', suffix: '%' },
   { key: 'clv_cap_pct', label: 'Tetto con CLV non positivo', suffix: '%' },
   { key: 'clv_min_plays', label: 'Giocate con CLV per sbloccare', suffix: '' },

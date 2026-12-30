@@ -58,12 +58,12 @@ def rows(db):
 def test_stake_leaves_the_bank_at_purchase_and_next_one_is_smaller(db):
     prog = opened(db)
     first = pdb.add_entry(db, prog, diary(db, home="A"), 2, MORNING)
-    assert first["reference_bank"] == "1000.00" and first["stake"] == "20.00" and first["bank_after_stake"] == "980.00"
+    assert first["reference_bank"] == "1000.00" and first["stake"] == "18.86" and first["bank_after_stake"] == "981.14"
     chk = pdb.check_entry(db, prog, diary(db, home="B"), MORNING)
-    assert chk["reference_bank"] == "980.00" and chk["stake"] == "19.60"
+    assert chk["reference_bank"] == "981.14" and chk["stake"] == "18.50"
     s = pdb.detail(db, prog, MORNING)["progression"]
-    assert (s["bank_now"], s["bank_available"], s["exposure"]) == ("1000.00", "980.00", "20.00")
-    assert s["bank_if_all_won"] == "1008.00"  # 980 + 20 x 1,40
+    assert (s["bank_now"], s["bank_available"], s["exposure"]) == ("1000.00", "981.14", "18.86")
+    assert s["bank_if_all_won"] == "1007.54"  # 981,14 + 18,86 x 1,40
     assert s["stop_worst_blocked"] is False
     row = pdb.detail(db, prog, MORNING)["rows"][0]
     assert row["added_at"].startswith("2026-12-06T09:00") and row["quota"] == "1.40" and row["kind"] == "singola"
@@ -75,14 +75,14 @@ def test_saved_stakes_are_never_recalculated_and_calo_stays_on_closed_bank(db):
     for e in plays:
         pdb.add_entry(db, prog, e, 2, MORNING)
     saved = [pe.stake for pe in rows(db)]
-    assert saved == [D("20.00"), D("19.60"), D("19.21")]
+    assert saved == [D("18.86"), D("18.50"), D("18.15")]
     s = pdb.detail(db, prog, MORNING)["progression"]
-    assert s["calo_pct"] == "0.00" and s["stake_coef_calo"] == "1.00"  # 58,81 in gioco non sono un calo
+    assert s["calo_pct"] == "0.00" and s["stake_coef_calo"] == "1.00"  # 55,51 in gioco non sono un calo
     plays[0].outcome = "lost"
     db.commit()
     pdb.settle_rows(db, prog, NOW)
     assert [pe.stake for pe in rows(db)] == saved
-    assert pdb.detail(db, prog, NOW)["progression"]["bank_available"] == "941.19"
+    assert pdb.detail(db, prog, NOW)["progression"]["bank_available"] == "944.49"
 
 
 def _raw_rules(db, **kw):
@@ -107,9 +107,9 @@ def test_stop_is_checked_on_worst_case_and_unlocks(db):
     pe.stake = D("190.00")  # in gioco 190: restano 810, lo stop e' a 800
     db.commit()
     nxt = diary(db, home="B")
-    chk = pdb.check_entry(db, prog, nxt, MORNING)  # 810 x 2% = 16,20 -> 793,80
+    chk = pdb.check_entry(db, prog, nxt, MORNING)  # 810 x 2% x 0,943 = 15,27 -> 794,73
     stop = {c["key"]: c for c in chk["checks"]}["stop"]
-    assert not chk["ok"] and not stop["ok"] and "793,80" in stop["reason"] and "Si sblocca" in stop["reason"]
+    assert not chk["ok"] and not stop["ok"] and "794,73" in stop["reason"] and "Si sblocca" in stop["reason"]
     assert pdb.detail(db, prog, MORNING)["progression"]["stop_worst_blocked"] is True
     with pytest.raises(pdb.ProgressionError):
         pdb.add_entry(db, prog, nxt, 2, MORNING)
@@ -188,9 +188,9 @@ def test_combo_uses_total_quota_and_same_formula(db):
     assert out["row_id"] == pe.id and pe.quota == D("1.88") and combo.is_combo(pe) and pe.active_key is None
     assert pe.stake == calc.quota_stake("1000", 2, "1.88")
     row = pdb.detail(db, prog, MORNING)["rows"][0]
-    assert row["kind"] == "schedina" and len(row["legs"]) == 2 and "Roma" in row["title"] and "Lazio" in row["title"]
+    assert row["kind"] == "doppia" and len(row["legs"]) == 2 and "Roma" in row["title"] and "Lazio" in row["title"]
     text = db.execute(select(AnalystProgressionLog.detail).order_by(AnalystProgressionLog.id.desc())).scalars().first()
-    assert "schedina" in text and "1,88" in text
+    assert "doppia" in text and "1,88" in text
 
 
 def test_combo_refusals(db):
@@ -244,7 +244,7 @@ def test_combo_won_at_last_leg_even_if_not_single(db, no_cap):
     client = FakeClient([won(1002)])
     ls.run_live_settle(db, client, NOW + timedelta(minutes=10))
     pe = rows(db)[0]
-    assert client.calls == [[1002]] and pe.outcome == "won" and pe.profit == calc.outcome_profit(pe.stake, pe.quota, "won")
+    assert client.calls == [[1002]] and pe.outcome == "won" and pe.profit == D("12.00")  # 13,33 x 0,90 al centesimo
 
 
 def test_combo_void_leg_counts_one(db):
@@ -261,7 +261,7 @@ def test_combo_void_leg_counts_one(db):
     db.commit()
     ls.settle_from_journal(db, NOW)
     db.refresh(pe)
-    assert pe.outcome == "won" and pe.profit == calc.outcome_profit(pe.stake, D("1.90") / D("1.36"), "won")
+    assert pe.outcome == "won" and pe.profit == D("5.33")  # resta la quota dell'altra gara: 13,33 x 0,40
 
 
 def test_morning_check_reopens_a_combo_closed_by_mistake(db, no_cap):
@@ -304,9 +304,9 @@ def test_board_and_push_know_the_combo(db):
     pdb.add_combo(db, prog, [a.id, b.id], None, 2, NOW)
     events = push_notify.collect(db, NOW)
     added = [e for e in events if e["kind"] == "added"]
-    assert len(added) == 1 and "schedina" in added[0]["title"] and "Lazio" in added[0]["body"]
+    assert len(added) == 1 and "doppia" in added[0]["title"] and "Lazio" in added[0]["body"]
     items = board(db, 2, NOW)["upcoming"]
-    assert len(items) == 1 and items[0]["kind"] == "schedina" and len(items[0]["legs"]) == 2 and "watch" in items[0]["legs"][0]
+    assert len(items) == 1 and items[0]["kind"] == "doppia" and len(items[0]["legs"]) == 2 and "watch" in items[0]["legs"][0]
 
 
 def test_combo_routes_and_delete_guard(db, monkeypatch):

@@ -101,7 +101,14 @@ export type SegniDetail = {
   user_id: number
   user_name: string | null
   mode: SegniMode
+  /** in PROVA (30/12/2026): puntate sulla cassa di prova dell'analista, una per X e X PT */
   paper: boolean
+  real_bank?: string | null
+  paper_start_bank?: string | null
+  paper_since?: string | null
+  month_stop?: string | null
+  /** vinte ed euro separati fra soldi veri e prova */
+  by_mode?: Record<SegniMode, { played: number; closed: number; won: number; win_pct: number | null; profit: string }>
   paused: boolean
   manual_pause: boolean
   general_stop_hit: boolean
@@ -251,17 +258,14 @@ export type SegniPlacement = {
   exception_reason?: string | null
 }
 
-export const previewSegni = (p: { todayFixtureId: number; marketKey: string; quota: number; exception: boolean; exceptionReason?: string; capReason?: string }) => {
+export const previewSegni = (p: { todayFixtureId: number; marketKey: string; quota: number; exception: boolean; exceptionReason?: string }) => {
   const q = new URLSearchParams({ today_fixture_id: String(p.todayFixtureId), market_key: p.marketKey, quota: String(p.quota), exception: String(p.exception) })
   if (p.exception && p.exceptionReason?.trim()) q.set('exception_reason', p.exceptionReason.trim())
-  if (p.capReason?.trim()) q.set('cap_reason', p.capReason.trim())
   return request<{ segni: SegniPlacement | null }>(`/preview?${q.toString()}`)
 }
 
-const qs = (capReason?: string | null) => (capReason && capReason.trim() ? `?cap_reason=${encodeURIComponent(capReason.trim())}` : '')
-
 export const getSegniBoard = () => request<SegniBoard>('')
-export const checkSegni = (kind: SegniKind, entryId: number, capReason?: string | null) => request<SegniCheck>(`/${kind}/check/${entryId}${qs(capReason)}`)
+export const checkSegni = (kind: SegniKind, entryId: number) => request<SegniCheck>(`/${kind}/check/${entryId}`)
 export const removeSegni = (kind: SegniKind, entryId: number, reason: string) => send<{ removed: boolean }>('POST', `/${kind}/entries/${entryId}/remove`, { reason })
 export const setSegniExposure = (pid: number, pct: string) => send<{ exposure_pct: string }>('PATCH', `/${pid}/exposure`, { pct })
 export const setSegniMode = (pid: number, mode: SegniMode) => send<{ mode: SegniMode }>('PATCH', `/${pid}/mode`, { mode })

@@ -28,9 +28,9 @@ def _table(top):
 
 def test_formats_after_cf_19dic():
     rows = all_formats()
-    assert len(rows) == 88
+    assert len(rows) == 143  # 88 chiuse il 19/12 piu' le 55 cercate il 30/12/2026 (risposta 6 di Giovanni)
     left = {(r["country"], r["league"]) for r in rows if not r["verificato"]}
-    assert left == set(DA_CONTROLLARE) == set()  # tabella chiusa il 19/12
+    assert left == set(DA_CONTROLLARE) == {("Israel", "Liga Leumit"), ("Mongolia", "Premier League"), ("South-Korea", "K League 2")}
     for g in ("1", "2"):
         es = format_of("Spain", f"Primera División RFEF - Group {g}")
         assert es.verificato and es.note == "le squadre riserva non possono salire"

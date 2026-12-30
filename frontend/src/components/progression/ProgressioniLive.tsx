@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { getBoard, type Board, type BoardAnalyst, type BoardLeg, type BoardRow } from '../../lib/progressionLiveApi'
 import { eur, quotaText } from '../../lib/progressionApi'
 import { PushPanel } from './PushPanel'
+import { clvPct, PaperTag, WarnList } from './Doppie'
 import { SegniTag } from './SegniPanel'
 import { usePushState } from './usePushState'
 
@@ -104,6 +105,9 @@ function AnalystTag({ name, color }: { name: string; color: string }) {
   )
 }
 
+/** Segni in prova o doppia sulla carta: nessun euro vero. */
+const isPaper = (r: BoardRow) => r.segni_mode === 'carta' || Boolean(r.paper)
+
 function MarketLine({ r }: { r: BoardRow }) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -111,7 +115,8 @@ function MarketLine({ r }: { r: BoardRow }) {
       <span className="text-[13px] font-semibold tabular-nums text-ink">@{quotaText(r.quota)}</span>
       <span className="text-[13px] tabular-nums text-muted">· {eur(r.stake)}</span>
       {r.is_exception ? <span className="rounded-lg bg-warn-bg px-1.5 py-0.5 text-[12px] font-semibold text-warn">eccezione</span> : null}
-      {r.segni_label ? <SegniTag label={r.segni_mode === 'carta' ? `${r.segni_label} · carta` : r.segni_label} /> : null}
+      {r.segni_label ? <SegniTag label={r.segni_label} /> : null}
+      {isPaper(r) ? <PaperTag text={r.legs?.length ? 'Sulla carta' : 'Prova'} /> : null}
     </div>
   )
 }
@@ -132,7 +137,7 @@ function SectionHead({ title, count, children }: { title: string; count: number;
 
 const LEG_TONE: Record<string, string> = { vinta: 'text-brand', persa: 'text-loss', nulla: 'text-muted', in_corso: 'text-ink' }
 
-/** Una gara della schedina (12/12/2026): loghi, punteggio o orario, segno e quota. */
+/** Una gara della doppia (12/12/2026): loghi, punteggio o orario, segno e quota. */
 function LegLine({ l, now }: { l: BoardLeg; now: Date }) {
   const w = l.watch
   const ko = l.kickoff ? new Date(l.kickoff) : null
@@ -154,7 +159,7 @@ function LegLine({ l, now }: { l: BoardLeg; now: Date }) {
   )
 }
 
-/** Schedina «In campo» o «Da giocare». */
+/** Doppia «In campo» o «Da giocare». */
 function ComboCard({ r, color, now }: { r: BoardRow; color: string; now: Date }) {
   const ko = r.kickoff ? new Date(r.kickoff) : null
   return (
@@ -169,7 +174,7 @@ function ComboCard({ r, color, now }: { r: BoardRow; color: string; now: Date })
         ))}
       </ul>
       <div className="mt-3 border-t border-line pt-3">
-        <MarketLine r={{ ...r, market_label: 'Schedina' }} />
+        <MarketLine r={{ ...r, market_label: 'DOPPIA' }} />
       </div>
     </article>
   )
@@ -319,9 +324,10 @@ function ClosedRow({ r, color, now }: { r: BoardRow; color: string; now: Date })
         )}
         <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
           <span className="truncate">
-            {r.legs?.length ? 'Schedina' : r.market_label} @{quotaText(r.quota)} · {eur(r.stake)}
+            {r.legs?.length ? 'DOPPIA' : r.market_label} @{quotaText(r.quota)} · {eur(r.stake)}
           </span>
-          {r.segni_label ? <SegniTag label={r.segni_mode === 'carta' ? `${r.segni_label} · carta` : r.segni_label} /> : null}
+          {r.segni_label ? <SegniTag label={r.segni_label} /> : null}
+          {isPaper(r) ? <PaperTag text={r.legs?.length ? 'Sulla carta' : 'Prova'} /> : null}
         </p>
         {r.live_note ? <p className="truncate text-[12px] text-muted">{r.live_note}</p> : null}
       </div>
@@ -375,6 +381,35 @@ function AnalystCard({ a, color }: { a: BoardAnalyst; color: string }) {
           </p>
         </div>
       </div>
+      <AnalystExtras a={a} />
+    </div>
+  )
+}
+
+/** 30/12/2026: doppie del mese, cassa di prova delle Segni, consiglio sul calo e avvisi delle ricariche. */
+function AnalystExtras({ a }: { a: BoardAnalyst }) {
+  const d = a.doppie
+  const money = d ? Number(d.profit) : 0
+  return (
+    <div className="mt-3 space-y-2">
+      {d ? (
+        <div className="rounded-2xl bg-surface-2 px-3 py-2 text-[13px] tabular-nums text-ink">
+          <p>
+            <b>Doppie</b> · {d.played ? `${d.played} nel mese · ${d.won} vinte su ${d.closed}` : 'nessuna nel mese'}
+            {d.expected_wins !== null ? ` · attese ${d.expected_wins.toLocaleString('it-IT', { maximumFractionDigits: 1 })}` : ''}
+          </p>
+          <p className="text-muted">
+            Utile <span className={money > 0 ? 'text-brand' : money < 0 ? 'text-loss' : ''}>{eur(d.profit, true)}</span> · CLV {d.clv_avg === null ? 'n.d.' : clvPct(d.clv_avg)} · aperte {d.open}
+            {d.open ? ` (${eur(d.open_stake)})` : ''}
+          </p>
+        </div>
+      ) : null}
+      {a.paper_bank ? (
+        <p className="flex flex-wrap items-center gap-2 px-1 text-[13px] tabular-nums text-muted">
+          <PaperTag /> Cassa di prova delle Segni {eur(a.paper_bank)}
+        </p>
+      ) : null}
+      <WarnList items={[...(a.calo_advice ? [{ key: 'calo', tone: 'yellow' as const, text: a.calo_advice }] : []), ...(a.capital?.year.warnings ?? [])]} />
     </div>
   )
 }

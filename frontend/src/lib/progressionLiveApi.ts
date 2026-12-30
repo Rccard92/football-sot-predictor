@@ -1,7 +1,7 @@
 /** «Progressioni live» della home e notifiche push (09/12/2026). Importi come testo con 2 decimali ("1024.24"). */
 
 import { AdminHttpError } from './api'
-import type { ProgLeg, RowState } from './progressionApi'
+import type { CapitalCard, DoppieStats, ProgLeg, RowState } from './progressionApi'
 
 function apiBase(): string {
   const raw = import.meta.env.VITE_API_BASE_URL
@@ -71,8 +71,11 @@ export type BoardRow = {
   settled_at: string | null
   live_note: string | null
   is_exception: boolean
-  /** schedina da 2 gare (12/12/2026): loghi, minuto e punteggio stanno su ogni gara */
-  kind?: 'singola' | 'schedina'
+  /** doppia da 2 gare (12/12/2026): loghi, minuto e punteggio stanno su ogni gara */
+  kind?: 'singola' | 'doppia'
+  /** doppia sulla carta: nessun euro */
+  paper?: boolean
+  paper_reason?: string | null
   legs?: BoardLeg[]
   /** cassa unica (20/12/2026): giocata Segni X o X PT, etichetta viola; row_id negativo */
   segni_label?: string | null
@@ -100,6 +103,12 @@ export type BoardAnalyst = {
   plays_won: number
   plays_closed: number
   open_count: number
+  // Word unico del 30/12/2026
+  calo_advice?: string | null
+  doppie?: DoppieStats
+  capital?: CapitalCard
+  /** cassa di prova delle Segni, null se non c'è */
+  paper_bank?: string | null
   today: { plays: number; closed: number; won: number; lost: number; profit: string }
 }
 

@@ -233,9 +233,9 @@ def test_formats_after_cf_check_18dic():
     from app.services.analyst.formats import DA_CONTROLLARE, all_formats, format_of
 
     rows = all_formats()
-    assert len(rows) == 88
+    assert len(rows) == 143  # 55 righe in piu' dal 30/12/2026
     left = {(r["country"], r["league"]) for r in rows if not r["verificato"]}
-    assert left == set(DA_CONTROLLARE) and len(left) == 0  # 9 il 18/12 sera, 0 dal 19/12
+    assert left == set(DA_CONTROLLARE) and len(left) == 3  # 9 il 18/12 sera, 0 dal 19/12, 3 delle 55 nuove
     be = format_of("Belgium", "Jupiler Pro League")
     assert (be.squadre, be.giornate, be.tagli, be.dimezzati) == (18, 34, (), False)
     assert be.zone == ((1, 1, "titolo"), (17, 18, "retrocessione")) and be.verificato
@@ -353,6 +353,6 @@ def test_routes_save_storico_and_data_check_and_formats(db, monkeypatch):
         db.expire_all()
         assert db.get(AnalystEntry, entry["id"]).storico_json["n"] == 356
         fm = client.get(f"{base}/formats").json()
-        assert fm["total"] >= 80 and fm["to_check"] == 0 and {"country", "league", "verificato"} <= set(fm["formats"][0])
+        assert fm["total"] >= 80 and fm["to_check"] == 3 and {"country", "league", "verificato"} <= set(fm["formats"][0])
     finally:
         app.dependency_overrides.clear()

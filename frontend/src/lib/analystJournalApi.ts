@@ -73,7 +73,11 @@ export type JournalMeta = {
   risk_note_min?: number
   exception_min?: number
   photos?: { max: number; max_mb: number; caption_min: number }
+  /** versione del Diario e modifiche (30/12/2026, punto 7) */
+  version?: string
+  changelog?: ChangelogItem[]
 }
+export type ChangelogItem = { version: string; date: string; title: string; changes: string[] }
 
 export type AnswerKey = 'assenze' | 'allenatore' | 'motivazione'
 export type AnswerValue = 'si' | 'no' | 'nv'
@@ -200,7 +204,19 @@ export type JournalEntry = {
   segni?: import('./segniApi').EntrySegni | null
   /** Capitolo 2 del 16/12/2026: quota presa sotto 1,45 (etichetta rossa, nessun blocco) */
   low_quota?: boolean
+  /** Word unico del 30/12/2026: consigli mostrati al salvataggio e versione del tool; null per le giocate di prima */
+  advice?: ToolAdvice | null
+  tool_version?: string | null
 }
+
+/** Riquadro «Consigli del tool» (30/12/2026, punto 12). pct null = meno di 200 casi. */
+export type ToolAdvice = {
+  at: string
+  items: { key: string; tone: 'yellow' | 'red'; text: string }[]
+  probability: { tool_pct: number; band: string; pct: number | null; n: number; from: string | null; to: string | null } | null
+}
+export const getAdvice = (todayFixtureId: number, marketKey: string, quota: number | null) =>
+  request<{ advice: ToolAdvice | null }>(`/advice?today_fixture_id=${todayFixtureId}&market_key=${encodeURIComponent(marketKey)}${quota ? `&quota=${quota}` : ''}`)
 
 export type FixtureInfo = {
   fixture: {
@@ -325,6 +341,25 @@ export type ReportRow = {
   won_with_closing?: number
 }
 
+export type ComboReportRow = {
+  month: string
+  user_id: number
+  user_name: string | null
+  played: number
+  closed: number
+  won: number
+  expected_wins: number | null
+  expected_n: number
+  won_with_closing: number
+  staked: number
+  profit: number
+  clv_avg_pct: number | null
+  clv_n: number
+  paper: number
+}
+export type PaperSegniRow = { month: string; user_id: number; user_name: string | null; kind: string; label: string; played: number; closed: number; won: number; win_pct: number | null; staked: number; profit: number }
+export type SharedRow = { month: string; games: number; open: number; all_lost: number; all_won: number; profit: number }
+
 export type JournalReport = {
   total: ReportRow
   months: (ReportRow & { month: string })[]
@@ -341,7 +376,11 @@ export type JournalReport = {
   /** quanto vale ogni regola (modifica 11) */
   rule_value?: RuleValue
   /** resa reale per fascia della probabilita' del tool (prompt 18) */
-  prob_bands?: { band: string; settled: number; won: number; win_pct: number | null; units: number }[]
+  prob_bands?: { band: string; settled: number; won: number; win_pct: number | null; units: number; corrected_pct?: number | null; corrected_n?: number }[]
+  /** 30/12/2026: doppie, Segni in prova e gare in comune, per mese */
+  doppie?: ComboReportRow[]
+  segni_prova?: PaperSegniRow[]
+  shared?: SharedRow[]
   /** 17/12/2026 (Capitolo 2): per mese e analista, giocate sotto 1,45 e da 1,45 in su */
   quota_145?: (ReportRow & { month: string; user_id: number; user_name: string | null; band: 'sotto' | 'sopra'; label: string })[]
   /** 17/12/2026 (risposta 4): quota presa contro quota Bet365 letta dal tool, per book */
@@ -420,12 +459,10 @@ export type EntryInput = {
   exception_reason?: string
   /** giocata LIVE (punto 10): minuto e risultato li mette il server */
   live?: boolean
-  /** «Notizia dell'ultima ora?» (16/12/2026, Parte B): obbligatoria per tutte le giocate */
+  /** «Notizia dell'ultima ora?» (16/12/2026): facoltativa dal 30/12/2026 */
   news?: NewsInput
   /** ritocchi del 17/12/2026: l'analista ha premuto «Ho controllato i dati» (non blocca mai il salvataggio) */
   data_checked?: boolean
-  /** 20/12/2026: motivo della X oltre il tetto del giorno (progressione Segni) */
-  cap_reason?: string
 }
 
 // --- Notizia dell'ultima ora (Parte B del prompt unico del 16/12/2026) ---

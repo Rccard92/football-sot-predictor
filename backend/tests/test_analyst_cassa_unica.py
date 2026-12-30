@@ -235,7 +235,8 @@ def test_exposure_rule_only_between_10_and_20(db):
 
 def test_segni_row_bank_after_is_unified_bank(db):
     """La riga Segni chiusa mostra la cassa unica dopo l'esito (caso Asante Kotoko: 950,50 - 4,00 = 946,50 nel vero),
-    non la vecchia cassa propria da 1.000; la riga sulla carta non tocca la cassa (vuota)."""
+    non la vecchia cassa propria da 1.000; la riga in prova mostra la cassa di prova, che parte uguale a quella vera
+    (30/12/2026, punto 8) e non la tocca: 946,70 + 5,70 x 1,05 = 952,69."""
     cassa(db)
     xpt = entry(db)
     A.place(db, xpt, NOW)
@@ -248,5 +249,5 @@ def test_segni_row_bank_after_is_unified_bank(db):
     A.place(db, paper, NOW + timedelta(hours=4))
     settle(db, paper, "won", NOW + timedelta(hours=7))
     rows = {r["entry_id"]: r for r in sdb.detail(db, sp, NOW + timedelta(hours=7))["rows"]}
-    assert rows[paper.id]["mode"] == S.MODE_PAPER and rows[paper.id]["bank_after"] is None
+    assert rows[paper.id]["mode"] == S.MODE_PAPER and rows[paper.id]["bank_after"] == "952.69"
     assert rows[xpt.id]["bank_after"] == "946.70"

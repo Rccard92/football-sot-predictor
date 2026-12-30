@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import { AdviceBox } from '../components/analyst/AdviceBox'
 import { ChecklistEditor } from '../components/analyst/ChecklistEditor'
 import { MatchTable } from '../components/analyst/MatchTable'
 import { LiveAnnulledText, LiveBadge, LiveReview } from '../components/analyst/LiveSave'
@@ -58,6 +59,9 @@ import {
   type JournalEntry,
   type JournalMeta,
   type BookCompareRow,
+  type ComboReportRow,
+  type PaperSegniRow,
+  type SharedRow,
   type EntryNews,
   type NewsReportRow,
   type SegniOutOfRuleRow,
@@ -163,6 +167,7 @@ export function DiarioAnalisiPage() {
             La tabella delle partite del giorno e le giocate scelte da Tabella, Cecchino Today, Bet Builder e Bet Builder V3:
             scheda pronostico, esiti automatici, progressioni di cassa e report.
           </p>
+          <VersionNote meta={meta} />
         </div>
         <div className={`flex flex-wrap items-center gap-2 ${tab === 'tabella' ? 'hidden' : ''}`}>
           {meta?.is_admin && analysts.length ? (
@@ -395,7 +400,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
   const [sheet, setSheet] = useState<{ kind: 'add' | 'remove'; target: ProgressionTarget } | null>(null)
   // 17/12/2026: progressioni Segni X e X PT
   const [segniSheet, setSegniSheet] = useState<{ kind: 'remove'; target: SegniTarget } | null>(null)
-  // 12/12/2026: le due gare scelte per la schedina
+  // 12/12/2026: le due gare scelte per la doppia
   const [picks, setPicks] = useState<ComboPick[]>([])
   const [comboOpen, setComboOpen] = useState(false)
   const togglePick = (e: JournalEntry) =>
@@ -538,7 +543,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                       picked={picks.some((p) => p.entryId === e.id)}
                       full={picks.length >= 2}
                       onPick={() => togglePick(e)}
-                      onRemove={(c) => setSheet({ kind: 'remove', target: { progressionId: c.progression_id, entryId: e.id, rowId: c.row_id, game: `${e.home_team} – ${e.away_team} + ${c.with}`, sign: `schedina a quota ${quota2(Number(c.quota))}` } })}
+                      onRemove={(c) => setSheet({ kind: 'remove', target: { progressionId: c.progression_id, entryId: e.id, rowId: c.row_id, game: `${e.home_team} – ${e.away_team} + ${c.with}`, sign: `doppia a quota ${quota2(Number(c.quota))}` } })}
                     />
                     <EntrySegniCell
                       value={e.segni}
@@ -816,6 +821,28 @@ function PhotosBox({ entry, photos, mine, onChanged }: { entry: JournalEntry; ph
   )
 }
 
+/** Versione del Diario e modifiche (30/12/2026, punto 7). */
+function VersionNote({ meta }: { meta: JournalMeta | null }) {
+  if (!meta?.version) return null
+  return (
+    <details className="mt-1 text-[13px] text-slate-500">
+      <summary className="cursor-pointer">Versione {meta.version} · cosa è cambiato</summary>
+      {(meta.changelog ?? []).map((c) => (
+        <div key={c.version} className="mt-1.5 max-w-2xl">
+          <p className="font-semibold text-slate-700">
+            {c.date.split('-').reverse().join('/')} · {c.title}
+          </p>
+          <ul className="list-disc pl-5">
+            {c.changes.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </details>
+  )
+}
+
 function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry; meta: JournalMeta; onClose: () => void; onChanged: () => void }) {
   // solo il proprietario modifica; l'amministratore legge i diari degli altri
   const mine = meta.can_write && meta.user_id === entry.user_id
@@ -828,6 +855,8 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
   const [quota, setQuota] = useState(String(entry.quota))
   const [bookmaker, setBookmaker] = useState(entry.bookmaker ?? '')
   const [stake, setStake] = useState(entry.stake ? String(entry.stake) : '')
+  // 30/12/2026 (punto 3): in progressione la puntata è una sola, quella del registro, e da qui non si cambia
+  const inRegister = Boolean(entry.progression?.state === 'in' || entry.segni?.state === 'in' || entry.segni?.state === 'carta')
   const [busy, setBusy] = useState(false)
   const [detail, setDetail] = useState<{ changes: EntryChange[]; photos: EntryPhoto[] } | null>(null)
   const loadDetail = useCallback(() => {
@@ -855,7 +884,7 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
         if (q !== entry.quota) patch.quota = q
         if (bookmaker.trim() && bookmaker.trim() !== (entry.bookmaker ?? '')) patch.bookmaker = bookmaker.trim()
         const st = stake ? Number(stake.replace(',', '.')) : null
-        if (st !== entry.stake) patch.stake = st
+        if (!inRegister && st !== entry.stake) patch.stake = st
       }
       await updateEntry(entry.id, patch)
       toast.success('Salvato')
@@ -959,11 +988,14 @@ function EntryDrawer({ entry, meta, onClose, onChanged }: { entry: JournalEntry;
             </label>
             <label className="block">
               <span className="text-[13px] font-medium text-slate-600">Puntata (€)</span>
-              <input className={inputClass} value={stake} onChange={(e) => setStake(e.target.value)} />
+              <input className={inputClass} value={stake} disabled={inRegister} onChange={(e) => setStake(e.target.value)} />
+              {inRegister ? <span className="text-[12px] text-slate-500">È quella del registro della progressione: la cambia solo l’amministratore da lì.</span> : null}
             </label>
           </div>
         ) : null}
 
+        <AdviceBox advice={entry.advice ?? null} title="Consigli del tool al salvataggio" />
+        {entry.tool_version ? <p className="text-[12px] text-slate-500">Salvata con la versione {entry.tool_version} del Diario</p> : null}
         {entry.is_exception ? (
           <div className="rounded-xl border-2 border-red-700 p-3 text-[13px] text-slate-700">
             <p className="font-semibold text-red-700">{entry.coverage ? 'Copertura · giocata fuori regola su un segno più largo' : 'Eccezione · giocata fuori regola'}</p>
@@ -1844,6 +1876,9 @@ function ReportTab({ filters }: { filters: Filters }) {
         secondLabel="Quota"
         showMoney={euro}
       />
+      <DoppieReport rows={report.doppie ?? []} />
+      <PaperSegniReport rows={report.segni_prova ?? []} />
+      <SharedReport rows={report.shared ?? []} />
       <BookCompareTable rows={report.book_compare ?? []} />
       <NewsReportTable rows={report.news ?? []} euro={euro} />
       <SegniOutOfRuleTable rows={report.segni_out_of_rule ?? []} />
@@ -2003,6 +2038,7 @@ function ProbBandsTable({ bands }: { bands: NonNullable<JournalReport['prob_band
             <th className="py-1 text-left font-medium">Probabilità del tool</th>
             <th className="py-1 text-right font-medium">Giocate</th>
             <th className="py-1 text-right font-medium">Resa reale</th>
+            <th className="py-1 text-right font-medium">Probabilità corretta</th>
             <th className="py-1 text-right font-medium">Unità</th>
           </tr>
         </thead>
@@ -2015,6 +2051,7 @@ function ProbBandsTable({ bands }: { bands: NonNullable<JournalReport['prob_band
                 {b.settled && b.settled < 30 ? <span className="ml-1 text-[11px] text-amber-700">campione piccolo</span> : null}
               </td>
               <td className="py-1.5 text-right">{pct(b.win_pct)}</td>
+              <td className="py-1.5 text-right">{b.corrected_pct == null ? 'n.d.' : pct(b.corrected_pct)}</td>
               <td className={`py-1.5 text-right ${b.units > 0 ? 'text-emerald-700' : b.units < 0 ? 'text-rose-700' : ''}`}>{b.settled ? unitsText(b.units) : '—'}</td>
             </tr>
           ))}
@@ -2022,6 +2059,7 @@ function ProbBandsTable({ bands }: { bands: NonNullable<JournalReport['prob_band
           <tr className="font-semibold">
             <td className="py-1.5">Totale = giocate chiuse</td>
             <td className="py-1.5 text-right">{bands.reduce((n, b) => n + b.settled, 0)}</td>
+            <td className="py-1.5 text-right" />
             <td className="py-1.5 text-right" />
             <td className="py-1.5 text-right">{unitsText(bands.reduce((n, b) => n + b.units, 0))}</td>
           </tr>
@@ -2074,6 +2112,91 @@ function EntryNewsBox({ news }: { news: EntryNews }) {
 }
 
 // 20/12/2026: X e X PT nella progressione del mese dopo la regola del 17/12: restano (soldi giocati), segnate
+/** Tabelle semplici del 30/12/2026: titolo, spiegazione, colonne; la prima colonna a sinistra. */
+function PlainTable({ title, subtitle, cols, rows }: { title: string; subtitle: string; cols: string[]; rows: { key: string; cells: string[] }[] }) {
+  if (!rows.length) return null
+  return (
+    <section className={`${todayCard} overflow-hidden`}>
+      <div className="px-4 pt-4">
+        <h2 className={todaySectionTitle}>{title}</h2>
+        <p className={todaySectionSubtitle}>{subtitle}</p>
+      </div>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead className="bg-slate-50 text-[12px] uppercase tracking-wide text-slate-500">
+            <tr>
+              {cols.map((c, i) => (
+                <th key={c} className={`px-3 py-2 font-medium ${i ? 'text-right' : 'text-left'}`}>
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r) => (
+              <tr key={r.key}>
+                {r.cells.map((v, i) => (
+                  <td key={i} className={`whitespace-nowrap px-3 py-2 ${i ? 'text-right tabular-nums' : 'text-left text-slate-900'}`}>
+                    {v}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+function DoppieReport({ rows }: { rows: ComboReportRow[] }) {
+  return (
+    <PlainTable
+      title="Doppie"
+      subtitle="Per mese e analista: le doppie della progressione contro quante dovevano vincere secondo la quota di chiusura delle due gare. Quelle sulla carta si contano solo nell'ultima colonna."
+      cols={['Mese · analista', 'Giocate', 'Vinte', 'Attese', 'Puntato', 'Profitto', 'CLV medio', 'Sulla carta']}
+      rows={rows.map((r) => ({
+        key: `${r.month}-${r.user_id}`,
+        cells: [
+          `${monthLabel(r.month)} · ${r.user_name ?? 'analista'}`,
+          `${r.played} (${r.closed} chiuse)`,
+          String(r.won),
+          r.expected_wins == null ? 'n.d.' : `${dec1(r.expected_wins)} su ${r.expected_n}`,
+          formatEuro(r.staked),
+          money(r.profit),
+          r.clv_avg_pct == null ? 'n.d.' : `${pct(r.clv_avg_pct)} (${r.clv_n})`,
+          String(r.paper),
+        ],
+      }))}
+    />
+  )
+}
+
+function PaperSegniReport({ rows }: { rows: PaperSegniRow[] }) {
+  return (
+    <PlainTable
+      title="Segni X e X PT in PROVA"
+      subtitle="Puntate sulla cassa di prova, senza euro veri: non entrano nel profitto né nel puntato qui sopra."
+      cols={['Mese · analista', 'Segno', 'Giocate', 'Vinte', 'Resa', 'Puntato (prova)', 'Profitto (prova)']}
+      rows={rows.map((r) => ({
+        key: `${r.month}-${r.user_id}-${r.kind}`,
+        cells: [`${monthLabel(r.month)} · ${r.user_name ?? 'analista'}`, r.label, `${r.played} (${r.closed} chiuse)`, String(r.won), pct(r.win_pct), formatEuro(r.staked), money(r.profit)],
+      }))}
+    />
+  )
+}
+
+function SharedReport({ rows }: { rows: SharedRow[] }) {
+  return (
+    <PlainTable
+      title="Gare in comune"
+      subtitle="Stessa gara giocata da più analisti, mese per mese: quando si perde, si perde due volte."
+      cols={['Mese', 'Gare', 'Ancora aperte', 'Perse da tutti', 'Vinte da tutti', 'Profitto']}
+      rows={rows.map((r) => ({ key: r.month, cells: [monthLabel(r.month), String(r.games), String(r.open), String(r.all_lost), String(r.all_won), money(r.profit)] }))}
+    />
+  )
+}
+
 function SegniOutOfRuleTable({ rows }: { rows: SegniOutOfRuleRow[] }) {
   if (!rows.length) return null
   const money = (v: string | null) => (v == null ? '—' : `${Number(v).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`)

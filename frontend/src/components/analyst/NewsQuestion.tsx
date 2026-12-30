@@ -4,7 +4,7 @@ import { NEWS_ANSWERS, searchNews, type NewsInput, type NewsSearch, type PanelSt
 import { C, hhmm } from './diarioFormat'
 
 /**
- * «Notizia dell'ultima ora?» (Parte B del prompt unico del 16/12/2026): una domanda obbligatoria al posto di
+ * «Notizia dell'ultima ora?» (Parte B del prompt unico del 16/12/2026; facoltativa dal 30/12/2026): una domanda al posto di
  * assenze, allenatore e motivazione, con il pulsante «Cerca notizie» e i tre riquadri A assenze, B formazioni,
  * C notizie dal web. Il tool propone una risposta; l'analista conferma o cambia con un clic.
  * Dal 20/12/2026 (Giovanni) la ricerca parte da sola all'apertura (una per gara e per giorno, condivisa), la risposta
@@ -96,8 +96,8 @@ export function NewsQuestion({ todayFixtureId, marketKey, value, onChange }: Pro
 
       <div>
         <p className="text-[13px] font-semibold text-slate-800">
-          Notizia dell'ultima ora? <span className="font-normal text-slate-400">(obbligatoria)</span>
-          {!ready ? <span className="ml-1 font-normal text-slate-400">· si risponde quando la ricerca ha finito</span> : null}
+          Notizia dell'ultima ora? <span className="font-normal text-slate-400">(facoltativa)</span>
+          {!ready ? <span className="ml-1 font-normal text-slate-400">· si risponde quando la ricerca ha finito; puoi salvare anche prima</span> : null}
         </p>
         <div className="mt-1 grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap" role="group" aria-label="Notizia dell'ultima ora?">
           {NEWS_ANSWERS.map((a) => (
