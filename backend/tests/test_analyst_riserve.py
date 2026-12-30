@@ -58,7 +58,7 @@ def test_formats_after_cf_19dic():
     assert bg.zone == ((11, 11, "playout"), (12, 14, "retrocessione")) and "febbraio 2027" in bg.ricontrollo
     assert "luglio 2027" in format_of("USA", "Major League Soccer").ricontrollo
     nuove = [r for r in rows if "30/12/2026" in (r["note"] or "")]  # le 55 cercate il 30/12: fonte e data in ogni riga
-    assert len(nuove) == 55 and all("fonte" in r["note"] for r in nuove)
+    assert len(nuove) == 55 and all("fonte" in r["note"].lower() for r in nuove)
     # dal 1/1/2027 il campionato finlandese cambia nome: vale la stessa riga
     assert format_of("Finland", "Jalkapalloliiga") == format_of("Finland", "Veikkausliiga") is not None
     assert {r["ricontrollo"] for r in rows if r["ricontrollo"] and r not in nuove} == {bo.ricontrollo, br.ricontrollo, bg.ricontrollo, format_of("USA", "Major League Soccer").ricontrollo}
