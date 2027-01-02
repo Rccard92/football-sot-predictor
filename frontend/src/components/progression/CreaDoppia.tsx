@@ -63,19 +63,20 @@ export function ComboHost() {
 function ComboBar({ legs }: { legs: ComboLeg[] }) {
   if (!legs.length) return null
   return (
-    <div className="sticky bottom-3 z-40 rounded-2xl border border-brand/40 bg-surface p-3 shadow-lift" data-testid="barra-doppia">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-56">
+    <div className="sticky bottom-3 z-40 rounded-2xl border border-brand/40 bg-surface p-2.5 shadow-lift sm:p-3" data-testid="barra-doppia">
+      <div className="flex items-center justify-between gap-2 sm:gap-3">
+        <div className="min-w-0 flex-1">
           <p className="text-[13px] font-semibold text-brand">{legs.length === 1 ? T.comboBarOne : T.comboBarTwo}</p>
           {legs.map((l) => (
-            <p key={l.entryId} className="truncate text-[14px] text-ink">
+            <p key={l.entryId} className="truncate text-[13px] text-ink sm:text-[14px]">
               {l.game} <span className="text-muted">· {l.sign}</span>
             </p>
           ))}
         </div>
-        <div className="flex gap-2">
-          <button type="button" className={btnGhost} onClick={comboDraft.clear}>
-            {T.cancel}
+        <div className="flex shrink-0 gap-1.5 sm:gap-2">
+          <button type="button" className={`${btnGhost} !px-3`} aria-label="Annulla la doppia" onClick={comboDraft.clear}>
+            <span className="sm:hidden">×</span>
+            <span className="hidden sm:inline">{T.cancel}</span>
           </button>
           <button type="button" className={btnPrimary} onClick={() => comboDraft.openSheet()}>
             {T.comboCreate}

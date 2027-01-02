@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useComboDraft } from '../../lib/comboDraft'
 import { WeatherIcon } from './WeatherIcon'
 import type {
   DataCheck,
@@ -97,8 +98,10 @@ export function SaveButton({ sign, disabledReason, onClick }: { sign: EvaluatedS
 export function StickySave({ sign, onSave, onClear, combo }: { sign: EvaluatedSign; onSave: () => void; onClear: () => void; combo?: ReactNode }) {
   const b = saveButtonFor(sign)
   const exc = b.tone === 'red'
+  // con una doppia in preparazione la sua barra occupa il fondo della pagina: questa le sta sopra
+  const comboOpen = useComboDraft().legs.length > 0
   return (
-    <div className="pointer-events-none sticky bottom-3 z-30 flex justify-center px-1 pt-2" data-testid="salva-giocata-barra">
+    <div className={`${comboOpen ? 'bottom-3 lg:bottom-28' : 'bottom-3'} pointer-events-none sticky z-30 flex justify-center px-1 pt-2`} data-testid="salva-giocata-barra">
       <div
         key={sign.key}
         className={`pointer-events-auto flex w-full max-w-md flex-wrap items-center gap-2 rounded-2xl border p-1.5 pl-3 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.45)] backdrop-blur motion-safe:animate-[ck-rise_.35s_cubic-bezier(0.2,0.8,0.2,1)_both] ${
