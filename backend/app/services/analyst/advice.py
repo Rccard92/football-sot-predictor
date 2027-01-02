@@ -12,6 +12,7 @@ Solo avvisi: nessuno blocca, nessuno chiede un motivo. Quello che l'analista ha 
 
 from __future__ import annotations
 
+import logging
 import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -22,6 +23,8 @@ from sqlalchemy.orm import Session
 
 from app.models.analyst_journal import AnalystEntry, AnalystSetting
 from app.services.analyst import progression as calc
+
+logger = logging.getLogger(__name__)
 
 TABLE_KEY = "prob_corretta"
 MIN_CASES = 200
@@ -193,6 +196,19 @@ def build(db: Session, entry: AnalystEntry, *, prob_pct: float | None, now: date
         items.append({"key": "too_sure", "tone": "yellow", "text": sure_text(sure_stats(db))})
     fair = corrected(table(db), entry.market_key, prob_pct, day)
     return {"at": now.isoformat(), "items": items, "probability": fair}
+
+
+def for_leg(db: Session, e: AnalystEntry, now: datetime) -> dict[str, Any] | None:
+    """Consigli per la gamba di una doppia (02/01/2027), dalla giocata gia' salvata. Fuori la quota sotto 1,45 e il conto
+    del giorno: in una doppia la puntata segue la quota totale e vale una giocata sola. Non blocca mai il salvataggio."""
+    try:
+        saved = ((e.advice_json or {}).get("probability") or {}).get("tool_pct")
+        with db.no_autoflush:
+            out = build(db, e, prob_pct=saved if saved is not None else tool_prob(e.tool_json), now=now)
+    except Exception:  # noqa: BLE001
+        logger.warning("consigli della doppia non calcolati", exc_info=True)
+        return None
+    return {**out, "items": [x for x in out["items"] if x["key"] not in ("low_quota", "day_count")]}
 
 
 def add_corrected(bands: list[dict[str, Any]], entries: list[AnalystEntry], t: dict[str, Any] | None) -> None:

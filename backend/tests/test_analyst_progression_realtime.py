@@ -314,8 +314,9 @@ def test_combo_routes_and_delete_guard(db, monkeypatch):
 
     from app.core.access_control import enforce_api_access
     from app.core.database import get_db
-    from app.core.user_auth import KIND_EMERGENCY_ADMIN, Principal
+    from app.core.user_auth import KIND_EMERGENCY_ADMIN, KIND_USER, Principal
     from app.main import app
+    from app.models.app_user import AppUser
     from app.routes import analyst_progression as routes
     from app.routes import analyst_progression_live as live_routes
     from app.routes.analyst_journal import _in_combo, journal_principal
@@ -338,5 +339,20 @@ def test_combo_routes_and_delete_guard(db, monkeypatch):
         assert client.post(f"{base}/refresh?manual=true").json() == {"manual": True}
         assert client.post(f"{base}/{prog.id}/combos/check", json={"entry_ids": [a.id, b.id]}).json() == {"ok": True}
         assert seen == [[a.id, b.id]]
+        # 02/01/2027: l'amministratore crea e toglie le doppie dell'analista; un altro analista no
+        c, d = diary(db, home="Napoli", fid=1003), diary(db, home="Como", fid=1004)
+        monkeypatch.setattr(routes, "settle_entries", lambda *a, **k: None)
+        monkeypatch.setattr(routes, "_now", lambda: MORNING)
+        monkeypatch.setattr(routes.pdb, "_now", lambda: MORNING)
+        options = client.get(f"{base}/{prog.id}/combo-options").json()["options"]
+        assert {o["entry_id"] for o in options} == {c.id, d.id}
+        app.dependency_overrides[journal_principal] = lambda: Principal(kind=KIND_USER, is_admin=False, user=db.get(AppUser, 1))
+        assert client.post(f"{base}/{prog.id}/combos", json={"entry_ids": [c.id, d.id]}).status_code == 403
+        app.dependency_overrides[journal_principal] = lambda: Principal(kind=KIND_EMERGENCY_ADMIN, is_admin=True)
+        added = client.post(f"{base}/{prog.id}/combos", json={"entry_ids": [c.id, d.id], "bookmaker": "Snai"})
+        assert added.status_code == 200, added.text
+        row_id = added.json()["added"]["row_id"]
+        assert db.get(AnalystProgressionEntry, row_id).bookmaker == "Snai"
+        assert client.post(f"{base}/{prog.id}/combos/{row_id}/remove", json={"reason": "era una prova"}).json() == {"removed": True}
     finally:
         app.dependency_overrides.clear()

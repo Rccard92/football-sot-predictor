@@ -72,6 +72,11 @@ def _own(db: Session, principal: Principal, pid: int) -> AnalystProgression:
     return prog
 
 
+def _own_or_admin(db: Session, principal: Principal, pid: int) -> AnalystProgression:
+    """Doppie (Giovanni, 01/01/2027): le crea e le toglie l'analista o un amministratore per lui; il Registro dice chi."""
+    return _visible(db, principal, pid) if principal.is_admin else _own(db, principal, pid)
+
+
 def _run(fn, *args, **kw):
     try:
         return fn(*args, **kw)
@@ -238,6 +243,12 @@ def check_entry(
     return pdb.check_entry(db, prog, entry, now, cap_reason)
 
 
+@router.get("/{pid}/combo-options")
+def combo_options(pid: int, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Giocate salvate che possono fare da gamba di una doppia (finestra «Crea doppia», 02/01/2027)."""
+    return pdb.combo_options(db, _visible(db, principal, pid), _now())
+
+
 @router.get("/{pid}/stake-preview")
 def stake_preview(pid: int, quota: str, principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Stake secondo la quota (07/12/2026) che la progressione darebbe adesso: lo usa il modulo «Aggiungi al diario»."""
@@ -285,14 +296,18 @@ def check_combo(pid: int, body: dict[str, Any], principal: Principal = Depends(j
 
 @router.post("/{pid}/combos")
 def add_combo(pid: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
-    prog = _own(db, principal, pid)
+    prog = _own_or_admin(db, principal, pid)
     settle_entries(db, user_id=prog.user_id)
-    return {"added": _run(pdb.add_combo, db, prog, body.get("entry_ids"), body.get("quota"), _uid(principal), None, _cap_reason(body))}
+    return {
+        "added": _run(
+            pdb.add_combo, db, prog, body.get("entry_ids"), body.get("quota"), _uid(principal), None, _cap_reason(body), bookmaker=body.get("bookmaker")
+        )
+    }
 
 
 @router.post("/{pid}/combos/{row_id}/remove")
 def remove_combo(pid: int, row_id: int, body: dict[str, Any], principal: Principal = Depends(journal_principal), db: Session = Depends(get_db)) -> dict[str, Any]:
-    prog = _own(db, principal, pid)
+    prog = _own_or_admin(db, principal, pid)
     _run(pdb.remove_entry, db, prog, None, str(body.get("reason") or ""), _uid(principal), row_id=row_id)
     return {"removed": True}
 

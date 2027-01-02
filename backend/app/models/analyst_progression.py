@@ -100,10 +100,11 @@ class AnalystProgressionEntry(Base, TimestampMixin):
     # quota = quota totale presa. combo_key = una sola volta la stessa coppia; torna NULL quando si toglie.
     legs_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     combo_key: Mapped[str | None] = mapped_column(String(60), nullable=True, unique=True)
-    # 30/12/2026 (Word unico, punto 9): «reale» o «carta». Sulla carta va la terza doppia aperta insieme: si segue
-    # l'esito ma non tocca la cassa, l'esposizione, i tetti e il conto del giorno. NULL = reale (righe di prima).
+    # 30/12/2026: «reale» o «carta» (segue l'esito, fuori dai conti). NULL = reale (righe di prima). Dal 02/01/2027
+    # ogni doppia e' reale, anche la terza aperta insieme.
     mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
     paper_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    bookmaker: Mapped[str | None] = mapped_column(String(40), nullable=True)  # solo doppie: dove si gioca (02/01/2027)
 
 
 class AnalystProgressionMonth(Base, TimestampMixin):

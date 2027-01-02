@@ -80,10 +80,11 @@ _ids = iter(range(1, 100_000))
 def entry(db, *, user=2, market="OVER_1_5", label=None, quota=1.90, kickoff=NOW + timedelta(hours=2), fid=None, **kw):
     gid = next(_ids)
     kw.setdefault("outcome", "pending")
+    kw.setdefault("bookmaker", "Bet365")
     e = AnalystEntry(
         id=gid, user_id=user, match_date=calc.rome_day(kickoff), kickoff=kickoff, league_name="Premier League", country_name="Ghana",
         home_team=f"Casa {gid}", away_team="Ospite", source="tabella", market_key=market,
-        market_label=label or {"DRAW": "X", "DRAW_PT": "X PT"}.get(market, market), quota=quota, bookmaker="Bet365",
+        market_label=label or {"DRAW": "X", "DRAW_PT": "X PT"}.get(market, market), quota=quota,
         is_exception=False, answers_json={}, provider_fixture_id=fid or 500_000 + gid, **kw,
     )
     db.add(e)
@@ -261,21 +262,55 @@ def test_switch_only_changes_next_plays(db):
 # --- 9: doppie -------------------------------------------------------------------------------------------------------------
 
 
-def test_combo_counts_and_third_goes_on_paper(db):
+def test_third_open_combo_only_warns_and_is_saved_for_real(db):
+    """Giovanni, 01/01/2027: la terza doppia aperta si salva normalmente, con il solo avviso giallo."""
     prog = opened(db)
     pairs = [(entry(db, quota=1.36), entry(db, quota=1.40)) for _ in range(3)]
     outs = [pdb.add_combo(db, prog, [a.id, b.id], None, 2, NOW) for a, b in pairs]
-    assert [o["mode"] for o in outs] == [pdb.MODE_REAL, pdb.MODE_REAL, pdb.MODE_PAPER]
-    assert outs[2]["paper_reason"] == "2 doppie già aperte"
+    assert [o["mode"] for o in outs] == [pdb.MODE_REAL] * 3
+    warned = [[w["text"] for w in o["warnings"] if w["key"] == "open_combos"] for o in outs]
+    assert warned == [[], [], ["Hai già 2 doppie aperte"]]
+    assert all(c["key"] != "paper" for c in outs[2]["checks"]) and {"exposure", "stop", "day_cap"} <= {c["key"] for c in outs[2]["checks"]}
     assert any(w["key"] == "margin" for w in outs[0]["warnings"])
+    d = pdb.summary(db, prog, NOW, pdb.load_rules(db), {})["doppie"]
+    assert (d["played"], d["open"], d["paper"]) == (3, 3, 0)
     before = bank_now(db, prog)
     a, b = pairs[2]
     a.outcome = "lost"
     close(db, prog, b, "won", NOW + timedelta(hours=4))
-    assert bank_now(db, prog, NOW + timedelta(hours=4)) == before  # sulla carta: nessun euro
-    d = pdb.summary(db, prog, NOW + timedelta(hours=4), pdb.load_rules(db), {})["doppie"]
-    assert (d["played"], d["open"], d["paper"]) == (2, 2, 1)
-    assert day_limits.count_real(db, 2, calc.rome_day(NOW)) == 2  # una doppia vale 1
+    assert bank_now(db, prog, NOW + timedelta(hours=4)) == before - E(outs[2]["stake"])  # soldi veri
+    assert day_limits.count_real(db, 2, calc.rome_day(NOW)) == 3  # una doppia vale 1
+
+
+def test_combo_options_are_the_usable_saved_plays(db):
+    prog = opened(db)
+    single, free = entry(db, quota=1.60), entry(db, quota=1.50, bookmaker="Bet365")
+    pdb.add_entry(db, prog, single, 2, NOW)
+    entry(db, quota=3.2, market="DRAW")  # le Segni non entrano nelle doppie
+    entry(db, kickoff=NOW - timedelta(hours=1))  # gia' iniziata
+    entry(db, user=1)  # di un altro analista
+    a, b = entry(db, quota=1.36), entry(db, quota=1.40)
+    pdb.add_combo(db, prog, [a.id, b.id], None, 2, NOW)  # gia' in una doppia
+    got = {o["entry_id"]: o for o in pdb.combo_options(db, prog, NOW)["options"]}
+    assert set(got) == {single.id, free.id}
+    assert got[single.id]["in_progression"] is True and got[free.id]["in_progression"] is False
+    assert got[free.id]["bookmaker"] == "Bet365" and got[free.id]["match"] != got[single.id]["match"]
+
+
+def test_combo_book_advice_and_admin_author(db):
+    prog = opened(db)
+    a = entry(db, quota=1.36, bookmaker="Bet365", tool_json={"probability": 0.80})
+    b = entry(db, quota=1.40, bookmaker="Snai")
+    chk = pdb.check_combo(db, prog, [a.id, b.id], None, NOW)
+    assert chk["bookmaker"] is None  # due book diversi: lo scrive chi salva
+    first, second = (next(x["advice"] for x in chk["legs"] if x["entry_id"] == e.id) for e in (a, b))
+    assert [x["key"] for x in first["items"]] == ["too_sure"] and first["probability"]["tool_pct"] == 80
+    assert second["items"] == []  # la quota sotto 1,45 di una gamba non tocca la puntata della doppia
+    out = pdb.add_combo(db, prog, [a.id, b.id], None, 9, NOW, bookmaker=" Bet365 ")
+    row = next(r for r in pdb.detail(db, prog, NOW)["rows"] if r["row_id"] == out["row_id"])
+    assert row["kind"] == "doppia" and row["bookmaker"] == "Bet365" and len(row["legs"]) == 2
+    text = db.execute(select(AnalystProgressionLog.detail).order_by(AnalystProgressionLog.id.desc())).scalars().first()
+    assert text.startswith("L'amministratore Ada Admin, per Cristian Prova, mette in progressione la doppia")
 
 
 def test_combo_clv_expected_and_void_leg(db):

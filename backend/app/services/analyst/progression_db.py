@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -111,7 +111,7 @@ def names(db: Session, ids: set[int | None]) -> dict[int, str]:
 # --- righe ------------------------------------------------------------------------------------------
 
 MODE_REAL, MODE_PAPER = "reale", "carta"
-# 30/12/2026: le doppie sulla carta (la terza aperta insieme) si seguono a parte e non entrano mai nei conti
+# righe sulla carta: nessuna doppia nuova ci finisce piu' (02/01/2027, la terza aperta si salva normalmente con un avviso)
 _REAL_ROW = or_(AnalystProgressionEntry.mode.is_(None), AnalystProgressionEntry.mode != MODE_PAPER)
 
 
@@ -424,6 +424,7 @@ def _row_payload(db: Session, pe: AnalystProgressionEntry, e: AnalystEntry, bank
             "kind": "doppia",
             "paper": pe.mode == MODE_PAPER,
             "paper_reason": pe.paper_reason,
+            "bookmaker": pe.bookmaker,
             "clv": combo.clv(db, pe)[0],
             "expected": combo.clv(db, pe)[1],
             "title": " + ".join(games),
@@ -599,8 +600,7 @@ def _capital_card(db: Session, prog: AnalystProgression, now: datetime, rules: d
     return {"choice": cap.choice_state(db, prog, now, rules), "year": cap.year_payload(db, prog.user_id, calc.rome_day(now).year)}
 
 
-MAX_OPEN_COMBOS = 2  # 30/12/2026 (punto 9): al massimo 2 doppie aperte insieme per analista
-TOO_MANY_COMBOS = "2 doppie già aperte"
+MAX_OPEN_COMBOS = 2  # doppie aperte insieme consigliate: dalla terza solo l'avviso giallo (02/01/2027), mai un blocco
 
 
 def doppie_stats(db: Session, prog: AnalystProgression, rows: list[tuple[AnalystProgressionEntry, AnalystEntry]]) -> dict[str, Any]:
@@ -1273,16 +1273,14 @@ def combo_checks(
         check("one_combo", "Nessuna delle due gare è già in un'altra doppia", f"Già in un'altra doppia: {games(twice)}" if twice else None),
         money["day"],
     ]
-    # 30/12/2026 (punto 9): la terza doppia aperta insieme si segue sulla carta e non tocca la cassa
-    opened = sum(1 for pe, _ in st.rows if combo.is_combo(pe) and pe.profit is None)
-    paper = opened >= MAX_OPEN_COMBOS
-    if paper:
-        money_keys = {"exposure", "stop", "day_cap"}
-        checks = [c for c in checks if c["key"] not in money_keys]
-        checks.append(check("paper", f"Sulla carta: {TOO_MANY_COMBOS}", None))
-    count = day_limits.check(db, prog.user_id, day, cap_reason, counts=not paper)  # la doppia vale 1 giocata
+    count = day_limits.check(db, prog.user_id, day, cap_reason)  # la doppia vale 1 giocata
     checks.append(count)
     exc_out, reasons_out = _with_cap_exception(bool(exceptions), reasons or None, count)
+    warnings = entry_warnings(db, prog.user_id, entries, count, quota=total, is_combo=True)
+    # 02/01/2027 («sempre libertà all'analista»): dalla terza doppia aperta insieme solo l'avviso, a soldi veri
+    opened = sum(1 for pe, _ in st.rows if combo.is_combo(pe) and pe.profit is None)
+    if opened >= MAX_OPEN_COMBOS:
+        warnings.insert(0, {"key": "open_combos", "tone": "yellow", "text": f"Hai già {opened} doppie aperte"})
     return {
         "entry_ids": [e.id for e in entries],
         "legs": [_leg_payload(calc.D(e.quota), e) for e in entries],
@@ -1294,9 +1292,49 @@ def combo_checks(
         "ok": all(c["ok"] for c in checks),
         "is_exception": exc_out,
         "exception_reason": reasons_out,
-        "mode": MODE_PAPER if paper else MODE_REAL,
-        "paper_reason": TOO_MANY_COMBOS if paper else None,
-        "warnings": entry_warnings(db, prog.user_id, entries, count, quota=total, is_combo=True),
+        "mode": MODE_REAL,
+        "bookmaker": _common_book(entries),
+        "warnings": warnings,
+    }
+
+
+def _common_book(entries: list[AnalystEntry]) -> str | None:
+    """Il book delle due gambe, se e' lo stesso: una doppia si gioca su un bookmaker solo."""
+    books = {(e.bookmaker or "").strip() for e in entries}
+    return books.pop() or None if len(books) == 1 else None
+
+
+def combo_options(db: Session, prog: AnalystProgression, now: datetime) -> dict[str, Any]:
+    """Le giocate dell'analista che possono fare da gamba, per la finestra «Crea doppia» (02/01/2027). Non scrive nulla."""
+    day = calc.rome_day(now)
+    rows = db.execute(
+        select(AnalystEntry).where(AnalystEntry.user_id == prog.user_id, AnalystEntry.match_date >= day - timedelta(days=1))
+    ).scalars().all()
+    entries = [e for e in rows if not _started(e, now)]
+    fields = entry_fields(db, entries, now)
+    far = datetime.max.replace(tzinfo=timezone.utc)
+    usable = sorted((e for e in entries if fields[e.id]["can_combo"]), key=lambda e: (_aware(e.kickoff) or far, e.id))
+    blocked = {PROG_CLOSED: "Progressione chiusa", PROG_PAUSED: "Progressione in pausa", PROG_STOP: "Stop del mese raggiunto"}.get(prog.status)
+    return {
+        "progression_id": prog.id,
+        "blocked": blocked,
+        "options": [
+            {
+                "entry_id": e.id,
+                "today_fixture_id": e.today_fixture_id,
+                "match": "|".join(str(x) for x in _match_key(e)),
+                "home_team": e.home_team,
+                "away_team": e.away_team,
+                "league_name": e.league_name,
+                "kickoff": _aware(e.kickoff).isoformat() if e.kickoff else None,
+                "market_key": e.market_key,
+                "market_label": e.market_label,
+                "quota": f"{calc.D(e.quota):.2f}",
+                "bookmaker": e.bookmaker,
+                "in_progression": fields[e.id]["state"] == "in",
+            }
+            for e in usable
+        ],
     }
 
 
@@ -1324,11 +1362,16 @@ def check_combo(db: Session, prog: AnalystProgression, entry_ids: Any, quota: An
     total = combo_total_quota(entries, quota)
     chk = combo_checks(db, prog, entries, total, now, cap_reason)
     pre = combo_preconditions(db, prog, entries)
+    from app.services.analyst.advice import for_leg
+
+    for leg, e in zip(chk["legs"], entries):  # «Consigli del tool» di tutte e due le gambe
+        leg["advice"] = for_leg(db, e, now)
     return {**_public(chk), "blocked": pre, "ok": chk["ok"] and pre is None}
 
 
 def add_combo(
-    db: Session, prog: AnalystProgression, entry_ids: Any, quota: Any, user_id: int | None, now: datetime | None = None, cap_reason: str | None = None
+    db: Session, prog: AnalystProgression, entry_ids: Any, quota: Any, user_id: int | None, now: datetime | None = None, cap_reason: str | None = None,
+    *, bookmaker: Any = None,
 ) -> dict[str, Any]:
     now = now or _now()
     entries = combo_entries(db, prog, entry_ids)
@@ -1360,25 +1403,36 @@ def add_combo(
         coef_calo=chk["_coef_calo"],
         calo_pct=chk["_calo"],
         calo_peak=chk["_peak"],
-        mode=chk["mode"],
-        paper_reason=chk["paper_reason"],
+        mode=MODE_REAL,
+        bookmaker=(" ".join(str(bookmaker or "").split())[:BOOKMAKER_MAX] or chk["bookmaker"]),
     )
     db.add(pe)
     for x in entries:  # una gamba che non e' anche singola non ha una puntata sua: i soldi sono sulla doppia
         if db.execute(select(AnalystProgressionEntry.id).where(AnalystProgressionEntry.active_key == x.id)).first() is None:
             x.stake = None
-    if pe.mode == MODE_REAL:
-        _first_real_play(db, prog, now)
-    who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
+    _first_real_play(db, prog, now)
     log(
         db, prog.id, user_id, "aggiunta",
-        f"{who} mette {'sulla carta' if pe.mode == MODE_PAPER else 'in progressione'} la {combo.text(db, pe, first)} a quota {calc.fmt_quota(total)} "
-        + (f"({pe.paper_reason}: nessun euro)." if pe.mode == MODE_PAPER else f"({calc.fmt_eur(pe.stake)} €: {chk['stake_formula']}).")
+        f"{_author(db, prog, user_id)} mette in progressione la {combo.text(db, pe, first)} a quota {calc.fmt_quota(total)} "
+        + f"({calc.fmt_eur(pe.stake)} €: {chk['stake_formula']})."
         + (f" Eccezione: {pe.exception_reason}" if pe.is_exception else ""),
         now,
     )
     db.commit()
     return {**_public(chk), "row_id": pe.id}
+
+
+BOOKMAKER_MAX = 40
+
+
+def _author(db: Session, prog: AnalystProgression, user_id: int | None) -> str:
+    """Chi scrive nel Registro: l'analista, o l'amministratore che lo fa per lui (02/01/2027)."""
+    nm = names(db, {prog.user_id, user_id})
+    who = nm.get(prog.user_id, "L'analista")
+    if user_id == prog.user_id:
+        return who
+    admin = nm.get(user_id) if user_id is not None else None
+    return f"L'amministratore{f' {admin}' if admin else ''}, per {who},"
 
 
 def _active_row(db: Session, prog: AnalystProgression, entry_id: int | None, row_id: int | None) -> AnalystProgressionEntry:
@@ -1414,8 +1468,7 @@ def remove_entry(
     pe.removed_at = now
     pe.removed_by = user_id
     pe.remove_reason = reason
-    who = names(db, {prog.user_id}).get(prog.user_id, "L'analista")
-    log(db, prog.id, user_id, "tolta", f"{who} toglie dalla progressione {game}. Motivo: {reason}", now)
+    log(db, prog.id, user_id, "tolta", f"{_author(db, prog, user_id)} toglie dalla progressione {game}. Motivo: {reason}", now)
     db.commit()
 
 
@@ -1851,6 +1904,8 @@ def entry_fields(db: Session, entries: list[AnalystEntry], now: datetime) -> dic
             and not is_live(e)
             and not in_combos.get(e.id)
             and e.id not in in_segni
+            and not _segni_market(e)
+            and e.outcome not in SETTLED
             and calc.month_of(calc.rome_day(_aware(e.kickoff), e.match_date)) == prog.month
         )
     return out
