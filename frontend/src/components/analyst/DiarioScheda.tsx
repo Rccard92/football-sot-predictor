@@ -94,14 +94,14 @@ export function SaveButton({ sign, disabledReason, onClick }: { sign: EvaluatedS
 
 /** Barra che sale dal fondo quando si sceglie un segno (07/12/2026): si salva senza risalire alla testata.
  * Resta attaccata in basso mentre si scorre la scheda; colori del tema (Campo/Notte), rossa per le eccezioni. */
-export function StickySave({ sign, onSave, onClear }: { sign: EvaluatedSign; onSave: () => void; onClear: () => void }) {
+export function StickySave({ sign, onSave, onClear, combo }: { sign: EvaluatedSign; onSave: () => void; onClear: () => void; combo?: ReactNode }) {
   const b = saveButtonFor(sign)
   const exc = b.tone === 'red'
   return (
     <div className="pointer-events-none sticky bottom-3 z-30 flex justify-center px-1 pt-2" data-testid="salva-giocata-barra">
       <div
         key={sign.key}
-        className={`pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-2xl border p-1.5 pl-3 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.45)] backdrop-blur motion-safe:animate-[ck-rise_.35s_cubic-bezier(0.2,0.8,0.2,1)_both] ${
+        className={`pointer-events-auto flex w-full max-w-md flex-wrap items-center gap-2 rounded-2xl border p-1.5 pl-3 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.45)] backdrop-blur motion-safe:animate-[ck-rise_.35s_cubic-bezier(0.2,0.8,0.2,1)_both] ${
           exc ? 'border-loss/40 bg-loss-bg/95' : 'border-brand/40 bg-surface/95'
         }`}
       >
@@ -129,6 +129,7 @@ export function StickySave({ sign, onSave, onClear }: { sign: EvaluatedSign; onS
         >
           {exc ? '🔒 Compra' : '+ Salva giocata'}
         </button>
+        {combo ? <div className="basis-full pb-1 pr-1.5">{combo}</div> : null}
       </div>
     </div>
   )

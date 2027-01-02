@@ -43,6 +43,8 @@ import { LiveAnnulledText, LiveBadgeText } from '../components/analyst/LiveSave'
 import { Bar, btnDanger, btnGhost, btnOutline, btnPrimary, Card, cardTitle, OutcomeBadge, Sheet, Stat, StatusBadge } from '../components/progression/ui'
 import { CapitalRegisterCard, MonthEndBox } from '../components/progression/Capitale'
 import { clvPct, DoppieBox, PaperTag, WarnList } from '../components/progression/Doppie'
+import { ComboHost } from '../components/progression/CreaDoppia'
+import { comboDraft, useComboSaved } from '../lib/comboDraft'
 import { LowQuotaTag, SegniSection, segniMiniText, SegniTag } from '../components/progression/SegniPanel'
 import type { Quota145Row } from '../lib/progressionApi'
 
@@ -93,6 +95,7 @@ export function ProgressioniPage() {
   return (
     <div className="ck-enter mx-auto w-full max-w-[1240px] space-y-4 sm:space-y-5">
       {pid && pathname.replace(/\/+$/, '').endsWith('/mesi') ? <MonthsView id={pid} /> : pid ? <DetailView id={pid} /> : <ProgressioniHome />}
+      <ComboHost />
     </div>
   )
 }
@@ -110,7 +113,8 @@ export function ProgressioniHome({ onGoGiocate }: { embedded?: boolean; onGoGioc
       (e: unknown) => setError(errText(e)),
     )
   }, [])
-  useEffect(() => load(), [load])
+  const comboSaved = useComboSaved()
+  useEffect(() => load(), [load, comboSaved])
 
   if (error) return <ErrorBox text={error} />
   if (!data) return <Loading />
@@ -127,7 +131,13 @@ export function ProgressioniHome({ onGoGiocate }: { embedded?: boolean; onGoGioc
       ) : null}
       {/* 20/12/2026 (cassa unica): i riquadri Segni dell'analista stanno sotto la sua progressione; qui tutti gli
           analisti per l'amministratore, o le Segni di chi non ha una progressione aperta */}
-      {data.is_admin || !mine ? <SegniSection /> : null}
+      {data.is_admin || !mine ? (
+        <SegniSection
+          doppie={(data.admin?.progressions ?? [])
+            .filter((p) => p.doppie && p.status !== 'chiusa')
+            .map((p) => ({ userId: p.user_id, name: p.user_name, box: <DoppieBox d={p.doppie!} onCreate={p.status === 'attiva' ? () => comboDraft.openSheet(p.id) : undefined} /> }))}
+        />
+      ) : null}
     </div>
   )
 }
@@ -192,6 +202,11 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [load])
+  // doppia appena salvata: cassa, riquadro e registro si rileggono
+  const comboSaved = useComboSaved()
+  useEffect(() => {
+    if (comboSaved) void load()
+  }, [comboSaved, load])
   const refreshNow = async () => {
     setRefreshing(true)
     setNote(null)
@@ -220,6 +235,23 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
         sub={T.method}
         right={
           <>
+            {/* 02/01/2027: le due azioni in alto, per l'analista; l'amministratore crea le doppie per lui */}
+            {p.status === 'attiva' && d.is_owner ? (
+              onGoGiocate ? (
+                <button type="button" className={btnOutline} onClick={onGoGiocate}>
+                  {T.put}
+                </button>
+              ) : (
+                <Link to="/diario-analisi?scheda=giocate" className={btnOutline}>
+                  {T.put}
+                </Link>
+              )
+            ) : null}
+            {p.status === 'attiva' && (d.is_owner || d.can_admin) ? (
+              <button type="button" className={btnPrimary} onClick={() => comboDraft.openSheet(p.id)}>
+                {T.comboCreate}
+              </button>
+            ) : null}
             <StatusBadge status={p.status} />
             <Link to={`/progressioni/${p.id}/mesi`} className={btnGhost}>
               {d.last_month ? T.lastReport(monthName(d.last_month.month, false)) : 'Report del mese'}
@@ -298,9 +330,21 @@ function DetailView({ id, onGoGiocate }: { id: number; onGoGiocate?: () => void 
       </div>
 
       {/* 20/12/2026 (cassa unica, Modifica 4): sotto la progressione i due riquadri Segni X e Segni X PT, sempre visibili */}
-      <SegniSection userId={p.user_id} />
-      {/* 30/12/2026 (punto 9): riquadro fisso «Doppie» accanto ai riquadri Segni */}
-      {p.doppie ? <DoppieBox d={p.doppie} /> : null}
+      {/* 30/12/2026 (punto 9) e 02/01/2027: insieme a loro il riquadro fisso «Doppie» */}
+      <SegniSection
+        userId={p.user_id}
+        doppie={
+          p.doppie
+            ? [
+                {
+                  userId: p.user_id,
+                  name: p.user_name,
+                  box: <DoppieBox d={p.doppie} onCreate={p.status === 'attiva' && (d.is_owner || d.can_admin) ? () => comboDraft.openSheet(p.id) : undefined} />,
+                },
+              ]
+            : []
+        }
+      />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
         <PctMenu d={d} choice={shown} onChoice={setChoice} onChanged={() => { setChoice(null); void load() }} />
@@ -729,6 +773,7 @@ function ComboExtras({ r }: { r: ProgRow }) {
     <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted">
       {r.paper ? <PaperTag text="Sulla carta" /> : null}
       {r.paper && r.paper_reason ? <span>{r.paper_reason}: non tocca la cassa</span> : null}
+      {r.bookmaker ? <span>{r.bookmaker}</span> : null}
       {r.clv != null ? <span>CLV {clvPct(r.clv)}</span> : null}
     </span>
   )
@@ -1300,7 +1345,16 @@ function AdminPanel({ ov, onChanged }: { ov: AdminOverview; onChanged: () => voi
   const toChoose = ov.progressions.filter((p) => p.status !== 'chiusa' && p.capital && (p.capital.choice || p.capital.year.warnings.length))
   return (
     <div className="space-y-4 sm:space-y-5">
-      <PageHead kicker={T.adminKicker(today)} title={T.adminTitle} sub={T.adminPageSub} right={pendingBtn} />
+      <PageHead kicker={T.adminKicker(today)} title={T.adminTitle} sub={T.adminPageSub} right={
+        <>
+          {ov.progressions.some((p) => p.status === 'attiva') ? (
+            <button type="button" className={btnPrimary} onClick={() => comboDraft.openSheet()}>
+              {T.comboCreate}
+            </button>
+          ) : null}
+          {pendingBtn}
+        </>
+      } />
 
       {toChoose.map((p) => (
         <MonthEndBox key={p.id} pid={p.id} name={p.user_name ?? `#${p.user_id}`} card={p.capital!} isAdmin onChanged={onChanged} />

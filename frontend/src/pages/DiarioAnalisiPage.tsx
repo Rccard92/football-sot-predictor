@@ -6,16 +6,15 @@ import { ChecklistEditor } from '../components/analyst/ChecklistEditor'
 import { MatchTable } from '../components/analyst/MatchTable'
 import { LiveAnnulledText, LiveBadge, LiveReview } from '../components/analyst/LiveSave'
 import {
-  ComboBar,
   ConfirmAddSheet,
-  ConfirmComboSheet,
   EntryComboCell,
   EntryProgressionCell,
   GiocateProgressionHeader,
   RemoveSheet,
-  type ComboPick,
   type ProgressionTarget,
 } from '../components/progression/GiocateProgression'
+import { ComboHost } from '../components/progression/CreaDoppia'
+import { comboDraft, useComboDraft, useComboSaved } from '../lib/comboDraft'
 import { EntrySegniCell, LowQuotaTag, SegniRemoveSheet, type SegniTarget } from '../components/progression/SegniPanel'
 import { ProgressioniHome } from './ProgressioniPage'
 import { listProgressions, type ProgSummary } from '../lib/progressionApi'
@@ -227,6 +226,7 @@ export function DiarioAnalisiPage() {
       {tab === 'progressioni' ? <ProgressioniHome embedded onGoGiocate={() => setTab('giocate')} /> : null}
       {tab === 'report' ? <ReportTab filters={filters} /> : null}
       {tab === 'regole' ? <RulesTab /> : null}
+      <ComboHost />
     </div>
   )
 }
@@ -400,21 +400,18 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
   const [sheet, setSheet] = useState<{ kind: 'add' | 'remove'; target: ProgressionTarget } | null>(null)
   // 17/12/2026: progressioni Segni X e X PT
   const [segniSheet, setSegniSheet] = useState<{ kind: 'remove'; target: SegniTarget } | null>(null)
-  // 12/12/2026: le due gare scelte per la doppia
-  const [picks, setPicks] = useState<ComboPick[]>([])
-  const [comboOpen, setComboOpen] = useState(false)
-  const togglePick = (e: JournalEntry) =>
-    setPicks((prev) =>
-      prev.some((p) => p.entryId === e.id)
-        ? prev.filter((p) => p.entryId !== e.id)
-        : mine && prev.length < 2
-          ? [...prev, { progressionId: mine.id, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: commaLabel(e.market_label) }]
-          : prev,
-    )
+  // gare scelte per la doppia (dal 02/01/2027 condivise con Tabella e Progressioni); a doppia salvata si ricarica
+  const { legs: picks } = useComboDraft()
+  const comboSaved = useComboSaved()
+  const togglePick = (e: JournalEntry) => {
+    if (picks.some((p) => p.entryId === e.id)) return comboDraft.remove(e.id)
+    if (!e.progression?.progression_id) return
+    comboDraft.add({ progressionId: e.progression.progression_id, entryId: e.id, game: `${e.home_team} – ${e.away_team}`, sign: `${commaLabel(e.market_label)} a ${quota2(e.quota)}` })
+  }
   const fetchMine = useCallback(() => listProgressions().then((r) => setMine(r.mine && r.mine.status !== 'chiusa' ? r.mine : null), () => setMine(null)), [])
   useEffect(() => {
     void fetchMine()
-  }, [fetchMine])
+  }, [fetchMine, comboSaved])
 
   const fetchEntries = useCallback(
     () =>
@@ -429,7 +426,7 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
   )
   useEffect(() => {
     void fetchEntries()
-  }, [fetchEntries])
+  }, [fetchEntries, comboSaved])
 
   const weeks = useMemo(() => {
     const out = new Map<string, JournalEntry[]>()
@@ -539,9 +536,8 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
                     ) : null}
                     <EntryComboCell
                       value={e.progression}
-                      mine={mine !== null && meta.user_id === e.user_id}
+                      mine={meta.is_admin || meta.user_id === e.user_id}
                       picked={picks.some((p) => p.entryId === e.id)}
-                      full={picks.length >= 2}
                       onPick={() => togglePick(e)}
                       onRemove={(c) => setSheet({ kind: 'remove', target: { progressionId: c.progression_id, entryId: e.id, rowId: c.row_id, game: `${e.home_team} – ${e.away_team} + ${c.with}`, sign: `doppia a quota ${quota2(Number(c.quota))}` } })}
                     />
@@ -562,19 +558,6 @@ function EntriesTab({ meta, filters }: { meta: JournalMeta; filters: Filters }) 
           </section>
         )
       })}
-      <ComboBar picks={picks} onClear={() => setPicks([])} onCreate={() => setComboOpen(true)} />
-      {comboOpen && picks.length === 2 ? (
-        <ConfirmComboSheet
-          picks={picks}
-          onClose={() => setComboOpen(false)}
-          onDone={() => {
-            setComboOpen(false)
-            setPicks([])
-            void fetchEntries()
-            void fetchMine()
-          }}
-        />
-      ) : null}
       {sheet?.kind === 'add' ? (
         <ConfirmAddSheet target={sheet.target} onClose={() => setSheet(null)} onDone={() => { setSheet(null); void fetchEntries(); void fetchMine() }} />
       ) : null}
@@ -2153,8 +2136,8 @@ function DoppieReport({ rows }: { rows: ComboReportRow[] }) {
   return (
     <PlainTable
       title="Doppie"
-      subtitle="Per mese e analista: le doppie della progressione contro quante dovevano vincere secondo la quota di chiusura delle due gare. Quelle sulla carta si contano solo nell'ultima colonna."
-      cols={['Mese · analista', 'Giocate', 'Vinte', 'Attese', 'Puntato', 'Profitto', 'CLV medio', 'Sulla carta']}
+      subtitle="Per mese e analista: le doppie della progressione contro quante dovevano vincere secondo la quota di chiusura delle due gare."
+      cols={['Mese · analista', 'Giocate', 'Vinte', 'Attese', 'Puntato', 'Profitto', 'CLV medio']}
       rows={rows.map((r) => ({
         key: `${r.month}-${r.user_id}`,
         cells: [
@@ -2165,7 +2148,6 @@ function DoppieReport({ rows }: { rows: ComboReportRow[] }) {
           formatEuro(r.staked),
           money(r.profit),
           r.clv_avg_pct == null ? 'n.d.' : `${pct(r.clv_avg_pct)} (${r.clv_n})`,
-          String(r.paper),
         ],
       }))}
     />

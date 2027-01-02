@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { getBoard, type Board, type BoardAnalyst, type BoardLeg, type BoardRow } from '../../lib/progressionLiveApi'
 import { eur, quotaText } from '../../lib/progressionApi'
 import { PushPanel } from './PushPanel'
-import { clvPct, PaperTag, WarnList } from './Doppie'
+import { DoppieBox, PaperTag, WarnList } from './Doppie'
 import { SegniTag } from './SegniPanel'
 import { usePushState } from './usePushState'
 
@@ -388,22 +388,9 @@ function AnalystCard({ a, color }: { a: BoardAnalyst; color: string }) {
 
 /** 30/12/2026: doppie del mese, cassa di prova delle Segni, consiglio sul calo e avvisi delle ricariche. */
 function AnalystExtras({ a }: { a: BoardAnalyst }) {
-  const d = a.doppie
-  const money = d ? Number(d.profit) : 0
   return (
     <div className="mt-3 space-y-2">
-      {d ? (
-        <div className="rounded-2xl bg-surface-2 px-3 py-2 text-[13px] tabular-nums text-ink">
-          <p>
-            <b>Doppie</b> · {d.played ? `${d.played} nel mese · ${d.won} vinte su ${d.closed}` : 'nessuna nel mese'}
-            {d.expected_wins !== null ? ` · attese ${d.expected_wins.toLocaleString('it-IT', { maximumFractionDigits: 1 })}` : ''}
-          </p>
-          <p className="text-muted">
-            Utile <span className={money > 0 ? 'text-brand' : money < 0 ? 'text-loss' : ''}>{eur(d.profit, true)}</span> · CLV {d.clv_avg === null ? 'n.d.' : clvPct(d.clv_avg)} · aperte {d.open}
-            {d.open ? ` (${eur(d.open_stake)})` : ''}
-          </p>
-        </div>
-      ) : null}
+      {a.doppie ? <DoppieBox d={a.doppie} flat /> : null}
       {a.paper_bank ? (
         <p className="flex flex-wrap items-center gap-2 px-1 text-[13px] tabular-nums text-muted">
           <PaperTag /> Cassa di prova delle Segni {eur(a.paper_bank)}

@@ -2,6 +2,7 @@
 
 import { AdminHttpError } from './api'
 import type { SegniMini } from './segniApi'
+import type { ToolAdvice } from './analystJournalApi'
 
 function apiBase(): string {
   const raw = import.meta.env.VITE_API_BASE_URL
@@ -172,9 +173,11 @@ export type ProgRow = {
   /** momento dell'acquisto (12/12/2026) */
   added_at?: string | null
   kind?: 'singola' | 'doppia'
-  /** doppia sulla carta («2 doppie già aperte»): nessun euro, fuori dai conti */
+  /** doppia sulla carta: nessun euro, fuori dai conti (dal 02/01/2027 non se ne creano più) */
   paper?: boolean
   paper_reason?: string | null
+  /** doppia: dove si gioca */
+  bookmaker?: string | null
   clv?: number | null
   expected?: number | null
   /** «Casa – Ospite», per la doppia le due gare */
@@ -282,7 +285,7 @@ export type DoppieStats = {
   open: number
   open_stake: string
   max_open: number
-  /** doppie sulla carta del mese: la terza aperta insieme */
+  /** doppie sulla carta del mese (dal 02/01/2027 non se ne creano più) */
   paper: number
 }
 
@@ -388,12 +391,30 @@ export type AddCheck = {
 /** Conferma della doppia da 2 gare (12/12/2026): stessi campi della singola, più le gare e la quota totale. */
 export type ComboCheck = Omit<AddCheck, 'entry_id' | 'home_team' | 'away_team' | 'market_label'> & {
   entry_ids: number[]
-  legs: ProgLeg[]
+  /** ogni gamba con i «Consigli del tool» */
+  legs: (ProgLeg & { advice?: ToolAdvice | null })[]
   quota_product: string
-  /** «carta»: è la terza doppia aperta insieme, non tocca la cassa */
-  mode?: 'reale' | 'carta'
-  paper_reason?: string | null
+  /** book delle due giocate se è lo stesso, altrimenti null (02/01/2027) */
+  bookmaker?: string | null
 }
+
+/** Giocata salvata che può fare da gamba di una doppia (02/01/2027). */
+export type ComboOption = {
+  entry_id: number
+  today_fixture_id: number | null
+  /** stessa partita = stesso valore */
+  match: string
+  home_team: string
+  away_team: string
+  league_name: string | null
+  kickoff: string | null
+  market_key: string
+  market_label: string
+  quota: string
+  bookmaker: string | null
+  in_progression: boolean
+}
+export type ComboOptions = { progression_id: number; blocked: string | null; options: ComboOption[] }
 
 /** Doppia in cui sta una giocata del Diario. */
 export type EntryCombo = { row_id: number; progression_id: number; stake: string; quota: string; with: string; can_remove: boolean }
@@ -439,8 +460,9 @@ export const setProgStake = (id: number, entryId: number, stake: string, reason:
 export const setComboStake = (id: number, rowId: number, stake: string, reason: string) =>
   send<{ ok: boolean }>('POST', `/${id}/combos/${rowId}/stake`, { stake, reason })
 export const checkCombo = (id: number, entryIds: number[], quota: string | null) => send<ComboCheck>('POST', `/${id}/combos/check`, { entry_ids: entryIds, quota })
-export const addCombo = (id: number, entryIds: number[], quota: string | null) =>
-  send<{ added: ComboCheck & { row_id: number } }>('POST', `/${id}/combos`, { entry_ids: entryIds, quota })
+export const addCombo = (id: number, entryIds: number[], quota: string | null, bookmaker: string) =>
+  send<{ added: ComboCheck & { row_id: number } }>('POST', `/${id}/combos`, { entry_ids: entryIds, quota, bookmaker })
+export const getComboOptions = (id: number) => request<ComboOptions>(`/${id}/combo-options`)
 export const removeCombo = (id: number, rowId: number, reason: string) =>
   send<{ removed: boolean }>('POST', `/${id}/combos/${rowId}/remove`, { reason })
 /** Controlla le partite in corso se l'ultimo controllo è vecchio: una sola chiamata per tutti ogni 2 minuti. */

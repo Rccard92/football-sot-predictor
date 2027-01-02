@@ -76,7 +76,7 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="presentation">
+    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center" role="presentation">
       <button type="button" aria-label="Chiudi" className="absolute inset-0 bg-black/45" onClick={onClose} />
       <div
         ref={ref}

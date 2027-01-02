@@ -22,6 +22,7 @@ import { JournalDialog } from './AddToJournalButton'
 import { ClassPill, ContextSection, DataCheckBox, EntryReminder, FiveBoxes, FormBlock, HeaderAlerts, HeaderTypeLine, PhaseLine, SaveButton, SignsTable, StickySave } from './DiarioScheda'
 import { C, OUTCOME_FILL, matchTypeTitle } from './diarioFormat'
 import { FormVerdictBadge } from './FormVerdictBadge'
+import { AddToComboButton } from '../progression/CreaDoppia'
 import { LateSaveButton } from './LateSave'
 import { LiveBadgeText, LiveSaveButton } from './LiveSave'
 
@@ -351,16 +352,15 @@ function ListForm({ row }: { row: MatchTableRow }) {
  *  In alto ora, squadre con la posizione e a destra quote 1·X·2 e segni; sotto il campionato con tipo partita
  *  e avvisi; poi la forma su tutta la larghezza. Si adatta alla larghezza dell'elenco (contenitore), non dello
  *  schermo: con la scheda aperta accanto e sul telefono resta leggibile allo stesso modo. */
-function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; selected: boolean; onSelect: () => void; showLeague: boolean }) {
+function ListRow({ row, selected, onSelect, showLeague, canSave }: { row: MatchTableRow; selected: boolean; onSelect: () => void; showLeague: boolean; canSave: boolean }) {
   const main = MAIN_QUOTES.map((k) => row.quotes.find((q) => q.key === k))
   const counts = row.evaluation?.counts
   return (
+    <div className={`border-b border-slate-100 transition ${selected ? 'border-l-4 border-l-brand bg-brand-tint/60' : 'hover:bg-slate-50'} ${row.started ? 'opacity-70' : ''}`}>
     <button
       type="button"
       onClick={onSelect}
-      className={`grid w-full grid-cols-[44px_minmax(0,1fr)_auto] gap-x-3 gap-y-2 border-b border-slate-100 px-3 py-3 text-left text-[13px] transition ${
-        selected ? 'border-l-4 border-l-brand bg-brand-tint/60' : 'hover:bg-slate-50'
-      } ${row.started ? 'opacity-70' : ''}`}
+      className="grid w-full grid-cols-[44px_minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-3 py-3 text-left text-[13px]"
       aria-pressed={selected}
     >
       <span className="text-[15px] font-semibold leading-5 tabular-nums text-slate-900">{kickoffTime(row.kickoff)}</span>
@@ -434,6 +434,16 @@ function ListRow({ row, selected, onSelect, showLeague }: { row: MatchTableRow; 
         <ListForm row={row} />
       </span>
     </button>
+      {row.started ? null : (
+        <div className="-mt-1 flex justify-end px-3 pb-2.5">
+          <AddToComboButton
+            todayFixtureId={row.today_fixture_id}
+            canSave={canSave && row.editable !== false}
+            className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[13px] font-semibold text-brand hover:bg-brand-tint disabled:opacity-60"
+          />
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -932,6 +942,8 @@ function MatchDetail({
           ) : (
             <SaveButton sign={sign} disabledReason={disabled} onClick={() => setSaving(true)} />
           )}
+          {/* 02/01/2027: la gamba di una doppia, da una giocata già salvata o da salvare adesso */}
+          {row.started ? null : <AddToComboButton todayFixtureId={row.today_fixture_id} marketKey={picked} canSave={!disabled} />}
           {onClose ? (
             <button type="button" className={btn} onClick={onClose}>
               Chiudi
@@ -1003,7 +1015,14 @@ function MatchDetail({
       </div>
 
       {/* 07/12/2026: scelto un segno, la barra per salvare sale dal fondo e segue lo scorrimento */}
-      {sign && !disabled && !saving ? <StickySave sign={sign} onSave={() => setSaving(true)} onClear={() => setPicked(null)} /> : null}
+      {sign && !disabled && !saving ? <StickySave sign={sign} onSave={() => setSaving(true)} onClear={() => setPicked(null)} combo={
+        <AddToComboButton
+          todayFixtureId={row.today_fixture_id}
+          marketKey={picked}
+          canSave
+          className="w-full rounded-xl border border-brand/50 px-4 py-2 text-[14px] font-semibold text-brand hover:bg-brand-tint disabled:opacity-60"
+        />
+      } /> : null}
 
       {saving && sign ? <JournalDialog todayFixtureId={row.today_fixture_id} source="tabella" marketKey={sign.key} onClose={() => setSaving(false)} /> : null}
     </div>
@@ -1247,6 +1266,7 @@ export function MatchTable() {
                           key={`${r.today_fixture_id}-${data.day}`}
                           row={r}
                           showLeague={order === 'time'}
+                          canSave={data.can_write}
                           selected={selected?.today_fixture_id === r.today_fixture_id}
                           onSelect={() => {
                             setSelectedId(r.today_fixture_id)

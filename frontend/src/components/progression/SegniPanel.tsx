@@ -5,7 +5,7 @@
  *  via, con il motivo. Cassa unica (20/12/2026, sera): cassa, esposizione e stop sono quelli della progressione
  *  normale dell'analista; X e X PT partono a soldi veri; i riquadri si vedono sempre, anche vuoti. */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { dayShort, eur, quotaText, setDayLimit } from '../../lib/progressionApi'
 import {
@@ -57,7 +57,7 @@ export function segniMiniText(m: SegniMini): string {
 
 /** Dal 20/12/2026 (cassa unica): sotto la progressione di ogni analista i due riquadri Segni X e Segni X PT, sempre
  *  visibili (vuoti finché non arriva la prima giocata). userId: solo quell'analista, senza il tetto di giocate. */
-export function SegniSection({ userId }: { userId?: number }) {
+export function SegniSection({ userId, doppie = [] }: { userId?: number; doppie?: { userId: number; name: string | null; box: ReactNode }[] }) {
   const [board, setBoard] = useState<SegniBoard | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
@@ -71,17 +71,32 @@ export function SegniSection({ userId }: { userId?: number }) {
   }, [])
   useEffect(() => load(), [load])
 
-  if (error) return <p className="rounded-2xl bg-loss-bg px-4 py-3 text-[14px] text-loss">Progressioni Segni: {error}</p>
-  if (!board) return null
+  // il riquadro «Doppie» (02/01/2027) c'è sempre, anche se le Segni non si leggono o l'analista non ne ha
+  const alone = (skip: number[]) =>
+    doppie
+      .filter((d) => !skip.includes(d.userId))
+      .map((d) => (
+        <div key={`d${d.userId}`} className="space-y-2">
+          {userId === undefined ? <p className="text-[14px] font-semibold text-ink">{d.name ?? `Analista ${d.userId}`}</p> : null}
+          {d.box}
+        </div>
+      ))
+  if (error || !board)
+    return (
+      <div className="space-y-4">
+        {error ? <p className="rounded-2xl bg-loss-bg px-4 py-3 text-[14px] text-loss">Progressioni Segni: {error}</p> : null}
+        {alone([])}
+      </div>
+    )
   const analysts = userId === undefined ? board.analysts : board.analysts.filter((a) => a.user_id === userId)
-  if (!analysts.length && (userId !== undefined || !board.is_admin)) return null
+  if (!analysts.length && (userId !== undefined || !board.is_admin)) return <div className="space-y-4">{alone([])}</div>
   return (
     <section aria-label="Progressioni Segni X e X PT" className="space-y-4">
       <header>
         <p className={cardTitle}>Progressioni Segni</p>
-        <h2 className="mt-1 text-[20px] font-semibold text-ink">Segni X e Segni X PT</h2>
+        <h2 className="mt-1 text-[20px] font-semibold text-ink">{doppie.length ? 'Segni X, Segni X PT e Doppie' : 'Segni X e Segni X PT'}</h2>
         <p className="mt-1 text-[14px] text-muted">
-          Dal 30/12/2026 sono in prova: puntano su una cassa di prova, una per analista, e non toccano la cassa vera. La X si chiude a fine partita, la X PT a fine primo tempo.
+          Dal 30/12/2026 le Segni sono in prova: puntano su una cassa di prova, una per analista, e non toccano la cassa vera. La X si chiude a fine partita, la X PT a fine primo tempo.
         </p>
       </header>
       {analysts.map((a) => (
@@ -95,9 +110,15 @@ export function SegniSection({ userId }: { userId?: number }) {
                 <EmptyBox key={k} kind={k} preview={a.previews?.[k]} />
               ),
             )}
+            {doppie.filter((d) => d.userId === a.user_id).map((d) => (
+              <div key="doppie" className="xl:col-span-2">
+                {d.box}
+              </div>
+            ))}
           </div>
         </div>
       ))}
+      {alone(analysts.map((a) => a.user_id))}
       {board.is_admin && userId === undefined ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <DayLimitsCard board={board} onDone={load} />

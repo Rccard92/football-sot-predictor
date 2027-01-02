@@ -13,6 +13,7 @@ import {
   uploadEntryPhoto,
   type Cycle,
   type FixtureInfo,
+  type JournalEntry,
   type JournalSource,
   type NewsInput,
   type PlayCheck,
@@ -106,6 +107,7 @@ export function JournalDialog({
   quota,
   tool,
   onClose,
+  onSavedForCombo,
 }: {
   todayFixtureId: number
   source: JournalSource
@@ -113,7 +115,10 @@ export function JournalDialog({
   quota?: number | null
   tool?: ToolSnapshot
   onClose: () => void
+  /** «Aggiungi a doppia» (02/01/2027): la giocata si salva senza puntata sua e diventa una gamba della doppia */
+  onSavedForCombo?: (entry: JournalEntry, progressionId: number) => void
 }) {
+  const forCombo = Boolean(onSavedForCombo)
   const openedAt = useRef(0)
   const papered = useRef<Set<string>>(new Set())
   const [info, setInfo] = useState<FixtureInfo | null>(null)
@@ -277,9 +282,11 @@ export function JournalDialog({
     if (!market) return setError('Scegli il pronostico')
     if (!(quotaValue > 1)) return setError('Scrivi la quota presa')
     if (!bookmaker.trim()) return setError('Scrivi il bookmaker della quota presa')
-    const monthProg = inProg && prog && !segniPlay
+    if (forCombo && segniPlay) return setError('X e X PT vanno da sole nelle progressioni Segni: non entrano in una doppia')
+    if (forCombo && !prog) return setError('Serve una progressione attiva per creare una doppia')
+    const monthProg = !forCombo && inProg && prog && !segniPlay
     if (monthProg && !preview) return setError('Sto calcolando lo stake della progressione: riprova tra un attimo')
-    const stake = segniPlay ? null : monthProg && preview ? Number(preview.stake) : stakeText ? Number(stakeText.replace(',', '.')) : null
+    const stake = segniPlay || forCombo ? null : monthProg && preview ? Number(preview.stake) : stakeText ? Number(stakeText.replace(',', '.')) : null
     if (stake !== null && !(stake > 0)) return setError('Puntata non valida')
     if (exception && exceptionReason.trim().length < EXCEPTION_MIN) return setError(`Scrivi il motivo dell'eccezione: senza motivo non si salva (almeno ${EXCEPTION_MIN} caratteri)`)
     if (photos.some((p) => p.caption.trim().length < CAPTION_MIN)) return setError(`Ogni foto ha bisogno della didascalia (almeno ${CAPTION_MIN} caratteri)`)
@@ -299,8 +306,8 @@ export function JournalDialog({
         bookmaker: bookmaker.trim(),
         source,
         stake,
-        stake_suggested: !segniPlay && cycleId && suggestion?.stake ? suggestion.stake : null,
-        cycle_id: segniPlay ? null : cycleId,
+        stake_suggested: !segniPlay && !forCombo && cycleId && suggestion?.stake ? suggestion.stake : null,
+        cycle_id: segniPlay || forCombo ? null : cycleId,
         tool: { ...tool, quota_tool: quota ?? undefined },
         news: news.answer ? { ...news, text: news.text.trim() } : undefined,
         risk_note: risk.trim() || undefined,
@@ -333,6 +340,12 @@ export function JournalDialog({
           ? ` e messa nella ${segni.title}${segni.stake ? ` (${eur(segni.stake)}${segni.mode === 'carta' ? ', in prova' : ''})` : ''}`
           : ` sulla carta: ${segni.reason ?? ''}`
         : ''
+      if (onSavedForCombo && prog) {
+        toast.success('Giocata salvata nel Diario e scelta per la doppia')
+        onClose()
+        onSavedForCombo(entry, prog.id)
+        return
+      }
       toast.success((exception ? 'Eccezione registrata' : 'Aggiunta al diario') + (progMsg ? ' e messa in progressione' : '') + segniMsg)
       onClose()
     } catch (e) {
@@ -440,7 +453,11 @@ export function JournalDialog({
               ) : null}
             </div>
           </div>
-          {segniPlay ? (
+          {forCombo ? (
+            <p className="rounded-lg bg-brand-tint px-3 py-2 text-[13px] text-ink" role="status">
+              {segniPlay ? 'X e X PT non entrano in una doppia: scegli un altro segno.' : 'Qui salvi la gamba nel Diario, senza puntata. La puntata si calcola sulla doppia, nel passo dopo.'}
+            </p>
+          ) : segniPlay ? (
             <SegniPick pv={segniPv} quotaOk={quotaValue > 1} />
           ) : (
             <ProgressionPick prog={prog} stake={preview?.stake ?? null} on={inProg} onChange={(v) => {
@@ -448,7 +465,7 @@ export function JournalDialog({
               if (v) setCycleId(null)
             }} />
           )}
-          {cycles.length && !segniPlay ? (
+          {cycles.length && !segniPlay && !forCombo ? (
           <label className="block">
             <span className="text-[13px] font-medium text-slate-600">Metodo di cassa (vecchio)</span>
             <select className={inputClass} value={cycleId ?? ''} onChange={(e) => setCycleId(e.target.value ? Number(e.target.value) : null)}>
@@ -461,7 +478,7 @@ export function JournalDialog({
             </select>
           </label>
           ) : null}
-          {segniPlay ? null : (
+          {segniPlay || forCombo ? null : (
           <label className="block">
             <span className="text-[13px] font-medium text-slate-600">Puntata (€)</span>
             {inProg && prog ? (
@@ -570,7 +587,7 @@ export function JournalDialog({
             disabled={busy || !info || fx?.started}
             className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${exception ? 'bg-red-700 hover:bg-red-800' : 'bg-slate-900 hover:bg-slate-800'}`}
           >
-            {busy ? 'Salvo…' : exception ? 'Salva eccezione' : 'Salva nel diario'}
+            {busy ? 'Salvo…' : forCombo ? 'Salva e aggiungi a doppia' : exception ? 'Salva eccezione' : 'Salva nel diario'}
           </button>
         </div>
       </div>

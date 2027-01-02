@@ -278,7 +278,7 @@ def test_third_open_combo_only_warns_and_is_saved_for_real(db):
     a, b = pairs[2]
     a.outcome = "lost"
     close(db, prog, b, "won", NOW + timedelta(hours=4))
-    assert bank_now(db, prog, NOW + timedelta(hours=4)) == before - E(outs[2]["stake"])  # soldi veri
+    assert E(bank_now(db, prog, NOW + timedelta(hours=4))) == E(before) - E(outs[2]["stake"])  # soldi veri
     assert day_limits.count_real(db, 2, calc.rome_day(NOW)) == 3  # una doppia vale 1
 
 
